@@ -5,7 +5,7 @@
  */
 import pg from 'pg'
 import bcrypt from 'bcryptjs'
-const API = process.env.SEED_API ?? 'http://localhost:4000/api'
+const API = process.env.SEED_API ?? 'http://localhost:5000/api'
 const EMAIL = 'demo@freerp.io', PASSWORD = 'Demo@123'
 const base = new URL(process.env.DATABASE_URL)
 

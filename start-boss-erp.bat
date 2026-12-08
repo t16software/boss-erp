@@ -24,26 +24,26 @@ rem Server needs PostgreSQL on 5432
 call :portopen 5432
 if errorlevel 1 echo WARNING: PostgreSQL is not reachable on port 5432. Start it, or the server will fail.
 
-call :portopen 4000
+call :portopen 5000
 if errorlevel 1 (
-  echo Starting Boss ERP server on http://localhost:4000 ...
+  echo Starting Boss ERP server on http://localhost:5000 ...
   start "Boss ERP - Server" /D "%~dp0" cmd /k "npm run server"
 ) else (
-  echo Server already running on port 4000.
+  echo Server already running on port 5000.
 )
 
-call :portopen 5173
+call :portopen 3000
 if errorlevel 1 (
-  echo Starting Boss ERP client on http://localhost:5173 ...
-  start "Boss ERP - Client" /D "%~dp0" cmd /k "npm run dev -- --host localhost --port 5173 --strictPort"
+  echo Starting Boss ERP client on http://localhost:3000 ...
+  start "Boss ERP - Client" /D "%~dp0" cmd /k "npm run dev -- --host localhost --port 3000 --strictPort"
 ) else (
-  echo Client already running on port 5173.
+  echo Client already running on port 3000.
 )
 
 echo Waiting for server and client to come up...
-powershell -NoProfile -Command "$deadline=(Get-Date).AddSeconds(90);foreach($p in 4000,5173){while((Get-Date) -lt $deadline){try{$c=New-Object Net.Sockets.TcpClient;$c.Connect('localhost',$p);$c.Close();break}catch{Start-Sleep -Milliseconds 500}}}"
+powershell -NoProfile -Command "$deadline=(Get-Date).AddSeconds(90);foreach($p in 5000,3000){while((Get-Date) -lt $deadline){try{$c=New-Object Net.Sockets.TcpClient;$c.Connect('localhost',$p);$c.Close();break}catch{Start-Sleep -Milliseconds 500}}}"
 
-start "" "http://localhost:5173"
+start "" "http://localhost:3000"
 echo Boss ERP is running. Close the "Boss ERP - Server" and "Boss ERP - Client" windows to stop it.
 timeout /t 5 >nul
 exit /b 0

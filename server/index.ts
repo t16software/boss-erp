@@ -48,7 +48,7 @@ import errorsRouter from './routes/errors.js'
 import { recordError, requestInfo, describe } from './lib/errorLog.js'
 
 const app = express()
-const PORT = Number(process.env.PORT ?? 4000)
+const PORT = Number(process.env.PORT ?? 5000)
 
 // ── Middleware ─────────────────────────────────────────────────────────────────
 app.use(helmet())

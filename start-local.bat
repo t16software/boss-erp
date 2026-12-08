@@ -26,6 +26,6 @@ if not exist "node_modules\vite\bin\vite.js" (
   )
 )
 
-start "BOSS ERP local server" /D "%~dp0" cmd /k "npm run dev -- --host 127.0.0.1 --strictPort"
+start "BOSS ERP local server" /D "%~dp0" cmd /k "npm run dev -- --host 127.0.0.1 --port 3000 --strictPort"
 timeout /t 5 /nobreak >nul
-start "" "http://127.0.0.1:5173"
+start "" "http://127.0.0.1:3000"

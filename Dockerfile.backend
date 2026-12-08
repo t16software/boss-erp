@@ -26,7 +26,7 @@ RUN npm ci --omit=dev
 
 COPY --from=builder /app/dist-server ./dist-server
 
-EXPOSE 4000
+EXPOSE 5000
 
 # Run pending migrations then start the API server
 CMD ["sh", "-c", "node dist-server/migrate.js && node dist-server/index.js"]

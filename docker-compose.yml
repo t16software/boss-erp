@@ -18,7 +18,7 @@ services:
       dockerfile: Dockerfile.frontend
       args:
         VITE_APP_ENV:          ${VITE_APP_ENV:-production}
-        VITE_API_BASE_URL:     ${VITE_API_BASE_URL:-http://localhost:4000/api}
+        VITE_API_BASE_URL:     ${VITE_API_BASE_URL:-http://localhost:5000/api}
         VITE_TENANT_ID:        ${VITE_TENANT_ID:-1}
         VITE_SMS_GATEWAY:      ${VITE_SMS_GATEWAY:-mock}
         VITE_EMAIL_ADAPTER:    ${VITE_EMAIL_ADAPTER:-mock}
@@ -36,7 +36,7 @@ services:
       context: .
       dockerfile: Dockerfile.backend
     ports:
-      - "${PORT:-4000}:4000"
+      - "${PORT:-5000}:5000"
     env_file:
       - .env.backend
     depends_on:
