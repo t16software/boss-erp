@@ -1,0 +1,63 @@
+name: Build and publish ERP images
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_PREFIX: ghcr.io/t16software/boss-erp
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download repository archive
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh api -H "Accept: application/vnd.github+json" "/repos/${GITHUB_REPOSITORY}/tarball/refs/heads/main" > source.tar.gz
+          mkdir source
+          tar -xzf source.tar.gz --strip-components=1 -C source
+          cp -a source/. .
+          rm -rf source source.tar.gz
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.backend
+          push: true
+          tags: |
+            ${{ env.IMAGE_PREFIX }}-backend:main
+            ${{ env.IMAGE_PREFIX }}-backend:${{ github.sha }}
+
+      - name: Build and push frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.frontend
+          build-args: |
+            VITE_APP_ENV=production
+            VITE_API_BASE_URL=http://localhost:5001/api
+            VITE_TENANT_ID=1
+            VITE_SMS_GATEWAY=mock
+            VITE_EMAIL_ADAPTER=mock
+            VITE_WHATSAPP_ADAPTER=mock
+            VITE_STORAGE_ADAPTER=local
+          push: true
+          tags: |
+            ${{ env.IMAGE_PREFIX }}-frontend:main
+            ${{ env.IMAGE_PREFIX }}-frontend:${{ github.sha }}
