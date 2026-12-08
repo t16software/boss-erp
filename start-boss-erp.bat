@@ -1,0 +1,53 @@
+@echo off
+setlocal
+cd /d "%~dp0"
+title Boss ERP Launcher
+
+where npm >nul 2>nul
+if errorlevel 1 (
+  echo Node.js with npm is required. Install Node.js, then run this file again.
+  pause
+  exit /b 1
+)
+
+if not exist "node_modules\vite\bin\vite.js" (
+  echo Installing Boss ERP dependencies...
+  call npm install
+  if errorlevel 1 (
+    echo Dependency installation failed.
+    pause
+    exit /b 1
+  )
+)
+
+rem Server needs PostgreSQL on 5432
+call :portopen 5432
+if errorlevel 1 echo WARNING: PostgreSQL is not reachable on port 5432. Start it, or the server will fail.
+
+call :portopen 4000
+if errorlevel 1 (
+  echo Starting Boss ERP server on http://localhost:4000 ...
+  start "Boss ERP - Server" /D "%~dp0" cmd /k "npm run server"
+) else (
+  echo Server already running on port 4000.
+)
+
+call :portopen 5173
+if errorlevel 1 (
+  echo Starting Boss ERP client on http://localhost:5173 ...
+  start "Boss ERP - Client" /D "%~dp0" cmd /k "npm run dev -- --host localhost --port 5173 --strictPort"
+) else (
+  echo Client already running on port 5173.
+)
+
+echo Waiting for server and client to come up...
+powershell -NoProfile -Command "$deadline=(Get-Date).AddSeconds(90);foreach($p in 4000,5173){while((Get-Date) -lt $deadline){try{$c=New-Object Net.Sockets.TcpClient;$c.Connect('localhost',$p);$c.Close();break}catch{Start-Sleep -Milliseconds 500}}}"
+
+start "" "http://localhost:5173"
+echo Boss ERP is running. Close the "Boss ERP - Server" and "Boss ERP - Client" windows to stop it.
+timeout /t 5 >nul
+exit /b 0
+
+:portopen
+powershell -NoProfile -Command "try{$c=New-Object Net.Sockets.TcpClient;$c.Connect('localhost',%1);$c.Close();exit 0}catch{exit 1}"
+exit /b %errorlevel%

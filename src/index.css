@@ -1,0 +1,26 @@
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+#root {
+  height: 100%;
+}
+
+/* Crash screen (ErrorBoundary) — kept in index.css so it shows even if the app styles fail */
+.err-boundary { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; background: #f4f6fb; font-family: 'Inter', 'Segoe UI', Arial, sans-serif; }
+.err-boundary-card { max-width: 520px; width: 100%; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 28px; }
+.err-boundary-card h1 { margin: 0 0 8px; font-size: 1.25rem; color: #0f172a; }
+.err-boundary-card p { margin: 0 0 18px; color: #475569; font-size: 0.92rem; line-height: 1.5; }
+.err-boundary-actions { display: flex; gap: 8px; margin-bottom: 14px; }
+.err-btn-primary, .err-btn { min-height: 36px; padding: 0 16px; border-radius: 8px; font-weight: 600; font-size: 0.88rem; cursor: pointer; border: 1px solid #2545d3; }
+.err-btn-primary { background: #2545d3; color: #fff; }
+.err-btn { background: #fff; color: #2545d3; }
+.err-boundary details { font-size: 0.8rem; color: #64748b; }
+.err-boundary pre { white-space: pre-wrap; word-break: break-word; background: #f8fafc; padding: 8px; border-radius: 6px; }
+

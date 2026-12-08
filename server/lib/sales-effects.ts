@@ -1,0 +1,349 @@
+/**
+ * sales-effects.ts
+ * Side effects of sales document status changes:
+ *
+ * Stock (goods only — Service products never move stock)
+ *   Delivery Voucher → Delivered          : stock out (one movement per product)
+ *   Invoice without a delivery → booked   : stock out (direct / POS sales)
+ *   … → Cancelled                         : stock returned
+ *
+ * Ledger (accounts resolved from the tenant's own chart of accounts)
+ *   Invoice → Posted/Overdue/Paid : DR Receivable   CR Sales Revenue + GST Payable
+ *                                   DR COGS         CR Inventory
+ *   Invoice → Paid                : DR Cash         CR Receivable      (receipt)
+ *   Credit Note → Issued/Settled  : DR Sales Revenue + GST Payable   CR Receivable
+ *   Credit Note → Settled         : DR Receivable   CR Cash           (refund)
+ *   … → Cancelled / un-paid       : mirror-image reversal of the voucher
+ */
+
+import type { PoolClient } from 'pg'
+import { RuleError, isVoucherOpen, reverseVoucher } from './sales-rules.js'
+
+// ── Chart of accounts ─────────────────────────────────────────────────────────
+
+export type AccountRole = 'cash' | 'receivable' | 'inventory' | 'tax' | 'revenue' | 'cogs' | 'payable' | 'inputTax' | 'purchases' | 'stockAdjust'
+
+/**
+ * How each role is found in a tenant's COA (name patterns, most specific first),
+ * and what is created when nothing matches.
+ */
+const ACCOUNT_ROLES: Record<AccountRole, {
+  type: 'Asset' | 'Liability' | 'Income' | 'Expense'
+  patterns: string[]
+  create: { code: string; name: string; group: string; normal: 'Debit' | 'Credit' }
+}> = {
+  cash:       { type: 'Asset',     patterns: ['%cash in hand%', '%cash%', '%bank%'],
+                create: { code: '1001', name: 'Cash in Hand', group: 'Cash & Bank', normal: 'Debit' } },
+  receivable: { type: 'Asset',     patterns: ['%trade debtor%', '%accounts receivable%', '%debtor%', '%receivable%'],
+                create: { code: '1200', name: 'Accounts Receivable', group: 'Receivables', normal: 'Debit' } },
+  inventory:  { type: 'Asset',     patterns: ['%stock in hand%', '%inventory%', '%stock%'],
+                create: { code: '1300', name: 'Inventory', group: 'Current Assets', normal: 'Debit' } },
+  tax:        { type: 'Liability', patterns: ['%gst%payable%', '%output%gst%', '%gst%', '%tax%payable%'],
+                create: { code: '2200', name: 'GST Payable', group: 'Duties & Taxes', normal: 'Credit' } },
+  revenue:    { type: 'Income',    patterns: ['%sales%', '%revenue%'],
+                create: { code: '4000', name: 'Sales Revenue', group: 'Direct Income', normal: 'Credit' } },
+  cogs:       { type: 'Expense',   patterns: ['%cogs%', '%cost of goods%', '%cost of sales%'],
+                create: { code: '5000', name: 'Cost of Goods Sold', group: 'Direct Expense', normal: 'Debit' } },
+  // Purchase side (purchase-effects.ts)
+  payable:    { type: 'Liability', patterns: ['%accounts payable%', '%trade creditor%', '%sundry creditor%', '%creditor%'],
+                create: { code: '2001', name: 'Accounts Payable', group: 'Payables', normal: 'Credit' } },
+  inputTax:   { type: 'Asset',     patterns: ['%input%gst%', '%input%tax%', '%gst%receivable%'],
+                create: { code: '1310', name: 'Input GST', group: 'Other Current', normal: 'Debit' } },
+  purchases:  { type: 'Expense',   patterns: ['%purchase%', '%cogs%', '%cost of goods%'],
+                create: { code: '5001', name: 'Purchases', group: 'Direct Expense', normal: 'Debit' } },
+  // Stock count gains / losses (inventory adjustments)
+  stockAdjust: { type: 'Expense',  patterns: ['%inventory adjustment%', '%stock adjustment%', '%shrinkage%', '%stock loss%'],
+                create: { code: '5020', name: 'Inventory Adjustments', group: 'Direct Expense', normal: 'Debit' } },
+}
+
+/** First active account of a type whose name matches, preferring posting (leaf) accounts over group headings. */
+export async function findAccount(client: PoolClient, tenantId: number, type: string, pattern: string): Promise<string | null> {
+  const { rows } = await client.query<{ code: string }>(
+    `SELECT a.code FROM coa_accounts a
+      WHERE a.tenant_id = $1 AND a.active AND a.type = $2 AND a.name ILIKE $3
+      ORDER BY EXISTS (SELECT 1 FROM coa_accounts c WHERE c.tenant_id = a.tenant_id AND c.parent_code = a.code), a.code
+      LIMIT 1`,
+    [tenantId, type, pattern])
+  return rows[0]?.code ?? null
+}
+
+/** COA code for a role — matched by name within the right account type, created if missing. */
+export async function accountFor(client: PoolClient, tenantId: number, role: AccountRole): Promise<string> {
+  const def = ACCOUNT_ROLES[role]
+  for (const pattern of def.patterns) {
+    const code = await findAccount(client, tenantId, def.type, pattern)
+    if (code) return code
+  }
+  // Not in the COA yet — create it on the first free code at or after the default
+  const base = Number(def.create.code)
+  for (let n = base; n < base + 100; n++) {
+    const { rowCount } = await client.query(
+      `INSERT INTO coa_accounts (tenant_id, code, name, type, account_group, normal_balance, description)
+       VALUES ($1, $2, $3, $4, $5, $6, 'Created automatically for sales / purchase postings')
+       ON CONFLICT (tenant_id, code) DO NOTHING`,
+      [tenantId, String(n), def.create.name, def.type, def.create.group, def.create.normal])
+    if (rowCount) return String(n)
+  }
+  throw new Error(`No free COA code for ${def.create.name}`)
+}
+
+export type Line = { coaCode: string; debit: number; credit: number; narration: string }
+
+export const round2 = (n: number) => Math.round(n * 100) / 100
+
+/**
+ * Output GST split the Indian way when the COA has the accounts:
+ * IGST (inter-state) to Output IGST, else half CGST / half SGST. Falls back to one GST account.
+ */
+async function gstLines(
+  client: PoolClient, tenantId: number, totalTax: number, gstType: unknown, side: 'debit' | 'credit', narration: string,
+): Promise<Line[]> {
+  if (totalTax <= 0.001) return []
+  const line = (coaCode: string, amount: number, label: string): Line =>
+    ({ coaCode, debit: side === 'debit' ? amount : 0, credit: side === 'credit' ? amount : 0, narration: `${label} ${narration}` })
+  if (gstType === 'igst') {
+    const igst = await findAccount(client, tenantId, 'Liability', '%output%igst%')
+    if (igst) return [line(igst, totalTax, 'IGST')]
+  } else {
+    const [cgst, sgst] = [
+      await findAccount(client, tenantId, 'Liability', '%output%cgst%'),
+      await findAccount(client, tenantId, 'Liability', '%output%sgst%'),
+    ]
+    if (cgst && sgst) {
+      const half = round2(totalTax / 2)
+      return [line(cgst, half, 'CGST'), line(sgst, round2(totalTax - half), 'SGST')]
+    }
+  }
+  return [line(await accountFor(client, tenantId, 'tax'), totalTax, 'GST')]
+}
+
+export async function postVoucher(
+  client: PoolClient, tenantId: number, voucherNo: string, date: string, branchCode: string, lines: Line[],
+) {
+  const live = lines
+    .map(l => ({ ...l, debit: round2(l.debit), credit: round2(l.credit) }))
+    .filter(l => l.debit > 0 || l.credit > 0)
+  const dr = live.reduce((s, l) => s + l.debit, 0)
+  const cr = live.reduce((s, l) => s + l.credit, 0)
+  if (Math.abs(dr - cr) > 0.01) throw new Error(`Ledger imbalance on ${voucherNo}: DR ${dr} ≠ CR ${cr}`)
+  for (const l of live) {
+    await client.query(
+      `INSERT INTO ledger_entries (tenant_id, voucher_no, date, coa_code, debit, credit, branch_code, narration)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [tenantId, voucherNo, date, l.coaCode, l.debit, l.credit, branchCode ?? '', l.narration])
+  }
+}
+
+// ── Products & stock ──────────────────────────────────────────────────────────
+
+export type StockLine = { productId?: number | null; productName: string; qty: number; unit?: string }
+
+type ResolvedProduct = { id: number; code: string; name: string; type: string; purchasePrice: number; stockQty: number }
+
+/** Match a line to a product by id, else by exact name (case-insensitive). */
+async function resolveProduct(client: PoolClient, tenantId: number, line: StockLine): Promise<ResolvedProduct | null> {
+  const select = `SELECT id, code, name, type, purchase_price, stock_qty FROM products WHERE tenant_id = $1 AND `
+  const { rows } = line.productId
+    ? await client.query(`${select} id = $2`, [tenantId, line.productId])
+    : await client.query(`${select} LOWER(name) = LOWER($2) AND deleted_at IS NULL ORDER BY id LIMIT 1`,
+        [tenantId, line.productName.trim()])
+  const r = rows[0]
+  return r ? { id: r.id, code: r.code, name: r.name, type: r.type,
+               purchasePrice: Number(r.purchase_price), stockQty: Number(r.stock_qty) } : null
+}
+
+/** Stocked products on the document with their total quantity (one entry per product). */
+export async function stockedProducts(client: PoolClient, tenantId: number, lines: StockLine[]) {
+  const byId = new Map<number, { product: ResolvedProduct; qty: number; unit: string }>()
+  for (const line of lines) {
+    const qty = Math.abs(Number(line.qty) || 0)
+    if (!qty) continue
+    const product = await resolveProduct(client, tenantId, line)
+    if (!product || product.type === 'Service') continue
+    const entry = byId.get(product.id) ?? { product, qty: 0, unit: line.unit ?? 'Nos' }
+    entry.qty += qty
+    byId.set(product.id, entry)
+  }
+  return [...byId.values()]
+}
+
+/**
+ * Move stock out for a delivery or a direct invoice. Idempotent per document.
+ * Stock may go negative — that is reported on the inventory page rather than
+ * hidden, so a later cancellation always returns exactly what was taken.
+ */
+export async function postStockOut(
+  client: PoolClient, tenantId: number, refNo: string, date: string, branchCode: string,
+  lines: StockLine[], fromLocationId?: number | null,
+) {
+  const { rowCount: done } = await client.query(
+    `SELECT 1 FROM stock_movements WHERE tenant_id = $1 AND reference_no = $2 AND type = 'Sales Delivery' LIMIT 1`,
+    [tenantId, refNo])
+  if (done) return
+
+  for (const { product, qty, unit } of await stockedProducts(client, tenantId, lines)) {
+    await client.query(
+      `INSERT INTO stock_movements
+         (tenant_id, mov_no, date, type, product_id, product_code, product_name,
+          unit, qty, unit_cost, total_cost, from_location_id, reference_no, branch_code)
+       VALUES ($1,$2,$3,'Sales Delivery',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+      [tenantId, `SM-${refNo}-${product.id}`.slice(0, 40), date, product.id, product.code, product.name,
+       unit, qty, product.purchasePrice, round2(product.purchasePrice * qty),
+       fromLocationId ?? null, refNo, branchCode ?? ''])
+    await client.query(
+      `UPDATE products SET stock_qty = stock_qty - $1 WHERE id = $2 AND tenant_id = $3`,
+      [qty, product.id, tenantId])
+  }
+}
+
+/** Return the stock taken by a delivery / direct invoice (on cancellation). */
+export async function reverseStockOut(client: PoolClient, tenantId: number, refNo: string) {
+  const { rows } = await client.query(
+    `DELETE FROM stock_movements
+      WHERE tenant_id = $1 AND reference_no = $2 AND type = 'Sales Delivery'
+      RETURNING product_id, qty`,
+    [tenantId, refNo])
+  for (const row of rows) {
+    if (!row.product_id) continue
+    await client.query(
+      `UPDATE products SET stock_qty = stock_qty + $1 WHERE id = $2 AND tenant_id = $3`,
+      [Number(row.qty), row.product_id, tenantId])
+  }
+}
+
+export async function hasStockOut(client: PoolClient, tenantId: number, refNo: string) {
+  const { rowCount } = await client.query(
+    `SELECT 1 FROM stock_movements WHERE tenant_id = $1 AND reference_no = $2 AND type = 'Sales Delivery' LIMIT 1`,
+    [tenantId, refNo])
+  return !!rowCount
+}
+
+// ── Invoice ledger ────────────────────────────────────────────────────────────
+
+/**
+ * Book a sales invoice:
+ *   DR Receivable  grandTotal
+ *   CR Revenue     grandTotal − tax   (net of discounts, any tax mode)
+ *   CR GST Payable tax
+ *   DR COGS / CR Inventory at purchase cost of stocked goods
+ */
+export async function postInvoiceLedger(
+  client: PoolClient, tenantId: number, invoiceNo: string, date: string, branchCode: string,
+  grandTotal: number, totalTax: number, lines: StockLine[], gstType?: unknown,
+) {
+  const cogs = (await stockedProducts(client, tenantId, lines))
+    .reduce((s, { product, qty }) => s + product.purchasePrice * qty, 0)
+
+  const [ar, revenue] = [await accountFor(client, tenantId, 'receivable'), await accountFor(client, tenantId, 'revenue')]
+  const out: Line[] = [
+    { coaCode: ar,      debit: grandTotal, credit: 0, narration: `Sales Invoice ${invoiceNo}` },
+    { coaCode: revenue, debit: 0, credit: grandTotal - totalTax, narration: `Sales Revenue ${invoiceNo}` },
+  ]
+  out.push(...await gstLines(client, tenantId, totalTax, gstType, 'credit', invoiceNo))
+  if (cogs > 0.001) {
+    out.push({ coaCode: await accountFor(client, tenantId, 'cogs'),      debit: cogs, credit: 0, narration: `COGS ${invoiceNo}` })
+    out.push({ coaCode: await accountFor(client, tenantId, 'inventory'), debit: 0, credit: cogs, narration: `Inventory reduction ${invoiceNo}` })
+  }
+  await postVoucher(client, tenantId, `SINV-${invoiceNo}`, date, branchCode, out)
+}
+
+// ── Payments: invoice receipts & credit note refunds ──────────────────────────
+
+/**
+ * Receipt / refund vouchers are numbered RCPT-<doc>, RCPT-<doc>-2, … so an
+ * invoice can be paid, un-paid (reversed) and paid again.
+ */
+export async function openPaymentVoucher(client: PoolClient, tenantId: number, prefix: string) {
+  const { rows } = await client.query<{ voucher_no: string }>(
+    `SELECT DISTINCT voucher_no FROM ledger_entries
+      WHERE tenant_id = $1 AND (voucher_no = $2 OR voucher_no LIKE $2 || '-%')`,
+    [tenantId, prefix])
+  for (const { voucher_no } of rows) {
+    if (await isVoucherOpen(client, tenantId, voucher_no)) return { open: voucher_no, next: '' }
+  }
+  return { open: null, next: rows.length ? `${prefix}-${rows.length + 1}` : prefix }
+}
+
+/** Customer paid the invoice in full: DR Cash, CR Receivable. */
+export async function postInvoiceReceipt(
+  client: PoolClient, tenantId: number, invoiceNo: string, date: string, branchCode: string, amount: number,
+) {
+  if (amount <= 0) return
+  const { open, next } = await openPaymentVoucher(client, tenantId, `RCPT-${invoiceNo}`)
+  if (open) return
+  await postVoucher(client, tenantId, next, date, branchCode, [
+    { coaCode: await accountFor(client, tenantId, 'cash'),       debit: amount, credit: 0, narration: `Payment received — ${invoiceNo}` },
+    { coaCode: await accountFor(client, tenantId, 'receivable'), debit: 0, credit: amount, narration: `Payment received — ${invoiceNo}` },
+  ])
+}
+
+/** Undo the invoice's open receipt (invoice moved back from Paid). */
+export async function reverseInvoiceReceipt(client: PoolClient, tenantId: number, invoiceNo: string, date: string, branchCode: string) {
+  const { open } = await openPaymentVoucher(client, tenantId, `RCPT-${invoiceNo}`)
+  if (open) await reverseVoucher(client, tenantId, open, date, branchCode)
+}
+
+// ── Credit notes ──────────────────────────────────────────────────────────────
+
+/** Credit note issued: DR Revenue (net) + DR GST Payable, CR Receivable. */
+export async function postCreditNoteLedger(
+  client: PoolClient, tenantId: number, cnNo: string, date: string, branchCode: string,
+  grandTotal: number, totalTax: number, gstType?: unknown,
+) {
+  const out: Line[] = [
+    { coaCode: await accountFor(client, tenantId, 'revenue'),    debit: grandTotal - totalTax, credit: 0, narration: `Credit Note ${cnNo} — revenue reversal` },
+    { coaCode: await accountFor(client, tenantId, 'receivable'), debit: 0, credit: grandTotal, narration: `Credit Note ${cnNo} — receivable reduction` },
+    ...await gstLines(client, tenantId, totalTax, gstType, 'debit', `reversal — Credit Note ${cnNo}`),
+  ]
+  await postVoucher(client, tenantId, `CN-${cnNo}`, date, branchCode, out)
+}
+
+/** Credit refunded to the customer: DR Receivable, CR Cash. */
+export async function postCreditNoteRefund(
+  client: PoolClient, tenantId: number, cnNo: string, date: string, branchCode: string, amount: number,
+) {
+  if (amount <= 0) return
+  const { open, next } = await openPaymentVoucher(client, tenantId, `RFND-${cnNo}`)
+  if (open) return
+  await postVoucher(client, tenantId, next, date, branchCode, [
+    { coaCode: await accountFor(client, tenantId, 'receivable'), debit: amount, credit: 0, narration: `Refund paid — ${cnNo}` },
+    { coaCode: await accountFor(client, tenantId, 'cash'),       debit: 0, credit: amount, narration: `Refund paid — ${cnNo}` },
+  ])
+}
+
+export async function reverseCreditNoteRefund(client: PoolClient, tenantId: number, cnNo: string, date: string, branchCode: string) {
+  const { open } = await openPaymentVoucher(client, tenantId, `RFND-${cnNo}`)
+  if (open) await reverseVoucher(client, tenantId, open, date, branchCode)
+}
+
+// ── Customer credit ───────────────────────────────────────────────────────────
+
+/**
+ * Block booking an unpaid invoice that would take the customer over their
+ * credit limit (0 = no limit). Outstanding = booked unpaid invoices − open credit notes.
+ */
+export async function assertWithinCreditLimit(
+  client: PoolClient, tenantId: number, customerId: unknown, amount: number, excludeInvoiceId: number | null,
+) {
+  if (!customerId || amount <= 0) return
+  const { rows } = await client.query(
+    `SELECT c.name, c.credit_limit,
+            COALESCE((SELECT SUM(i.grand_total) FROM sales_invoices i
+                       WHERE i.tenant_id = c.tenant_id AND i.customer_id = c.id AND i.deleted_at IS NULL
+                         AND i.status IN ('Posted','Overdue') AND ($3::int IS NULL OR i.id <> $3)), 0)
+          - COALESCE((SELECT SUM(n.amount) FROM credit_notes n
+                       WHERE n.tenant_id = c.tenant_id AND n.customer_id = c.id AND n.deleted_at IS NULL
+                         AND n.status = 'Issued'), 0) AS outstanding
+       FROM customers c WHERE c.id = $1 AND c.tenant_id = $2`,
+    [customerId, tenantId, excludeInvoiceId])
+  const c = rows[0]
+  const limit = Number(c?.credit_limit ?? 0)
+  if (!c || limit <= 0) return
+  const outstanding = Math.max(0, Number(c.outstanding))
+  if (outstanding + amount > limit + 0.01) {
+    const inr = (n: number) => `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+    throw new RuleError(
+      `${c.name} would exceed their credit limit of ${inr(limit)}: ${inr(outstanding)} already outstanding + ${inr(amount)} on this invoice. ` +
+      `Collect payment, raise the limit, or mark this invoice Paid.`)
+  }
+}

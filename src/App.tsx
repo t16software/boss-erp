@@ -1,0 +1,1677 @@
+﻿import React, { Suspense, useMemo, useState, useRef, useEffect } from 'react'
+import { Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom'
+import './App.css'
+import {
+  LayoutDashboard,
+  BookOpen,
+  BookText,
+  GitBranch,
+  Settings,
+  TrendingUp, AlertOctagon,
+  Users,
+  ShieldCheck,
+  FolderOpen,
+  MessageSquare,
+  SlidersHorizontal,
+  ShoppingCart,
+  Receipt,
+  Workflow,
+  GitMerge,
+  UserCheck,
+  Truck,
+  Package,
+  Boxes,
+  LayoutGrid,
+  BarChart2,
+  ShoppingBag,
+  Network,
+  CreditCard,
+  Handshake,
+  UserCog,
+  Car,
+  Landmark,
+  KanbanSquare,
+  Wallet,
+  Headphones,
+  MessageCircle,
+  PieChart,
+  Briefcase,
+  Wrench,
+  ClipboardCheck,
+  Store,
+  Building2,
+  Globe,
+  Mail,
+  BadgePercent,
+  FileText,
+} from 'lucide-react'
+
+
+import type { ModuleKey, ModuleManifest, CoaAccount, LedgerEntry, Branch, AppUser, Tenant, Document, DocFolder, DocLinkedModule, Notification, SystemConfig, SalesOrder, Vendor, VendorGroupDef, Customer, CustomerGroupDef, Product, ProductCategory, PurchaseFlowData, SalesFlowData, InventoryData, PosOrder, PosConfig, PosCashSession, PosCounter, ExtensionConfig, Plan, RoleRecord } from './types'
+import { ROLE_PERMISSIONS, can } from './services/rbac'
+import { DEFAULT_CONFIG, DEFAULT_VENDOR_GROUPS, DEFAULT_CUSTOMER_GROUPS } from './services/store'
+import { api, getToken, clearToken, decodeJwt } from './services/api'
+import { loadCustomTranslations } from './i18n'
+import LoginPage    from './modules/auth/LoginPage'
+import OnboardPage  from './modules/auth/OnboardPage'
+
+import * as DocumentService from './services/document.service'
+import * as ConfigService from './services/config.service'
+import { recomputeAutoGroups } from './services/customer.service'
+import { normalizeSalesFlow } from './services/sales-flow.service'
+
+// ── Lazily-loaded module pages ──────────────────────────────────────────────
+const CoaPage          = React.lazy(() => import('./modules/coa/CoaPage'))
+const LedgersPage      = React.lazy(() => import('./modules/ledgers/LedgersPage'))
+const PurchasesPage    = React.lazy(() => import('./modules/purchases/PurchasesPage'))
+const SalesPage        = React.lazy(() => import('./modules/sales/SalesPage'))
+const PurchaseFlowPage = React.lazy(() => import('./modules/purchase-flow/PurchaseFlowPage'))
+const SalesFlowPage    = React.lazy(() => import('./modules/sales-flow/SalesFlowPage'))
+const UsersPage        = React.lazy(() => import('./modules/users/UsersPage'))
+const RolesPage        = React.lazy(() => import('./modules/users/RolesPage'))
+const ProfileModal     = React.lazy(() => import('./modules/users/ProfileModal'))
+const TenantsPage      = React.lazy(() => import('./modules/tenants/TenantsPage'))
+const DocumentsPage    = React.lazy(() => import('./modules/documents/DocumentsPage'))
+const NotificationsPage = React.lazy(() => import('./modules/documents/NotificationsPage'))
+const ConfigPage       = React.lazy(() => import('./modules/config/ConfigPage'))
+const CustomersPage    = React.lazy(() => import('./modules/customers/CustomersPage'))
+const VendorsPage      = React.lazy(() => import('./modules/vendors/VendorsPage'))
+const ProductsPage     = React.lazy(() => import('./modules/products/ProductsPage'))
+const BranchPage       = React.lazy(() => import('./modules/org/BranchPage'))
+const InventoryPage    = React.lazy(() => import('./modules/inventory/InventoryPage'))
+const WarehousePage    = React.lazy(() => import('./modules/warehouse/WarehousePage'))
+const SettingsPage     = React.lazy(() => import('./modules/settings/SettingsPage'))
+const ExtensionsPage   = React.lazy(() => import('./modules/extensions/ExtensionsPage'))
+const ReportsPage      = React.lazy(() => import('./modules/reports/ReportsPage'))
+const POSPage          = React.lazy(() => import('./modules/pos/POSPage'))
+const PlansPage        = React.lazy(() => import('./modules/plans/PlansPage'))
+const PlanUpgradePage  = React.lazy(() => import('./modules/plans/PlanUpgradePage'))
+const PlanUpgradeLogsPage = React.lazy(() => import('./modules/plans/PlanUpgradeLogsPage'))
+const ErrorLogsPage    = React.lazy(() => import('./modules/admin/ErrorLogsPage'))
+const CrmPage          = React.lazy(() => import('./modules/crm/CrmPage'))
+const HrmPage          = React.lazy(() => import('./modules/hrm/HrmPage'))
+const VehiclePage      = React.lazy(() => import('./modules/vehicle/VehiclePage'))
+const AssetsPage       = React.lazy(() => import('./modules/assets/AssetsPage'))
+const ProjectsPage     = React.lazy(() => import('./modules/projects/ProjectsPage'))
+const PayrollPage      = React.lazy(() => import('./modules/payroll/PayrollPage'))
+const HelpdeskPage     = React.lazy(() => import('./modules/helpdesk/HelpdeskPage'))
+const WhatsappPage     = React.lazy(() => import('./modules/whatsapp/WhatsappPage'))
+const BudgetPage       = React.lazy(() => import('./modules/budget/BudgetPage'))
+const RecruitmentPage  = React.lazy(() => import('./modules/recruitment/RecruitmentPage'))
+const MaintenancePage  = React.lazy(() => import('./modules/maintenance/MaintenancePage'))
+const SurveysPage      = React.lazy(() => import('./modules/surveys/SurveysPage'))
+const SupportPage      = React.lazy(() => import('./modules/support/SupportPage'))
+const DepartmentsPage  = React.lazy(() => import('./modules/org/DepartmentsPage'))
+const LocalizationPage = React.lazy(() => import('./modules/config/LocalizationPage'))
+const EmailPage        = React.lazy(() => import('./modules/config/EmailPage'))
+const TemplatesPage    = React.lazy(() => import('./modules/config/TemplatesPage'))
+const TemplateEditorStandalone = React.lazy(() =>
+  import('./modules/config/TemplatesPage').then(m => ({ default: m.TemplateEditorStandalone }))
+)
+const WorkspacePage    = React.lazy(() => import('./modules/workspace/WorkspacePage'))
+const GSTPage          = React.lazy(() => import('./modules/gst/GSTPage'))
+const StickerPrintPage = React.lazy(() => import('./modules/print/StickerPrintPage'))
+const CreateLetterPage = React.lazy(() => import('./modules/print/CreateLetterPage'))
+const QuickInvoicePage = React.lazy(() => import('./modules/print/QuickInvoicePage'))
+const DashboardPage    = React.lazy(() => import('./modules/shared/DashboardPage'))
+
+/** Coerce Postgres NUMERIC string fields on PosCashSession rows to numbers */
+function coerceSessions(rows: PosCashSession[]): PosCashSession[] {
+  return rows.map(s => ({
+    ...s,
+    openingBalance:  Number(s.openingBalance)  || 0,
+    closingBalance:  s.closingBalance  != null ? Number(s.closingBalance)  || 0 : undefined,
+    expectedBalance: s.expectedBalance != null ? Number(s.expectedBalance) || 0 : undefined,
+    difference:      s.difference      != null ? Number(s.difference)      || 0 : undefined,
+  }))
+}
+
+import { ToastStack } from './modules/shared/ToastStack'
+import GlobalTooltip from './modules/shared/GlobalTooltip'
+import { isModuleAvailable } from './services/moduleAvailability'
+import type { Toast } from './modules/shared/ToastStack'
+import { PlanLimitModal } from './modules/shared/PlanLimitModal'
+import { PageSkeleton, skeletonVariant } from './modules/shared/PageSkeleton'
+import { ShellContext } from './contexts/ShellContext'
+import type { LedgersTab, PurchaseTab, SalesTab, CustomerTab, VendorTab, CrmTab, WarehouseTab, ProductTab, InventoryTab, ReportTab, GstTab, SettingsTab } from './contexts/ShellContext'
+import { AppSidebar } from './modules/shared/AppSidebar'
+import { AppTopbar }  from './modules/shared/AppTopbar'
+
+
+
+const MODULE_REGISTRY: ModuleManifest[] = [
+  // -- Core -----------------------------------------------------------------
+  { key:'dashboard',    label:'Dashboard',     title:'Dashboard',               icon:<LayoutDashboard size={18}/>, category:'Core' },
+  // -- Sales -----------------------------------------------------------------
+  { key:'customers',    label:'Customers',     title:'Customer Management',     icon:<UserCheck size={18}/>,       category:'Sales',         requiredPermission:'customer:read' },
+  { key:'sales',        label:'Sales',         title:'Sales Management',        icon:<Receipt size={18}/>,         category:'Sales',         requiredPermission:'sales:read' },
+  { key:'sales-flow',   label:'Sales Flow',    title:'Sales Process Flow',      icon:<GitMerge size={18}/>,        category:'Sales',         requiredPermission:'sf:read' },
+  // -- Procurement -----------------------------------------------------------
+  { key:'vendors',      label:'Vendors',       title:'Vendor Management',       icon:<Truck size={18}/>,           category:'Procurement',   requiredPermission:'vendor:read' },
+  { key:'purchases',    label:'Purchases',     title:'Purchase Management',     icon:<ShoppingCart size={18}/>,    category:'Procurement',   requiredPermission:'purchase:read' },
+  { key:'purchase-flow',label:'Purchase Flow', title:'Purchase Process Flow',   icon:<Workflow size={18}/>,        category:'Procurement',   requiredPermission:'pf:read' },
+  // -- Inventory -------------------------------------------------------------
+  { key:'products',     label:'Products',      title:'Product Catalogue',       icon:<Package size={18}/>,         category:'Inventory',     requiredPermission:'product:read' },
+  { key:'inventory',    label:'Inventory',     title:'Inventory Management',    icon:<Boxes size={18}/>,           category:'Inventory',     requiredPermission:'inventory:read' },
+  // -- Warehouse -------------------------------------------------------------
+  { key:'warehouse',    label:'Warehouse',     title:'Warehouse Management',    icon:<Store size={18}/>,           category:'Warehouse',     requiredPermission:'inventory:read' },
+  { key:'pos',          label:'POS',           title:'Point of Sale',           icon:<ShoppingBag size={18}/>,     category:'Sales',         requiredPermission:'pos:read' },
+  { key:'crm',          label:'CRM',           title:'CRM',                     icon:<Handshake size={18}/>,       category:'Sales',         requiredPermission:'crm:read' },
+  // -- HR ------------------------------------------------------------------
+  { key:'hrm',          label:'HRM',           title:'Human Resource Management', icon:<UserCog size={18}/>,         category:'HR',            requiredPermission:'hrm:read' },
+  { key:'recruitment',  label:'Recruitment',   title:'Recruitment',               icon:<Briefcase size={18}/>,       category:'HR',            requiredPermission:'recruitment:read' },
+  { key:'payroll',      label:'Payroll',       title:'Payroll',                   icon:<Wallet size={18}/>,          category:'HR',            requiredPermission:'payroll:read' },
+  // -- Operations -----------------------------------------------------------
+  { key:'vehicle',      label:'Vehicle',       title:'Fleet Management',          icon:<Car size={18}/>,             category:'Operations',    requiredPermission:'vehicle:read' },
+  { key:'assets',       label:'Assets',        title:'Asset Management',          icon:<Landmark size={18}/>,        category:'Operations',    requiredPermission:'assets:read' },
+  { key:'projects',     label:'Projects',      title:'Project Management',        icon:<KanbanSquare size={18}/>,    category:'Operations',    requiredPermission:'projects:read' },
+  { key:'maintenance',  label:'Maintenance',   title:'Maintenance',               icon:<Wrench size={18}/>,          category:'Operations',    requiredPermission:'maintenance:read' },
+  { key:'budget',       label:'Budget',        title:'Budget Management',         icon:<PieChart size={18}/>,        category:'Finance',       requiredPermission:'budget:read' },
+  // -- Support ---------------------------------------------------------------
+  { key:'helpdesk',     label:'Helpdesk',      title:'Helpdesk & Support',        icon:<Headphones size={18}/>,      category:'Support',       requiredPermission:'helpdesk:read' },
+  { key:'whatsapp',     label:'WhatsApp',      title:'WhatsApp Messaging',        icon:<MessageCircle size={18}/>,   category:'Support',       requiredPermission:'whatsapp:read' },
+  { key:'surveys',      label:'Surveys',       title:'Surveys & Feedback',        icon:<ClipboardCheck size={18}/>,  category:'Support',       requiredPermission:'surveys:read' },
+  // -- Finance ---------------------------------------------------------------
+  { key:'coa',          label:'COA',           title:'Accounts Management',      icon:<BookOpen size={18}/>,        category:'Finance',       requiredPermission:'coa:read' },
+  { key:'ledgers',      label:'Ledgers',       title:'Ledger Maintenance',      icon:<BookText size={18}/>,        category:'Finance',       requiredPermission:'ledger:read' },
+  { key:'documents',    label:'Documents',     title:'Document Storage',        icon:<FolderOpen size={18}/>,      category:'Finance',       requiredPermission:'documents:read' },
+  { key:'gst',          label:'GST',           title:'GST Management',          icon:<BadgePercent size={18}/>,    category:'Finance',       requiredPermission:'gst:read' },
+  // -- Reports ----------------------------------------------------------------
+  { key:'reports',      label:'Reports',       title:'Business Reports',        icon:<BarChart2 size={18}/>,       category:'Reports',       requiredPermission:'reports:read' },
+  // -- Administration --------------------------------------------------------
+  { key:'branch',       label:'Branch',        title:'Branch Management',       icon:<GitBranch size={18}/>,       category:'Administration',requiredPermission:'branch:manage' },
+  { key:'departments',  label:'Departments',   title:'Department Management',   icon:<Building2 size={18}/>,       category:'Administration',requiredPermission:'departments:read' },
+  { key:'users',        label:'Users',         title:'User Management',         icon:<Users size={18}/>,           category:'Administration',requiredPermission:'users:read' },
+  { key:'roles',        label:'Roles',         title:'Roles & Permissions',     icon:<ShieldCheck size={18}/>,     category:'Administration',requiredPermission:'roles:manage' },
+  { key:'localization', label:'Localization',  title:'Localization',            icon:<Globe size={18}/>,           category:'Administration',requiredPermission:'localization:manage' },
+  { key:'email',        label:'Email',         title:'Email Settings',          icon:<Mail size={18}/>,            category:'Administration',requiredPermission:'email:manage' },
+  { key:'templates',    label:'Templates',     title:'Document Templates',      icon:<FileText size={18}/>,        category:'Administration',requiredPermission:'templates:manage' },
+  { key:'settings',     label:'Settings',      title:'Business Control',                icon:<Settings size={18}/>,        category:'Config',        requiredPermission:'settings:manage' },
+  { key:'extensions',   label:'Extensions',    title:'Extension Marketplace',   icon:<LayoutGrid size={18}/>,      category:'Config',        requiredPermission:'ext:install' },
+  { key:'plans',             label:'Plans',         title:'Plans & Pricing',          icon:<CreditCard size={18}/>,      category:'Config',        requiredPermission:'plan:manage' },
+  { key:'plan-upgrade',      label:'Upgrade Plan',  title:'Upgrade Plan',             icon:<TrendingUp size={18}/>,       category:'Config' },
+  { key:'plan-upgrade-logs', label:'Upgrade Logs',  title:'Plan Upgrade Logs',        icon:<TrendingUp size={18}/>,       category:'Config',        requiredPermission:'saas:admin' },
+  { key:'error-logs',        label:'Error Log',     title:'Error Log',                icon:<AlertOctagon size={18}/>,     category:'Config',        requiredPermission:'saas:admin' },
+  // -- Hidden (topbar / no sidebar entry) -----------------------------------
+  { key:'tenants',      label:'Tenants',       title:'Tenant Management',       icon:<Network size={18}/>,         category:'Config',        requiredPermission:'tenant:read' },
+  { key:'notifications',label:'Notifications', title:'Notification Centre',     icon:<MessageSquare size={18}/>,   category:'Communication', requiredPermission:'notifications:read' },
+  { key:'config',       label:'Config',        title:'Configuration Engine',    icon:<SlidersHorizontal size={18}/>,category:'Config',       requiredPermission:'config:manage' },
+  { key:'support',      label:'Support',       title:'Support Portal',          icon:<Headphones size={18}/>,      category:'Communication', requiredPermission:'support:read' },
+]
+
+const CATEGORY_ORDER: ModuleManifest['category'][] = ['Core','Sales','Procurement','Inventory','Warehouse','Finance','HR','Operations','Support','Reports','Administration']
+
+const LOCKED_MODULE_KEYS: readonly ModuleKey[] = ['dashboard', 'settings']
+
+/** Modules whose sections are all listed in the Workspace-mode sidebar (their tab strip is hidden there) */
+const SIDEBAR_TAB_MODULES: readonly ModuleKey[] = [
+  'coa', 'ledgers', 'customers', 'vendors', 'crm', 'purchases', 'sales', 'products', 'inventory', 'warehouse', 'reports', 'gst', 'pos',
+  'branch', 'departments', 'users', 'roles', 'localization', 'email', 'templates', 'settings',
+]
+
+
+const ENABLED_MODULES_KEY = 'freerp_enabled_modules'
+
+const DEFAULT_ENABLED: Record<ModuleKey, boolean> = {
+  dashboard:true, coa:true, ledgers:true, purchases:true, sales:true, branch:true, settings:true,
+  users:true, roles:true, tenants:true, documents:true, notifications:true, config:true,
+  'purchase-flow':true, 'sales-flow':true,
+  customers:true, vendors:true, products:true, inventory:true, warehouse:true, extensions:true, reports:true,
+  pos:false, plans:true, crm:false,
+  hrm:false, vehicle:false, assets:false, projects:false, payroll:false,
+  helpdesk:false, whatsapp:false, budget:false, recruitment:false, maintenance:false, surveys:false,
+  support:true,
+  departments:true, localization:true, email:true, templates:true,
+  workspace:true, website:false,
+  'plan-upgrade': true,
+  'plan-upgrade-logs': true,
+  'error-logs': true,
+  gst: true,
+}
+
+function App() {
+  const location   = useLocation()
+  const navigate   = useNavigate()
+  const [loggedInUser, setLoggedInUser] = useState<AppUser | null>(() => {
+    try {
+      const token = getToken()
+      if (token) {
+        const payload = decodeJwt<{ userId: number; tenantId: number; role: string; email: string; name?: string; exp: number }>(token)
+        if (payload && payload.exp * 1000 > Date.now()) {
+          return {
+            id:        payload.userId,
+            name:      payload.name ?? payload.email,
+            email:     payload.email,
+            role:      payload.role as AppUser['role'],
+            tenantId:  payload.tenantId,
+            status:    'Active',
+            lastLogin: '',
+          }
+        }
+        clearToken()
+      }
+    } catch { /* localStorage unavailable */ }
+    return null
+  })
+
+  const handleLogin = (user: AppUser) => {
+    setLoggedInUser(user)
+  }
+
+  const handleUserUpdate = (updated: Pick<AppUser, 'name'>) => {
+    setLoggedInUser(prev => prev ? { ...prev, ...updated } : prev)
+  }
+
+  const handleLogout = () => {
+    api.post('/auth/logout', {}).catch(() => {})
+    clearToken()
+    setLoggedInUser(null)
+  }
+
+  if (!loggedInUser) {
+    if (location.pathname === '/signup') {
+      return <OnboardPage onBackToLogin={() => navigate('/')} onLogin={handleLogin} />
+    }
+    return <LoginPage onLogin={handleLogin} onSignup={() => navigate('/signup')} />
+  }
+
+  // Standalone template editor — full-page, no app shell, no sidebar/header
+  if (location.pathname === '/template-editor') {
+    return (
+      <React.Suspense fallback={<div style={{ display:'flex', alignItems:'center', justifyContent:'center', height:'100vh', color:'#64748b', fontSize:14 }}>Loading editor…</div>}>
+        <TemplateEditorStandalone />
+      </React.Suspense>
+    )
+  }
+  if (location.pathname === '/sticker-print') {
+    return (
+      <React.Suspense fallback={<div style={{ display:'flex', alignItems:'center', justifyContent:'center', height:'100vh', color:'#64748b', fontSize:14 }}>Loading…</div>}>
+        <StickerPrintPage />
+      </React.Suspense>
+    )
+  }
+  if (location.pathname === '/quick-invoice') {
+    return (
+      <React.Suspense fallback={<div style={{ display:'flex', alignItems:'center', justifyContent:'center', height:'100vh', color:'#64748b', fontSize:14 }}>Loading…</div>}>
+        <QuickInvoicePage />
+      </React.Suspense>
+    )
+  }
+  if (location.pathname === '/create-letter') {
+    return (
+      <React.Suspense fallback={<div style={{ display:'flex', alignItems:'center', justifyContent:'center', height:'100vh', color:'#64748b', fontSize:14 }}>Loading…</div>}>
+        <CreateLetterPage />
+      </React.Suspense>
+    )
+  }
+
+  return <AppShell activeUser={loggedInUser} onLogout={handleLogout} onUserUpdate={handleUserUpdate} />
+}
+
+type ShellProps = { activeUser: AppUser; onLogout: () => void; onUserUpdate: (u: Pick<AppUser, 'name'>) => void }
+
+function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
+  const [roleRecords, setRoleRecords] = useState<RoleRecord[]>([])
+  // Staff roles use the permissions saved in Business Control → Roles; Super Admin / Admin are fixed
+  const userPermissions = useMemo(() => {
+    const fixed = ROLE_PERMISSIONS[activeUser.role] ?? []
+    if (activeUser.role === 'Super Admin' || activeUser.role === 'Admin') return fixed
+    return roleRecords.find(r => r.name === activeUser.role && !r.isCustom)?.permissions ?? fixed
+  }, [activeUser.role, roleRecords])
+  const userCan = (p: Parameters<typeof can>[1]) => userPermissions.includes(p)
+
+  const navigate = useNavigate()
+  const location = useLocation()
+
+  // Derive active module from URL path (e.g. /coa → 'coa')
+  const SHELL_ROUTES: ModuleKey[] = ['workspace', 'website', 'plan-upgrade']
+  const pathKey = location.pathname.replace(/^\//, '') as ModuleKey
+  const activeModule: ModuleKey = MODULE_REGISTRY.some(m => m.key === pathKey) || SHELL_ROUTES.includes(pathKey) ? pathKey : 'dashboard'
+
+  const [showProfile, setShowProfile] = useState(false)
+  const [isSidebarOpen, setIsSidebarOpen] = useState(false)
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false)
+  const [workspaceMode, setWorkspaceModeRaw] = useState<boolean>(() => {
+    // Restore across page refreshes. If we land on workspace/dashboard it's always false.
+    if (pathKey === 'workspace' || pathKey === 'dashboard') return false
+    return sessionStorage.getItem('freerp_workspace_mode') === 'true'
+  })
+  const setWorkspaceMode = (v: boolean) => {
+    sessionStorage.setItem('freerp_workspace_mode', String(v))
+    setWorkspaceModeRaw(v)
+  }
+  const [modeConfirm, setModeConfirm] = useState<{ targetKey: ModuleKey; toMode: 'workspace' | 'app' } | null>(null)
+  const [ledgerTab, setLedgerTab]   = useState<LedgersTab>('journal')
+  const [purchaseTab, setPurchaseTab] = useState<PurchaseTab>('order')
+  const [salesTab, setSalesTab]       = useState<SalesTab>('proposal')
+  const [customerTab, setCustomerTab] = useState<CustomerTab>('customers')
+  const [vendorTab, setVendorTab] = useState<VendorTab>('vendors')
+  const [crmTab, setCrmTab] = useState<CrmTab>('pipeline')
+  const [warehouseTab, setWarehouseTab] = useState<WarehouseTab>('locations')
+  const [productTab, setProductTab]   = useState<ProductTab>('products')
+  const [inventoryTab, setInventoryTab] = useState<InventoryTab>('stocks')
+  const [reportTab, setReportTab] = useState<ReportTab>('sales')
+  const [gstTab, setGstTab] = useState<GstTab>('settings')
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>('company')
+  const [openFlyoutKey, setOpenFlyoutKey] = useState<string | null>(null)
+  const [flyoutTop, setFlyoutTop] = useState(0)
+  const [flyoutFlipped, setFlyoutFlipped] = useState(false)
+  const [extensionConfigs, setExtensionConfigs] = useState<Record<string, ExtensionConfig>>({})
+  const [planList, setPlanList] = useState<Plan[]>([])
+  const flyoutCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const openFlyout = (key: string, el: HTMLButtonElement | null) => {
+    if (flyoutCloseTimer.current) clearTimeout(flyoutCloseTimer.current)
+    if (el) {
+      const rect = el.getBoundingClientRect()
+      const FLYOUT_MAX_H = 320
+      const flipped = rect.top + FLYOUT_MAX_H > window.innerHeight
+      setFlyoutFlipped(flipped)
+      setFlyoutTop(flipped ? window.innerHeight - rect.bottom : rect.top)
+    }
+    if (key) setOpenFlyoutKey(key)
+  }
+  const closeFlyout = () => {
+    flyoutCloseTimer.current = setTimeout(() => setOpenFlyoutKey(null), 200)
+  }
+  const [enabledModules, setEnabledModules] = useState<Record<ModuleKey, boolean>>(DEFAULT_ENABLED)
+
+  // Keep localStorage as offline fallback (write only; API is source of truth on load)
+  useEffect(() => {
+    try { localStorage.setItem(ENABLED_MODULES_KEY, JSON.stringify(enabledModules)) } catch { /* ignore */ }
+  }, [enabledModules])
+
+  useEffect(() => {
+    const handler = (e: StorageEvent) => {
+      if (e.key === ENABLED_MODULES_KEY && e.newValue) {
+        try { setEnabledModules({ ...DEFAULT_ENABLED, ...JSON.parse(e.newValue) as Record<ModuleKey, boolean> }) } catch { /* ignore */ }
+      }
+    }
+    window.addEventListener('storage', handler)
+    return () => window.removeEventListener('storage', handler)
+  }, [])
+
+  const [coaList,   setCoaList]   = useState<CoaAccount[]>([])
+  const [ledgers,   setLedgers]   = useState<LedgerEntry[]>([])
+  const [branches,  setBranches]  = useState<Branch[]>([])
+  const [users,     setUsers]     = useState<AppUser[]>([])
+  const [tenants,   setTenants]   = useState<Tenant[]>([])
+  const [documents, setDocuments] = useState<Document[]>([])
+  const [folders,   setFolders]   = useState<DocFolder[]>([])
+  const [notifications, setNotifications] = useState<Notification[]>([])
+  const [sysConfig, setSysConfig] = useState<SystemConfig>(DEFAULT_CONFIG)
+  // One GSTIN for the whole app: Business Control → Company Profile (used by POS receipts, GSTR-1, e-way bills)
+  const companyGstin = tenants.find(t => t.id === activeUser.tenantId)?.gstNo || undefined
+  const gstConfig = useMemo(() => ({ ...sysConfig, gstin: companyGstin }), [sysConfig, companyGstin])
+
+  useEffect(() => {
+    // Prefer the active user's tenant theme, fall back to sysConfig theme
+    // Tenant branding may be partial (e.g. only a logo) — fill gaps from the system theme
+    const t = { ...sysConfig.theme, ...tenants.find(x => x.id === activeUser.tenantId)?.theme }
+    const r = document.documentElement.style
+    r.setProperty('--bp',       t.primaryColor)
+    r.setProperty('--bp-dark',  t.darkColor)
+    r.setProperty('--ba',       t.accentColor)
+    r.setProperty('--bp-light', t.lightTint)
+    r.setProperty('--bp-mid',   t.midTint)
+    r.setProperty('--bp-tint',  t.tintBg)
+    r.setProperty('--bp-hover', t.darkColor)
+  }, [sysConfig.theme, tenants, activeUser.tenantId])
+  const [vendors,      setVendors]      = useState<Vendor[]>([])
+  const [vendorGroups, setVendorGroups] = useState<VendorGroupDef[]>(DEFAULT_VENDOR_GROUPS)
+  const [customers, setCustomers] = useState<Customer[]>([])
+  const [customerGroups, setCustomerGroups] = useState<CustomerGroupDef[]>(DEFAULT_CUSTOMER_GROUPS)
+  const [products,         setProducts]         = useState<Product[]>([])
+  const [productCategories, setProductCategories] = useState<ProductCategory[]>([])
+  const [salesOrders,    setSalesOrders]    = useState<SalesOrder[]>([])
+  const [pfData, setPfData] = useState<PurchaseFlowData>({ requests: [], quotations: [], orders: [], grns: [], invoices: [], debitNotes: [] })
+  const [sfData, setSfData] = useState<SalesFlowData>({ proposals: [], packingLists: [], deliveryVouchers: [], invoices: [], creditNotes: [], proformaInvoices: [] })
+  const [inventoryData, setInventoryData] = useState<InventoryData>({ locations: [], zones: [], aisles: [], racks: [], bins: [], movements: [], adjustments: [], valuationMethod: 'Weighted Average' })
+  const [posOrders, setPosOrders] = useState<PosOrder[]>([])
+  const [posConfig, setPosConfig] = useState<PosConfig>({ tenantId: 1, upi: { vpa: 'merchant@upi', name: 'My Store', description: 'POS Payment' }, receiptFooter: 'Thank you for your purchase!', allowCashDiscount: false, requireCustomer: false, counters: [{ id: 1, name: 'Main Counter', tenantId: 1 } as PosCounter] })
+  const [posCashSessions, setPosCashSessions] = useState<PosCashSession[]>([])
+  const [posView, setPosView] = useState<'register' | 'config'>('register')
+  const [toasts, setToasts] = useState<Toast[]>([])
+  const [planLimitMsg, setPlanLimitMsg] = useState<string | null>(null)
+  const [dataLoading, setDataLoading] = useState(true)
+
+  // Display preferences, per user and per browser: summary strips (off by default) and hover tooltips
+  const prefsKey = `boss_ui_prefs_${activeUser.id}`
+  const [uiPrefs, setUiPrefs] = useState<{ showSummary: boolean; showTooltips: boolean }>(() => {
+    try { const r = localStorage.getItem(prefsKey); if (r) return { showSummary: false, showTooltips: true, ...JSON.parse(r) } } catch { /* ignore */ }
+    return { showSummary: false, showTooltips: true }
+  })
+  const setUiPref = (key: 'showSummary' | 'showTooltips', value: boolean) => setUiPrefs(prev => {
+    const next = { ...prev, [key]: value }
+    try { localStorage.setItem(prefsKey, JSON.stringify(next)) } catch { /* ignore */ }
+    return next
+  })
+
+  // ── Listen for plan-limit events emitted by api.ts on HTTP 402 ──────────────
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const detail = (e as CustomEvent<{ message: string }>).detail
+      setPlanLimitMsg(detail.message)
+    }
+    window.addEventListener('plan-limit', handler)
+    return () => window.removeEventListener('plan-limit', handler)
+  }, [])
+
+  // ── Load data from API on mount (replaces seed data when API is up) ──────────
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const [
+          apiCoa, apiLedgers, apiBranches, apiUsers,
+          apiVendors, apiVendorGroups, apiCustomers, apiCustomerGroups,
+          apiProducts, apiProductCategories,
+          apiSalesOrders,
+          apiDocuments, apiNotifications,
+          apiTenants, apiConfig,
+          apiPfRequests, apiPfQuotations, apiPfOrders, apiPfGrns, apiPfInvoices, apiPfDebitNotes,
+          apiSfProposals, apiSfPackingLists, apiSfDeliveryVouchers, apiSfInvoices, apiSfCreditNotes, apiSfProforma,
+          apiInvLocations, apiInvMovements, apiInvAdjustments,
+          apiInvZones, apiInvAisles, apiInvRacks, apiInvBins,
+          apiPosOrders, apiPosConfig, apiPosSessions,
+          apiFlags, apiRoles, apiPlans, _apiExtInstalls, apiExtConfigs,
+        ] = await Promise.allSettled([
+          api.get<CoaAccount[]>('/coa'),
+          api.get<LedgerEntry[]>('/ledger'),
+          api.get<Branch[]>('/branches'),
+          api.get<AppUser[]>('/users'),
+          api.get<Vendor[]>('/vendors'),
+          api.get<VendorGroupDef[]>('/vendors/groups'),
+          api.get<Customer[]>('/customers'),
+          api.get<CustomerGroupDef[]>('/customers/groups'),
+          api.get<Product[]>('/products'),
+          api.get<ProductCategory[]>('/products/categories'),
+          api.get<SalesOrder[]>('/sales'),
+          api.get<Document[]>('/documents'),
+          api.get<Notification[]>('/notifications'),
+          api.get<Tenant[]>('/tenants'),
+          api.get<SystemConfig | null>('/config'),
+          api.get<PurchaseFlowData['requests']>('/purchase-flow/requests'),
+          api.get<PurchaseFlowData['quotations']>('/purchase-flow/quotations'),
+          api.get<PurchaseFlowData['orders']>('/purchase-flow/orders'),
+          api.get<PurchaseFlowData['grns']>('/purchase-flow/grns'),
+          api.get<PurchaseFlowData['invoices']>('/purchase-flow/invoices'),
+          api.get<PurchaseFlowData['debitNotes']>('/purchase-flow/debit-notes'),
+          api.get<SalesFlowData['proposals']>('/sales-flow/proposals'),
+          api.get<SalesFlowData['packingLists']>('/sales-flow/packing-lists'),
+          api.get<SalesFlowData['deliveryVouchers']>('/sales-flow/delivery-vouchers'),
+          api.get<SalesFlowData['invoices']>('/sales-flow/invoices'),
+          api.get<SalesFlowData['creditNotes']>('/sales-flow/credit-notes'),
+          api.get<SalesFlowData['proformaInvoices']>('/sales-flow/proforma'),
+          api.get<InventoryData['locations']>('/inventory/locations'),
+          api.get<InventoryData['movements']>('/inventory/movements'),
+          api.get<InventoryData['adjustments']>('/inventory/adjustments'),
+          api.get<InventoryData['zones']>('/inventory/zones'),
+          api.get<InventoryData['aisles']>('/inventory/aisles'),
+          api.get<InventoryData['racks']>('/inventory/racks'),
+          api.get<InventoryData['bins']>('/inventory/bins'),
+          api.get<PosOrder[]>('/pos/orders'),
+          api.get<PosConfig | null>('/pos/config'),
+          api.get<PosCashSession[]>('/pos/sessions'),
+          api.get<{ key: string; enabled: boolean }[]>('/config/flags'),
+          api.get<RoleRecord[]>('/roles'),
+          api.get<Plan[]>('/plans'),
+          api.get<{ id: number; key: string }[]>('/extensions/installs'),
+          api.get<ExtensionConfig[]>('/extensions/configs'),
+        ])
+
+        if (apiCoa.status === 'fulfilled')              setCoaList(apiCoa.value)
+        if (apiLedgers.status === 'fulfilled')           setLedgers(apiLedgers.value)
+        if (apiBranches.status === 'fulfilled')          setBranches(apiBranches.value)
+        if (apiUsers.status === 'fulfilled')             setUsers(apiUsers.value)
+        if (apiVendors.status === 'fulfilled')           setVendors(apiVendors.value)
+        if (apiVendorGroups.status === 'fulfilled')      setVendorGroups(apiVendorGroups.value)
+        if (apiCustomers.status === 'fulfilled')         setCustomers(apiCustomers.value)
+        if (apiCustomerGroups.status === 'fulfilled')    setCustomerGroups(apiCustomerGroups.value)
+        if (apiProducts.status === 'fulfilled')          setProducts(apiProducts.value)
+        if (apiProductCategories.status === 'fulfilled') setProductCategories(apiProductCategories.value)
+        if (apiSalesOrders.status === 'fulfilled')       setSalesOrders(apiSalesOrders.value.map(o => ({
+          ...o,
+          grandTotal:    Number(o.grandTotal)    || 0,
+          subtotal:      Number(o.subtotal)      || 0,
+          totalDiscount: Number(o.totalDiscount) || 0,
+          totalTax:      Number(o.totalTax)      || 0,
+        })))
+        if (apiDocuments.status === 'fulfilled')         setDocuments(apiDocuments.value)
+        if (apiNotifications.status === 'fulfilled')     setNotifications(apiNotifications.value)
+        if (apiTenants.status === 'fulfilled')           setTenants(apiTenants.value)
+        if (apiConfig.status === 'fulfilled' && apiConfig.value) {
+          _configLoadRef.current = true      // loaded from the server — don't write it straight back
+          setSysConfig(apiConfig.value)
+          // Apply saved language to the document for correct browser rendering
+          api.get<{ localeLanguage: string }>('/config/localization')
+            .then(loc => { if (loc?.localeLanguage) document.documentElement.lang = loc.localeLanguage })
+            .catch(() => {})
+        }
+
+        // Load custom translation overrides for this tenant
+        const token = getToken()
+        if (token) loadCustomTranslations(token).catch(() => {})
+
+        // Purchase Flow
+        const pfLoaded: Partial<PurchaseFlowData> = {}
+        if (apiPfRequests.status === 'fulfilled')    pfLoaded.requests    = apiPfRequests.value
+        if (apiPfQuotations.status === 'fulfilled')  pfLoaded.quotations  = apiPfQuotations.value
+        if (apiPfOrders.status === 'fulfilled')      pfLoaded.orders      = apiPfOrders.value
+        if (apiPfGrns.status === 'fulfilled')        pfLoaded.grns        = apiPfGrns.value
+        if (apiPfInvoices.status === 'fulfilled')    pfLoaded.invoices    = apiPfInvoices.value
+        if (apiPfDebitNotes.status === 'fulfilled')  pfLoaded.debitNotes  = apiPfDebitNotes.value
+        if (Object.keys(pfLoaded).length > 0)        setPfData(prev => ({ ...prev, ...pfLoaded }))
+
+        // Sales Flow
+        const sfLoaded: Partial<SalesFlowData> = {}
+        if (apiSfProposals.status === 'fulfilled')       sfLoaded.proposals        = apiSfProposals.value
+        if (apiSfPackingLists.status === 'fulfilled')    sfLoaded.packingLists     = apiSfPackingLists.value
+        if (apiSfDeliveryVouchers.status === 'fulfilled') sfLoaded.deliveryVouchers = apiSfDeliveryVouchers.value
+        if (apiSfInvoices.status === 'fulfilled')        sfLoaded.invoices         = apiSfInvoices.value
+        if (apiSfCreditNotes.status === 'fulfilled')     sfLoaded.creditNotes      = apiSfCreditNotes.value
+        if (apiSfProforma.status === 'fulfilled')        sfLoaded.proformaInvoices = apiSfProforma.value
+        if (Object.keys(sfLoaded).length > 0)            setSfData(prev => ({ ...prev, ...normalizeSalesFlow(sfLoaded as Parameters<typeof normalizeSalesFlow>[0]) }))
+
+        // Inventory
+        const invLoaded: Partial<InventoryData> = {}
+        if (apiInvLocations.status === 'fulfilled')    invLoaded.locations    = apiInvLocations.value
+        if (apiInvMovements.status === 'fulfilled')     invLoaded.movements    = apiInvMovements.value
+        if (apiInvAdjustments.status === 'fulfilled')   invLoaded.adjustments  = apiInvAdjustments.value
+        if (apiInvZones.status === 'fulfilled')         invLoaded.zones        = apiInvZones.value
+        if (apiInvAisles.status === 'fulfilled')        invLoaded.aisles       = apiInvAisles.value
+        if (apiInvRacks.status === 'fulfilled')         invLoaded.racks        = apiInvRacks.value
+        if (apiInvBins.status === 'fulfilled')          invLoaded.bins         = apiInvBins.value
+        if (Object.keys(invLoaded).length > 0)         setInventoryData(prev => ({ ...prev, ...invLoaded }))
+
+        // POS
+        if (apiPosOrders.status === 'fulfilled')   setPosOrders(apiPosOrders.value.map(o => ({
+          ...o,
+          items:         o.items ?? [],
+          grandTotal:    Number(o.grandTotal)    || 0,
+          subtotal:      Number(o.subtotal)      || 0,
+          totalDiscount: Number(o.totalDiscount) || 0,
+          totalTax:      Number(o.totalTax)      || 0,
+          amountPaid:    Number(o.amountPaid)    || 0,
+          change:        Number(o.change)        || 0,
+        })))
+        if (apiPosConfig.status === 'fulfilled' && apiPosConfig.value) {
+          const r = apiPosConfig.value as Record<string, unknown>
+          const loadedCounters = Array.isArray(r.counters) ? (r.counters as PosCounter[]) : []
+          // Always ensure at least one default counter
+          const counters: PosCounter[] = loadedCounters.length > 0
+            ? loadedCounters
+            : [{ id: 1, name: 'Main Counter', tenantId: r.tenantId as number ?? activeUser.tenantId }]
+          setPosConfig({
+            tenantId:          r.tenantId as number,
+            upi:               { vpa: (r.upiVpa ?? '') as string, name: (r.upiName ?? '') as string, description: (r.upiDescription ?? '') as string },
+            receiptFooter:     (r.receiptFooter ?? '') as string,
+            allowCashDiscount: (r.allowCashDiscount ?? true) as boolean,
+            requireCustomer:   (r.requireCustomer ?? false) as boolean,
+            counters,
+          })
+        }
+        if (apiPosSessions.status === 'fulfilled') setPosCashSessions(coerceSessions(apiPosSessions.value))
+
+        // Feature flags — merge DB flags over defaults
+        if (apiFlags.status === 'fulfilled') {
+          const merged = { ...DEFAULT_ENABLED }
+          for (const f of apiFlags.value) {
+            if (f.key in merged) (merged as Record<string, boolean>)[f.key] = f.enabled
+          }
+          setEnabledModules(merged)
+        } else {
+          // Fallback: try localStorage
+          try {
+            const stored = localStorage.getItem(ENABLED_MODULES_KEY)
+            if (stored) setEnabledModules({ ...DEFAULT_ENABLED, ...JSON.parse(stored) as Record<ModuleKey, boolean> })
+          } catch { /* ignore */ }
+        }
+
+        // Roles
+        if (apiRoles.status === 'fulfilled') setRoleRecords(apiRoles.value)
+
+        // Plans
+        if (apiPlans.status === 'fulfilled') setPlanList(apiPlans.value)
+
+        // Extension installs — merge into enabledModules (ext_installs is secondary to feature_flags)
+        // The feature_flags result already handles enabledModules; ext_installs is just for audit trail
+
+        // Extension configs (keyed by extension key)
+        if (apiExtConfigs.status === 'fulfilled') {
+          const cfgMap: Record<string, ExtensionConfig> = {}
+          for (const c of apiExtConfigs.value) cfgMap[c.key] = c
+          setExtensionConfigs(cfgMap)
+        }
+      } catch {
+        addToast('error', 'Could not reach the server. Check your connection and refresh the page.')
+      } finally {
+        setDataLoading(false)
+      }
+    }
+    void load()
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeUser.tenantId])
+
+  // ── Write-through helpers: update local state + sync to API ──────────────────
+  const apiSync = {
+    /** Diff old/new arrays → call POST/PUT/DELETE as appropriate */
+    sync: <T extends { id: number }>(
+      endpoint: string,
+      oldArr: T[],
+      newArr: T[],
+      setter: React.Dispatch<React.SetStateAction<T[]>>,
+      onCreated?: (saved: T) => void,
+    ) => {
+      setter(newArr) // optimistic update
+      if (newArr.length > oldArr.length) {
+        const added = newArr.find(n => !oldArr.some(o => o.id === n.id))
+        if (added) api.post<T>(`${endpoint}`, added).then(saved => {
+          setter(prev => prev.map(x => x.id === added.id ? saved : x))
+          onCreated?.(saved)
+        }).catch(err => addToast('error', err instanceof Error ? err.message : `Failed to save to ${endpoint}`))
+      } else if (newArr.length < oldArr.length) {
+        const removed = oldArr.find(o => !newArr.some(n => n.id === o.id))
+        if (removed) api.delete<void>(`${endpoint}/${removed.id}`).catch(err => addToast('error', err instanceof Error ? err.message : `Failed to delete from ${endpoint}`))
+      } else {
+        // Send every changed row — bulk edits (e.g. renaming a group moves all its customers) change several at once
+        const updated = newArr.filter(n => {
+          const old = oldArr.find(o => o.id === n.id)
+          return old && JSON.stringify(old) !== JSON.stringify(n)
+        })
+        for (const row of updated) {
+          api.put<T>(`${endpoint}/${row.id}`, row).then(saved => {
+            setter(prev => prev.map(x => x.id === row.id ? saved : x))
+          }).catch(err => addToast('error', err instanceof Error ? err.message : `Failed to update ${endpoint}`))
+        }
+      }
+    },
+  }
+
+  /** Sync a single sub-array within a nested data object to its API endpoint */
+  const syncSubArr = <T extends { id: number }>(endpoint: string, oldArr: T[], newArr: T[]) => {
+    if (newArr === oldArr) return
+    if (newArr.length > oldArr.length) {
+      const added = newArr.find(n => !oldArr.some(o => o.id === n.id))
+      if (added) api.post<T>(endpoint, added).catch(console.error)
+    } else if (newArr.length < oldArr.length) {
+      const removed = oldArr.find(o => !newArr.some(n => n.id === o.id))
+      if (removed) api.delete<void>(`${endpoint}/${removed.id}`).catch(console.error)
+    } else {
+      const updated = newArr.find(n => {
+        const old = oldArr.find(o => o.id === n.id)
+        return old && JSON.stringify(old) !== JSON.stringify(n)
+      })
+      if (updated) api.put<T>(`${endpoint}/${updated.id}`, updated).catch(console.error)
+    }
+  }
+
+  const handlePfUpdate = (newData: PurchaseFlowData) => {
+    syncSubArr('/purchase-flow/requests',    pfData.requests,    newData.requests)
+    syncSubArr('/purchase-flow/quotations',  pfData.quotations,  newData.quotations)
+    syncSubArr('/purchase-flow/orders',      pfData.orders,      newData.orders)
+    syncSubArr('/purchase-flow/grns',        pfData.grns,        newData.grns)
+    syncSubArr('/purchase-flow/invoices',    pfData.invoices,    newData.invoices)
+    syncSubArr('/purchase-flow/debit-notes', pfData.debitNotes,  newData.debitNotes)
+    setPfData(newData)
+  }
+
+  /**
+   * Sales tabs read and write the API directly, so after any change there we
+   * re-fetch sales documents (dashboard, customer balances, auto groups) and
+   * products (deliveries move stock on the server).
+   */
+  const reloadSalesFlow = () => {
+    void Promise.allSettled([
+      api.get<unknown[]>('/sales-flow/proposals'),
+      api.get<unknown[]>('/sales-flow/packing-lists'),
+      api.get<unknown[]>('/sales-flow/delivery-vouchers'),
+      api.get<unknown[]>('/sales-flow/invoices'),
+      api.get<unknown[]>('/sales-flow/credit-notes'),
+      api.get<unknown[]>('/sales-flow/proforma'),
+      api.get<Product[]>('/products'),
+    ]).then(([pr, pl, dv, inv, cn, pi, prod]) => {
+      const raw: Parameters<typeof normalizeSalesFlow>[0] = {}
+      if (pr.status  === 'fulfilled') raw.proposals        = pr.value
+      if (pl.status  === 'fulfilled') raw.packingLists     = pl.value
+      if (dv.status  === 'fulfilled') raw.deliveryVouchers = dv.value
+      if (inv.status === 'fulfilled') raw.invoices         = inv.value
+      if (cn.status  === 'fulfilled') raw.creditNotes      = cn.value
+      if (pi.status  === 'fulfilled') raw.proformaInvoices = pi.value
+      setSfData(prev => ({ ...prev, ...normalizeSalesFlow(raw) }))
+      if (prod.status === 'fulfilled') setProducts(prod.value)
+    })
+  }
+
+  const handleSfUpdate = (newData: SalesFlowData) => {
+    syncSubArr('/sales-flow/proposals',          sfData.proposals,        newData.proposals)
+    syncSubArr('/sales-flow/packing-lists',       sfData.packingLists,     newData.packingLists)
+    syncSubArr('/sales-flow/delivery-vouchers',   sfData.deliveryVouchers, newData.deliveryVouchers)
+    syncSubArr('/sales-flow/invoices',            sfData.invoices,         newData.invoices)
+    syncSubArr('/sales-flow/credit-notes',        sfData.creditNotes,      newData.creditNotes)
+    syncSubArr('/sales-flow/proforma',            sfData.proformaInvoices, newData.proformaInvoices)
+    setSfData(newData)
+    // Customer auto groups are recomputed by the effect below whenever invoices change
+  }
+
+  // Keep customer auto groups in line with billing totals — on load, after invoice
+  // changes, and when group thresholds are edited. Idempotent: only changed rows are saved.
+  useEffect(() => {
+    if (dataLoading) return
+    const tid = activeUser?.tenantId
+    // Groups not loaded (e.g. request failed) — don't wipe existing auto groups
+    if (!tid || !customerGroups.some(g => g.tenantId === tid)) return
+    const next = recomputeAutoGroups(customers, sfData.invoices, customerGroups, tid)
+    if (next !== customers) apiSync.sync('/customers', customers, next, setCustomers)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dataLoading, activeUser?.tenantId, customers, sfData.invoices, customerGroups])
+
+  const handleInventoryUpdate = (newData: InventoryData) => {
+    syncSubArr('/inventory/locations',    inventoryData.locations,    newData.locations)
+    syncSubArr('/inventory/movements',    inventoryData.movements,    newData.movements)
+    syncSubArr('/inventory/adjustments',  inventoryData.adjustments,  newData.adjustments)
+    syncSubArr('/inventory/zones',        inventoryData.zones,        newData.zones)
+    syncSubArr('/inventory/aisles',       inventoryData.aisles,       newData.aisles)
+    syncSubArr('/inventory/racks',        inventoryData.racks,        newData.racks)
+    syncSubArr('/inventory/bins',         inventoryData.bins,         newData.bins)
+    setInventoryData(newData)
+  }
+
+  /** Fresh stock movements, adjustments and product stock after the server changed them */
+  const reloadInventory = async () => {
+    const [movements, adjustments, prods] = await Promise.all([
+      api.get<InventoryData['movements']>('/inventory/movements'),
+      api.get<InventoryData['adjustments']>('/inventory/adjustments'),
+      api.get<Product[]>('/products'),
+    ])
+    setInventoryData(prev => ({ ...prev, movements, adjustments }))
+    setProducts(prods)
+  }
+
+  /** POS checkout: the server saves the order and books its paid invoice in one transaction */
+  const handlePosCheckout = async (order: PosOrder) => {
+    const saved = await api.post<PosOrder>('/pos/orders', order)
+    setPosOrders(prev => [saved, ...prev])
+    // Stock and the invoice list changed on the server — refresh what the app shows
+    api.get<Product[]>('/products').then(setProducts).catch(console.error)
+    return saved
+  }
+
+  /** Void a POS sale: invoice cancelled, stock returned, ledger reversed (server side) */
+  const handlePosVoid = async (id: number) => {
+    const saved = await api.patch<PosOrder>(`/pos/orders/${id}/void`, {})
+    setPosOrders(prev => prev.map(o => o.id === id ? saved : o))
+    api.get<Product[]>('/products').then(setProducts).catch(console.error)
+    return saved
+  }
+
+  /** Sync POS cash sessions to API — handles open (POST) and close (PUT /:id/close) */
+  const handlePosSessionsUpdate = (newSessions: PosCashSession[]) => {
+    const prev = posCashSessions
+    setPosCashSessions(newSessions)
+
+    const refreshSessions = () =>
+      api.get<PosCashSession[]>('/pos/sessions')
+        .then(all => setPosCashSessions(coerceSessions(all)))
+        .catch(console.error)
+
+    if (newSessions.length > prev.length) {
+      // New session opened
+      const added = newSessions.find(s => !prev.some(p => p.id === s.id))
+      if (added) {
+        api.post<PosCashSession>('/pos/sessions', {
+          cashierId: added.cashierId,
+          cashierName: added.cashierName,
+          openingBalance: added.openingBalance,
+          counterId: added.counterId ?? null,
+          counterName: added.counterName ?? null,
+        }).then(() => refreshSessions()).catch(console.error)
+      }
+    } else {
+      // Session closed
+      const closedSession = newSessions.find(s => {
+        const old = prev.find(p => p.id === s.id)
+        return old && old.status === 'Open' && s.status === 'Closed'
+      })
+      if (closedSession) {
+        api.put(`/pos/sessions/${closedSession.id}/close`, {
+          closingBalance: closedSession.closingBalance ?? 0,
+          expectedBalance: closedSession.expectedBalance ?? 0,
+          notes: closedSession.notes ?? '',
+        }).then(() => refreshSessions()).catch(console.error)
+      }
+    }
+  }
+
+  // Save organisation settings when they change — but not the value just loaded from the server,
+  // and only for roles allowed to change them (others, e.g. switching the FY, only affect their own view)
+  const _configLoadRef = useRef(true)
+  const canSaveConfig = ['Super Admin', 'Admin', 'Finance Manager'].includes(activeUser.role)
+  useEffect(() => {
+    if (_configLoadRef.current) { _configLoadRef.current = false; return }
+    if (!canSaveConfig) return
+    api.put('/config', sysConfig).catch(err => addToast('error', err instanceof Error ? err.message : 'Could not save settings'))
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sysConfig])
+
+  // Sync posConfig changes to API (skip on first render / initial load)
+  const _posConfigLoadRef = useRef(false)
+  useEffect(() => {
+    if (!_posConfigLoadRef.current) { _posConfigLoadRef.current = true; return }
+    api.put('/pos/config', {
+      upiVpa: posConfig.upi?.vpa ?? '',
+      upiName: posConfig.upi?.name ?? '',
+      upiDescription: posConfig.upi?.description ?? '',
+      receiptFooter: posConfig.receiptFooter,
+      allowCashDiscount: posConfig.allowCashDiscount,
+      requireCustomer: posConfig.requireCustomer,
+      counters: posConfig.counters ?? [],
+    }).catch(console.error)
+  }, [posConfig])
+
+  const toastCounter = useRef(0)
+  const addToast = (type: Toast['type'], message: string) => {
+    if (!message?.trim()) return   // pages call onError('') to clear — never show an empty toast
+    const id = ++toastCounter.current
+    setToasts(p => [...p, { id, type, message }])
+    setTimeout(() => setToasts(p => p.filter(t => t.id !== id)), type === 'error' ? 5000 : 3000)
+  }
+  const dismissToast = (id: number) => setToasts(p => p.filter(t => t.id !== id))
+
+  const moduleAccess = useMemo(() => {
+    const tenantOverrides = activeUser.role === 'Super Admin'
+      ? ({} as Partial<Record<ModuleKey, boolean>>)
+      : (tenants.find(t => t.id === activeUser.tenantId)?.moduleOverrides ?? {})
+    return MODULE_REGISTRY.reduce((acc, m) => {
+      const hasPerm = m.requiredPermission ? userPermissions.includes(m.requiredPermission) : true
+      const globalEnabled = enabledModules[m.key]
+      const tenantEnabled = tenantOverrides[m.key] ?? globalEnabled
+      acc[m.key] = tenantEnabled && hasPerm && isModuleAvailable(m.key)
+      return acc
+    }, {} as Record<ModuleKey, boolean>)
+  }, [enabledModules, userPermissions, tenants, activeUser.role, activeUser.tenantId])
+
+  const effectiveModule = SHELL_ROUTES.includes(activeModule) || moduleAccess[activeModule] ? activeModule : 'dashboard'
+  const effectiveModuleDef = MODULE_REGISTRY.find(m => m.key === effectiveModule) ?? MODULE_REGISTRY[0]
+
+  // Sidebar shows / hides when switching between the Workspace (or POS / Extensions) and a page.
+  // While it slides (~0.3s) a light skeleton stands in for the page, so a heavy page's first render
+  // doesn't freeze the animation; the page then mounts and fades in.
+  const sidebarHidden = effectiveModule === 'extensions' || effectiveModule === 'pos' || pathKey === 'pos' || effectiveModule === 'workspace'
+  const [settledHidden, setSettledHidden] = useState(sidebarHidden)
+  const reduceMotion = useMemo(() => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches, [])
+  useEffect(() => {
+    if (settledHidden === sidebarHidden) return
+    const id = window.setTimeout(() => setSettledHidden(sidebarHidden), reduceMotion ? 0 : 300)
+    return () => window.clearTimeout(id)
+  }, [sidebarHidden, settledHidden, reduceMotion])
+  const sidebarMoving = settledHidden !== sidebarHidden
+
+
+
+  const doModuleChange = (key: ModuleKey) => {
+    if (!SHELL_ROUTES.includes(key) && !moduleAccess[key]) return
+    if (key === 'workspace' || key === 'dashboard') {
+      setWorkspaceMode(false)
+    } else if (effectiveModule === 'workspace') {
+      setWorkspaceMode(true)
+      // Reset sub-tabs to defaults so workspace entry always shows the primary view
+      if (key === 'sales')     setSalesTab('proposal')
+      if (key === 'purchases') setPurchaseTab('order')
+      if (key === 'customers') setCustomerTab('customers')
+      if (key === 'vendors')   setVendorTab('vendors')
+      if (key === 'crm')       setCrmTab('pipeline')
+      if (key === 'warehouse') setWarehouseTab('locations')
+      if (key === 'products')  setProductTab('products')
+      if (key === 'inventory') setInventoryTab('stocks')
+      if (key === 'ledgers' || key === 'coa') setLedgerTab('journal')
+      if (key === 'reports')   setReportTab('sales')
+    }
+    navigate('/' + key)
+    if (window.matchMedia('(max-width:900px)').matches) setIsSidebarOpen(false)
+  }
+
+  const handleModuleChange = (key: ModuleKey) => {
+    if (!SHELL_ROUTES.includes(key) && !moduleAccess[key]) return
+    // Intercept workspace ↔ app mode switches for confirmation
+    // — skip confirm when already in workspace mode (e.g. sidebar "← Workspace" back button)
+    const goingToWorkspace  = key === 'workspace' && effectiveModule !== 'workspace' && !workspaceMode
+    const goingToAppMode    = key === 'dashboard' && (effectiveModule === 'workspace' || workspaceMode)
+    if (goingToWorkspace || goingToAppMode) {
+      setModeConfirm({ targetKey: key, toMode: goingToWorkspace ? 'workspace' : 'app' })
+      return
+    }
+    doModuleChange(key)
+  }
+
+
+  const featureFlags = MODULE_REGISTRY.filter(m => isModuleAvailable(m.key)).map(m => ({ key: m.key, label: m.label, icon: m.icon, category: m.category, enabled: enabledModules[m.key], locked: LOCKED_MODULE_KEYS.includes(m.key) }))
+  const toggleFlag = (key: ModuleKey) => {
+    const result = ConfigService.toggleFeatureFlag(enabledModules, key, LOCKED_MODULE_KEYS)
+    if (result.ok) {
+      setEnabledModules(result.data)
+      api.put(`/config/flags/${key}`, { enabled: result.data[key] }).catch(console.error)
+    }
+  }
+
+  const handleExtInstall = (key: string) => {
+    const updates: Partial<Record<ModuleKey, boolean>> = { [key]: true }
+    if (key === 'documents') updates.notifications = true
+    setEnabledModules(p => ({ ...p, ...updates }))
+    Object.keys(updates).forEach(k => api.put(`/config/flags/${k}`, { enabled: true }).catch(console.error))
+    api.post('/extensions/installs', { key }).catch(console.error)
+  }
+
+  const handleExtUninstall = (key: string) => {
+    setEnabledModules(p => ({ ...p, [key]: false }))
+    api.put(`/config/flags/${key}`, { enabled: false }).catch(console.error)
+    api.delete(`/extensions/installs/${key}`).catch(console.error)
+  }
+
+  const handleExtConfigChange = (key: string, cfg: ExtensionConfig) => {
+    setExtensionConfigs(p => ({ ...p, [key]: cfg }))
+    api.put(`/extensions/configs/${key}`, cfg).catch(console.error)
+  }
+
+  const groupedModules = CATEGORY_ORDER.map(cat => ({ cat, items:MODULE_REGISTRY.filter(m => m.category===cat && isModuleAvailable(m.key)) })).filter(g => g.items.length>0)
+
+  const activeTenantTheme = { ...sysConfig.theme, ...tenants.find(t => t.id === activeUser.tenantId)?.theme }
+  const sidebarLogoUrl   = activeTenantTheme.logoUrl
+  const sidebarBrandName = activeTenantTheme.brandName || tenants.find(t => t.id === activeUser.tenantId)?.name || 'BOSS ERP'
+  const sidebarLogoText  = activeTenantTheme.logoText  || (activeUser.tenantId === 1 ? 'BE' : sidebarBrandName.slice(0, 2).toUpperCase())
+
+  const shellContextValue = {
+    activeUser,
+    userPermissions,
+    onLogout,
+    notify: (type: 'success' | 'error', message: string) => addToast(type, message),
+    openInWorkspace: (key: ModuleKey) => { setWorkspaceMode(true); navigate('/' + key) },
+    uiPrefs,
+    setUiPref,
+    effectiveModule,
+    moduleAccess,
+    enabledModules,
+    onModuleChange: handleModuleChange,
+    ledgerTab,
+    purchaseTab,
+    salesTab,
+    customerTab,
+    vendorTab,
+    crmTab,
+    warehouseTab,
+    productTab,
+    inventoryTab,
+    reportTab,
+    gstTab,
+    settingsTab,
+    posView,
+    onLedgerTabChange:    setLedgerTab,
+    onPurchaseTabChange:  setPurchaseTab,
+    onSalesTabChange:     setSalesTab,
+    onCustomerTabChange:  setCustomerTab,
+    onVendorTabChange:    setVendorTab,
+    onCrmTabChange:       setCrmTab,
+    onWarehouseTabChange: setWarehouseTab,
+    onProductTabChange:   setProductTab,
+    onInventoryTabChange: setInventoryTab,
+    onReportTabChange:    setReportTab,
+    onGstTabChange:       setGstTab,
+    onSettingsTabChange:  setSettingsTab,
+    onPosViewChange:      setPosView,
+    openFlyoutKey,
+    flyoutTop,
+    flyoutFlipped,
+    effectiveModuleDef,
+    groupedModules,
+    onFlyoutOpen:  openFlyout,
+    onFlyoutClose: closeFlyout,
+    isSidebarOpen,
+    isSidebarCollapsed,
+    onSidebarClose:  () => setIsSidebarOpen(false),
+    onSidebarToggle: () => { setIsSidebarOpen(p => !p); setIsSidebarCollapsed(p => !p) },
+    workspaceMode,
+    logoUrl:    sidebarLogoUrl,
+    logoText:   sidebarLogoText,
+    brandName:  sidebarBrandName,
+    sysConfig,
+    notifications,
+    onFiscalYearChange: (fy: string) => setSysConfig(c => ({ ...c, fiscalYear: fy })),
+    onProfileOpen: () => setShowProfile(true),
+    dataLoading,
+  } as const
+
+  return (
+    <ShellContext.Provider value={shellContextValue}>
+    <div className={`app-shell${sidebarHidden ? ' sidebar-hidden' : ''}${isSidebarCollapsed ? ' sidebar-collapsed' : ''}${effectiveModule === 'pos' || pathKey === 'pos' ? ' pos-mode' : ''}${effectiveModule === 'documents' ? ' drive-mode' : ''}${effectiveModule === 'extensions' ? ' extensions-mode' : ''}${workspaceMode && SIDEBAR_TAB_MODULES.includes(effectiveModule) ? ' workspace-mode' : ''}${uiPrefs.showSummary ? '' : ' hide-summaries'}`}>
+      <div className={isSidebarOpen ? 'sidebar-overlay show' : 'sidebar-overlay'} onClick={() => setIsSidebarOpen(false)} />
+
+      <div className="app-body">
+      <AppSidebar />
+      <AppTopbar />
+
+      <main className="page-content">
+          <Suspense fallback={<PageSkeleton variant={skeletonVariant(effectiveModule)} />}>
+          {dataLoading || sidebarMoving ? <PageSkeleton variant={skeletonVariant(effectiveModule)} /> : <>
+          {/* A module this user / organisation can't use (switched off, no permission, not available) → dashboard */}
+          {/* Keyed by path: every page change replays the enter animation */}
+          <div className="page-anim" key={location.pathname}>
+          {activeModule !== effectiveModule ? <Navigate to="/dashboard" replace/> : <Routes>
+          <Route path="/" element={<Navigate to="/dashboard" replace/>}/>
+          <Route path="*" element={<Navigate to="/dashboard" replace/>}/>
+          <Route path="/dashboard" element={(
+            <DashboardPage
+              salesOrders={salesOrders}
+              posOrders={posOrders}
+              sfData={sfData}
+              pfData={pfData}
+              products={products}
+              productCategories={productCategories}
+              inventoryData={inventoryData}
+              customers={customers}
+              vendors={vendors}
+              coaList={coaList}
+              ledgers={ledgers}
+            />
+          )}/>
+          <Route path="/coa" element={(
+            !userCan('coa:read')
+              ? <div className="module-card"><p className="notice">No permission to view COA.</p></div>
+              : <CoaPage
+                  accounts={coaList}
+                  onUpdate={newArr => apiSync.sync('/coa', coaList, newArr, setCoaList)}
+                  canWrite={userCan('coa:write')}
+                  tenantId={activeUser.tenantId}
+                  onError={msg => addToast('error', msg)}
+                  onSuccess={msg => addToast('success', msg)}
+                  onModuleChange={(mod, tab) => { handleModuleChange(mod as ModuleKey); if (tab) setLedgerTab(tab as LedgersTab) }}
+                />
+          )}/>
+
+          <Route path="/ledgers" element={(
+            !userCan('ledger:read')
+              ? <div className="module-card"><p className="notice">No permission to view ledgers.</p></div>
+              : <LedgersPage
+                  entries={ledgers}
+                  onPosted={saved => setLedgers(prev => [...prev, ...saved])}
+                  coaList={coaList}
+                  branches={branches}
+                  sysConfig={sysConfig}
+                  onSysConfigChange={setSysConfig}
+                  canWrite={userCan('ledger:write')}
+                  tenantId={activeUser.tenantId}
+                  onError={msg => addToast('error', msg)}
+                  onSuccess={msg => addToast('success', msg)}
+                  tab={ledgerTab}
+                  onModuleChange={(mod, tab) => { handleModuleChange(mod as ModuleKey); if (tab) setLedgerTab(tab as LedgersTab) }}
+                />
+          )}/>
+
+          <Route path="/purchases" element={(
+            !userCan('purchase:read')
+              ? <div className="module-card"><p className="notice">No permission to view purchases.</p></div>
+              : <PurchasesPage
+                  vendors={vendors}
+                  branches={branches}
+                  products={products}
+                  canWrite={userCan('purchase:write')}
+                  tenantId={activeUser.tenantId}
+                  activeTab={purchaseTab}
+                  onTabChange={tab => setPurchaseTab(tab as PurchaseTab)}
+                  onError={msg => addToast('error', msg)}
+                  onSuccess={msg => addToast('success', msg)}
+                  gstEnabled={sysConfig.gstEnabled}
+                  onGoToVendors={() => navigate('/vendors')}
+                />
+          )}/>
+
+          <Route path="/sales" element={(
+            !userCan('sales:read')
+              ? <div className="module-card"><p className="notice">No permission to view sales.</p></div>
+              : <SalesPage
+                  orders={salesOrders}
+                  customers={customers}
+                  branches={branches}
+                  products={products}
+                  inventoryData={inventoryData}
+                  onInventoryUpdate={handleInventoryUpdate}
+                  onUpdate={(newArr: SalesOrder[]) => apiSync.sync('/sales', salesOrders, newArr, setSalesOrders)}
+                  canWrite={userCan('sales:write')}
+                  tenantId={activeUser.tenantId}
+                  activeTab={salesTab}
+                  onTabChange={tab => setSalesTab(tab as SalesTab)}
+                  onError={msg => addToast('error', msg)}
+                  onSuccess={msg => { addToast('success', msg); reloadSalesFlow() }}
+                  gstEnabled={sysConfig.gstEnabled}
+                  onGoToProducts={() => navigate('/products')}
+                  sfData={sfData}
+                />
+          )}/>
+
+          <Route path="/purchase-flow" element={(
+            !userCan('pf:read')
+              ? <div className="module-card"><p className="notice">No permission to view purchase flow.</p></div>
+              : <PurchaseFlowPage
+                  data={pfData}
+                  onUpdate={handlePfUpdate}
+                  vendors={vendors}
+                  branches={branches}
+                  canWrite={userCan('pf:write')}
+                  tenantId={activeUser.tenantId}
+                  onError={msg => addToast('error', msg)}
+                  onSuccess={msg => addToast('success', msg)}
+                />
+          )}/>
+
+          <Route path="/sales-flow" element={(
+            !userCan('sf:read')
+              ? <div className="module-card"><p className="notice">No permission to view sales flow.</p></div>
+              : <SalesFlowPage
+                  data={sfData}
+                  onUpdate={handleSfUpdate}
+                  customers={customers}
+                  branches={branches}
+                  canWrite={userCan('sf:write')}
+                  tenantId={activeUser.tenantId}
+                  onError={msg => addToast('error', msg)}
+                  onSuccess={msg => addToast('success', msg)}
+                />
+          )}/>
+
+          <Route path="/customers" element={(
+            !userCan('customer:read')
+              ? <div className="module-card"><p className="notice">No permission to view customers.</p></div>
+              : <CustomersPage
+                  customers={customers}
+                  onUpdate={(newArr, onCreated) => apiSync.sync('/customers', customers, newArr, setCustomers, onCreated)}
+                  groups={customerGroups}
+                  onGroupsUpdate={newArr => apiSync.sync('/customers/groups', customerGroups, newArr, setCustomerGroups)}
+                  canWrite={userCan('customer:write')}
+                  tenantId={activeUser.tenantId}
+                  onError={msg => addToast('error', msg)}
+                  onSuccess={msg => addToast('success', msg)}
+                  activeTab={customerTab}
+                  onTabChange={tab => setCustomerTab(tab as CustomerTab)}
+                  salesInvoices={sfData.invoices}
+                />
+          )}/>
+
+          <Route path="/vendors" element={(
+            !userCan('vendor:read')
+              ? <div className="module-card"><p className="notice">No permission to view vendors.</p></div>
+              : <VendorsPage
+                  vendors={vendors}
+                  groups={vendorGroups}
+                  onUpdate={newArr => apiSync.sync('/vendors', vendors, newArr, setVendors)}
+                  onGroupsUpdate={newArr => apiSync.sync('/vendors/groups', vendorGroups, newArr, setVendorGroups)}
+                  activeTab={vendorTab}
+                  onTabChange={setVendorTab}
+                  canWrite={userCan('vendor:write')}
+                  tenantId={activeUser.tenantId}
+                  onError={msg => addToast('error', msg)}
+                  onSuccess={msg => addToast('success', msg)}
+                />
+          )}/>
+
+          <Route path="/products" element={(
+            !userCan('product:read')
+              ? <div className="module-card"><p className="notice">No permission to view products.</p></div>
+              : <ProductsPage
+                  products={products}
+                  categories={productCategories}
+                  onUpdate={newArr => apiSync.sync('/products', products, newArr, setProducts)}
+                  onUpdateCategories={newArr => apiSync.sync('/products/categories', productCategories, newArr, setProductCategories)}
+                  canWrite={userCan('product:write')}
+                  tenantId={activeUser.tenantId}
+                  onError={msg => addToast('error', msg)}
+                  onSuccess={msg => addToast('success', msg)}
+                  activeTab={productTab}
+                  onTabChange={tab => setProductTab(tab as ProductTab)}
+                  gstRates={sysConfig.gstRates}
+                />
+          )}/>
+
+          <Route path="/inventory" element={(
+            !userCan('inventory:read')
+              ? <div className="module-card"><p className="notice">No permission to view inventory.</p></div>
+              : <InventoryPage
+                  data={inventoryData}
+                  products={products}
+                  onUpdate={handleInventoryUpdate}
+                  onReload={reloadInventory}
+                  canWrite={userCan('inventory:write')}
+                  tenantId={activeUser.tenantId}
+                  onError={msg => addToast('error', msg)}
+                  onSuccess={msg => addToast('success', msg)}
+                  activeTab={inventoryTab}
+                  onTabChange={tab => setInventoryTab(tab as InventoryTab)}
+                  onGoToProducts={() => navigate('/products')}
+                />
+          )}/>
+
+          <Route path="/warehouse" element={(
+            !userCan('inventory:read')
+              ? <div className="module-card"><p className="notice">No permission to view warehouse.</p></div>
+              : <WarehousePage
+                  data={inventoryData}
+                  onDirectUpdate={setInventoryData}
+                  activeTab={warehouseTab}
+                  onTabChange={setWarehouseTab}
+                  canWrite={userCan('inventory:write')}
+                  tenantId={activeUser.tenantId}
+                  onError={msg => addToast('error', msg)}
+                  onSuccess={msg => addToast('success', msg)}
+                />
+          )}/>
+
+          <Route path="/pos" element={(
+            !userCan('pos:read')
+              ? <div className="module-card"><p className="notice">No permission to view POS.</p></div>
+              : <POSPage
+                  products={products}
+                  categories={productCategories}
+                  customers={customers}
+                  orders={posOrders}
+                  canWrite={userCan('pos:write')}
+                  tenantId={activeUser.tenantId}
+                  cashierId={activeUser.id}
+                  cashierName={activeUser.name}
+                  posConfig={posConfig}
+                  onUpdateConfig={setPosConfig}
+                  cashSessions={posCashSessions}
+                  onUpdateSessions={handlePosSessionsUpdate}
+                  initialView={posView}
+                  onError={msg => addToast('error', msg)}
+                  onSuccess={msg => addToast('success', msg)}
+                  onAddCustomer={c => apiSync.sync('/customers', customers, [...customers, c], setCustomers)}
+                  onCheckout={handlePosCheckout}
+                  onVoid={handlePosVoid}
+                  gstEnabled={sysConfig.gstEnabled}
+                  gstin={companyGstin}
+                />
+          )}/>
+
+          <Route path="/branch" element={(
+            !userCan('branch:manage')
+              ? <div className="module-card"><p className="notice">Branch Management access required.</p></div>
+              : <BranchPage
+                  branches={branches}
+                  onUpdate={newArr => apiSync.sync('/branches', branches, newArr, setBranches)}
+                  canWrite={userCan('branch:manage')}
+                  tenantId={activeUser.tenantId}
+                  onError={msg => addToast('error', msg)}
+                  onSuccess={msg => addToast('success', msg)}
+                />
+          )}/>
+
+          <Route path="/users" element={(
+            <UsersPage
+              users={users}
+              onUpdate={newArr => apiSync.sync('/users', users, newArr, setUsers)}
+              onAdd={async (form) => {
+                const saved = await api.post<AppUser>('/users', form)
+                setUsers(prev => [...prev, saved])
+              }}
+              canWrite={userCan('users:write')}
+              tenantId={activeUser.tenantId}
+              currentUserRole={activeUser.role}
+              onError={msg => addToast('error', msg)}
+              onSuccess={msg => addToast('success', msg)}
+            />
+          )}/>
+
+          <Route path="/roles" element={(
+            <RolesPage
+              canManage={userCan('roles:manage')}
+              currentUserRole={activeUser.role}
+              roleRecords={roleRecords}
+              onRolesUpdate={setRoleRecords}
+            />
+          )}/>
+
+          <Route path="/departments" element={(
+            <DepartmentsPage
+              canWrite={userCan('departments:write')}
+              tenantId={activeUser.tenantId}
+              onError={msg => addToast('error', msg)}
+              onSuccess={msg => addToast('success', msg)}
+            />
+          )}/>
+
+          <Route path="/localization" element={(
+            <LocalizationPage
+              canWrite={userCan('localization:manage')}
+              onError={msg => addToast('error', msg)}
+              onSuccess={msg => addToast('success', msg)}
+            />
+          )}/>
+
+          <Route path="/email" element={(
+            <EmailPage
+              canWrite={userCan('email:manage')}
+              onError={msg => addToast('error', msg)}
+              onSuccess={msg => addToast('success', msg)}
+            />
+          )}/>
+
+          <Route path="/templates" element={(
+            <TemplatesPage
+              canWrite={userCan('templates:manage')}
+              onError={msg => addToast('error', msg)}
+              onSuccess={msg => addToast('success', msg)}
+            />
+          )}/>
+
+          <Route path="/tenants" element={(
+            <TenantsPage
+              tenants={tenants}
+              onUpdate={newArr => apiSync.sync('/tenants', tenants, newArr, setTenants)}
+              canWrite={userCan('tenant:write')}
+              onError={msg => addToast('error', msg)}
+              onSuccess={msg => addToast('success', msg)}
+              allModules={MODULE_REGISTRY
+                .filter(m => !(['tenants', 'config'] as ModuleKey[]).includes(m.key) && isModuleAvailable(m.key))
+                .map(m => ({ key: m.key, label: m.label, category: m.category as string, icon: m.icon }))}
+              globalModules={enabledModules}
+              defaultModules={DEFAULT_ENABLED}
+              lockedModules={LOCKED_MODULE_KEYS}
+            />
+          )}/>
+
+          <Route path="/documents" element={(
+            <DocumentsPage documents={documents} onAdd={d => {
+              const result = DocumentService.addDocument(documents, d)
+              if (!result.ok) { addToast('error', result.error ?? 'Failed to save document'); return }
+              setDocuments(result.data)
+              addToast('success', 'Document saved')
+            }} onDelete={id => setDocuments(prev => prev.filter(d => d.id !== id))}
+            folders={folders}
+            onAddFolder={(f) => setFolders(prev => [...prev, { id: Date.now(), ...f }])}
+            onDeleteFolder={(id) => {
+              setFolders(prev => prev.filter(f => f.id !== id))
+              setDocuments(prev => prev.map(d => d.folderId === id ? { ...d, folderId: null } : d))
+            }}
+            canWrite={userCan('documents:write')} currentUser={activeUser.name} tenantId={activeUser.tenantId}
+            moduleRefs={{
+              'sales-order':        salesOrders.map(o => ({ id: o.id, no: o.soNo })),
+              'sales-invoice':      sfData.invoices.map(i => ({ id: i.id, no: i.sinvNo })),
+              'purchase-order':     pfData.orders.map(o => ({ id: o.id, no: o.pfPoNo })),
+              'purchase-invoice':   pfData.invoices.map(i => ({ id: i.id, no: i.pinvNo })),
+              'purchase-grn':       pfData.grns.map(g => ({ id: g.id, no: g.grnNo })),
+              'sales-delivery':     sfData.deliveryVouchers.map(d => ({ id: d.id, no: d.dvNo })),
+              'credit-note':        sfData.creditNotes.map(c => ({ id: c.id, no: c.cnNo })),
+              'debit-note':         pfData.debitNotes.map(n => ({ id: n.id, no: n.dnNo })),
+              'proposal':           sfData.proposals.map(p => ({ id: p.id, no: p.propNo })),
+              'proforma':           sfData.proformaInvoices.map(p => ({ id: p.id, no: p.piNo })),
+              'stock-movement':     [],
+              'stock-adjustment':   [],
+              'customer':           customers.map(c => ({ id: c.id, no: String(c.id) })),
+              'vendor':             vendors.map(v => ({ id: v.id, no: String(v.id) })),
+              'product':            products.map(p => ({ id: p.id, no: String(p.id) })),
+              'general':            [],
+            } satisfies Record<DocLinkedModule, { id: number; no: string }[]>}
+            />
+          )}/>
+
+          <Route path="/notifications" element={(
+            <NotificationsPage notifications={notifications}/>
+          )}/>
+
+          <Route path="/config" element={(
+            <ConfigPage config={sysConfig} onChange={setSysConfig} featureFlags={featureFlags} onToggleFlag={toggleFlag}
+              canManage={userCan('config:manage')}
+              tenants={tenants} onTenantsChange={newArr => apiSync.sync('/tenants', tenants, newArr, setTenants)} activeTenantId={activeUser.tenantId}
+              activeUser={activeUser}
+              syncInstalled={new Set((['documents', 'pos'] as ModuleKey[]).filter(k => enabledModules[k]))}
+              onInstall={handleExtInstall}
+              onUninstall={handleExtUninstall}
+              extensionConfigs={extensionConfigs}
+              onExtConfigChange={handleExtConfigChange}
+            />
+          )}/>
+
+          <Route path="/reports" element={(
+            !userCan('reports:read')
+              ? <div className="module-card"><p className="notice">Reports permission required.</p></div>
+              : <ReportsPage activeUser={activeUser} gstEnabled={sysConfig.gstEnabled}/>
+          )}/>
+
+          <Route path="/gst" element={(
+            !userCan('gst:read')
+              ? <div className="module-card"><p className="notice">GST access permission required.</p></div>
+              : <GSTPage
+                  activeTab={gstTab}
+                  onTabChange={tab => setGstTab(tab)}
+                  sysConfig={gstConfig}
+                  onConfigChange={setSysConfig}
+                  canWrite={userCan('gst:write')}
+                  products={products}
+                  onProductsUpdate={newArr => apiSync.sync('/products', products, newArr, setProducts)}
+                  tenantId={activeUser.tenantId}
+                />
+          )}/>
+
+          <Route path="/extensions" element={(
+            <ExtensionsPage
+              activeUser={activeUser}
+              onSuccess={msg => addToast('success', msg)}
+              syncInstalled={new Set((['documents', 'pos', 'crm', 'hrm', 'vehicle', 'assets', 'projects', 'payroll', 'helpdesk', 'whatsapp', 'budget', 'recruitment', 'maintenance', 'surveys'] as ModuleKey[]).filter(k => enabledModules[k]))}
+              onInstall={userCan('ext:install') ? handleExtInstall : undefined}
+              onUninstall={userCan('ext:install') ? handleExtUninstall : undefined}
+              onClose={() => navigate(-1)}
+              adminMode={userCan('ext:manage')}
+              extensionConfigs={userCan('ext:manage') ? extensionConfigs : undefined}
+              onExtConfigChange={userCan('ext:manage') ? handleExtConfigChange : undefined}
+            />
+          )}/>
+
+          <Route path="/plans" element={(
+            !userCan('plan:manage')
+              ? <div className="module-card"><p className="notice">Plans management is restricted to Super Admin.</p></div>
+              : <PlansPage
+                  plans={planList}
+                  onUpdate={newArr => apiSync.sync('/plans', planList, newArr, setPlanList)}
+                  onSuccess={msg => addToast('success', msg)}
+                  onError={msg => addToast('error', msg)}
+                />
+          )}/>
+
+          <Route path="/plan-upgrade" element={(
+            <PlanUpgradePage
+              currentRole={activeUser.role}
+              tenantId={activeUser.tenantId}
+              tenants={tenants}
+              onSuccess={msg => addToast('success', msg)}
+              onError={msg => addToast('error', msg)}
+            />
+          )}/>
+
+          <Route path="/plan-upgrade-logs" element={(
+            !userCan('saas:admin')
+              ? <div className="module-card"><p className="notice">Plan upgrade logs are restricted to Super Admin.</p></div>
+              : <PlanUpgradeLogsPage onError={msg => addToast('error', msg)} />
+          )}/>
+
+          <Route path="/error-logs" element={(
+            !userCan('saas:admin')
+              ? <div className="module-card"><p className="notice">The error log is restricted to the platform Super Admin.</p></div>
+              : <ErrorLogsPage onError={msg => addToast('error', msg)} onSuccess={msg => addToast('success', msg)} />
+          )}/>
+
+          <Route path="/crm" element={(
+            !userCan('crm:read')
+              ? <div className="module-card"><p className="notice">CRM access required.</p></div>
+              : <CrmPage
+                  canWrite={userCan('crm:write')}
+                  tenantId={activeUser.tenantId}
+                  activeTab={crmTab}
+                  onTabChange={setCrmTab}
+                  customers={customers.filter(c => !c.deletedAt)}
+                  onCustomerCreated={c => setCustomers(p => [...p, { ...(c as unknown as Customer), creditLimit: Number(c.creditLimit) || 0 }])}
+                  userName={activeUser.name}
+                  onSuccess={msg => addToast('success', msg)}
+                  onError={msg => addToast('error', msg)}
+                />
+          )}/>
+
+          <Route path="/hrm" element={(
+            !userCan('hrm:read')
+              ? <div className="module-card"><p className="notice">HRM access required.</p></div>
+              : <HrmPage canWrite={userCan('hrm:write')} tenantId={activeUser.tenantId} onSuccess={msg => addToast('success', msg)} onError={msg => addToast('error', msg)} />
+          )}/>
+
+          <Route path="/vehicle" element={(
+            !userCan('vehicle:read')
+              ? <div className="module-card"><p className="notice">Fleet Management access required.</p></div>
+              : <VehiclePage canWrite={userCan('vehicle:write')} tenantId={activeUser.tenantId} onSuccess={msg => addToast('success', msg)} onError={msg => addToast('error', msg)} />
+          )}/>
+
+          <Route path="/assets" element={(
+            !userCan('assets:read')
+              ? <div className="module-card"><p className="notice">Asset Management access required.</p></div>
+              : <AssetsPage canWrite={userCan('assets:write')} tenantId={activeUser.tenantId} onSuccess={msg => addToast('success', msg)} onError={msg => addToast('error', msg)} />
+          )}/>
+
+          <Route path="/projects" element={(
+            !userCan('projects:read')
+              ? <div className="module-card"><p className="notice">Project Management access required.</p></div>
+              : <ProjectsPage canWrite={userCan('projects:write')} tenantId={activeUser.tenantId} onSuccess={msg => addToast('success', msg)} onError={msg => addToast('error', msg)} />
+          )}/>
+
+          <Route path="/payroll" element={(
+            !userCan('payroll:read')
+              ? <div className="module-card"><p className="notice">Payroll access required.</p></div>
+              : <PayrollPage canWrite={userCan('payroll:write')} tenantId={activeUser.tenantId} onSuccess={msg => addToast('success', msg)} onError={msg => addToast('error', msg)} />
+          )}/>
+
+          <Route path="/helpdesk" element={(
+            !userCan('helpdesk:read')
+              ? <div className="module-card"><p className="notice">Helpdesk access required.</p></div>
+              : <HelpdeskPage canWrite={userCan('helpdesk:write')} tenantId={activeUser.tenantId} onSuccess={msg => addToast('success', msg)} onError={msg => addToast('error', msg)} />
+          )}/>
+
+          <Route path="/whatsapp" element={(
+            !userCan('whatsapp:read')
+              ? <div className="module-card"><p className="notice">WhatsApp Messaging access required.</p></div>
+              : <WhatsappPage canWrite={userCan('whatsapp:write')} tenantId={activeUser.tenantId} onSuccess={msg => addToast('success', msg)} onError={msg => addToast('error', msg)} />
+          )}/>
+
+          <Route path="/budget" element={(
+            !userCan('budget:read')
+              ? <div className="module-card"><p className="notice">Budget Management access required.</p></div>
+              : <BudgetPage canWrite={userCan('budget:write')} tenantId={activeUser.tenantId} onSuccess={msg => addToast('success', msg)} onError={msg => addToast('error', msg)} />
+          )}/>
+
+          <Route path="/recruitment" element={(
+            !userCan('recruitment:read')
+              ? <div className="module-card"><p className="notice">Recruitment access required.</p></div>
+              : <RecruitmentPage canWrite={userCan('recruitment:write')} tenantId={activeUser.tenantId} onSuccess={msg => addToast('success', msg)} onError={msg => addToast('error', msg)} />
+          )}/>
+
+          <Route path="/maintenance" element={(
+            !userCan('maintenance:read')
+              ? <div className="module-card"><p className="notice">Maintenance access required.</p></div>
+              : <MaintenancePage canWrite={userCan('maintenance:write')} tenantId={activeUser.tenantId} onSuccess={msg => addToast('success', msg)} onError={msg => addToast('error', msg)} />
+          )}/>
+
+          <Route path="/surveys" element={(
+            !userCan('surveys:read')
+              ? <div className="module-card"><p className="notice">Surveys access required.</p></div>
+              : <SurveysPage canWrite={userCan('surveys:write')} tenantId={activeUser.tenantId} onSuccess={msg => addToast('success', msg)} onError={msg => addToast('error', msg)} />
+          )}/>
+
+          <Route path="/support" element={(
+            !userCan('support:read')
+              ? <div className="module-card"><p className="notice">Support access required.</p></div>
+              : <SupportPage
+                  canWrite={userCan('support:write')}
+                  isPlatform={activeUser.role === 'Super Admin'}
+                  tenantId={activeUser.tenantId}
+                  activeUserName={activeUser.name}
+                  onSuccess={msg => addToast('success', msg)}
+                  onError={msg => addToast('error', msg)}
+                />
+          )}/>
+
+          <Route path="/workspace" element={<WorkspacePage/>}/>
+
+          <Route path="/settings" element={(
+            !userCan('settings:manage')
+              ? <div className="module-card"><p className="notice">Settings permission required.</p></div>
+              : <SettingsPage
+                  config={sysConfig}
+                  onChange={setSysConfig}
+                  activeUser={activeUser}
+                  onSuccess={msg => addToast('success', msg)}
+                  onError={msg => addToast('error', msg)}
+                  tenants={tenants}
+                  onTenantUpdated={updated => setTenants(prev => prev.map(t => t.id === updated.id ? { ...t, ...updated } : t))}
+                  onUpgrade={() => handleModuleChange('plan-upgrade')}
+                />
+          )}/>
+          </Routes>}
+          </div>
+          </>}
+          </Suspense>
+        </main>
+      </div>
+      <GlobalTooltip enabled={uiPrefs.showTooltips}/>
+      <ToastStack toasts={toasts} onDismiss={dismissToast} />
+
+      {planLimitMsg && (
+        <PlanLimitModal
+          message={planLimitMsg}
+          plans={planList}
+          currentRole={activeUser.role}
+          tenantId={activeUser.tenantId}
+          tenants={tenants}
+          currentPlanId={tenants.find(t => t.id === activeUser.tenantId)?.planId}
+          onClose={() => setPlanLimitMsg(null)}
+        />
+      )}
+
+      {/* ── Workspace / App Mode confirm modal ── */}
+      {modeConfirm && (
+        <div className="mode-confirm-overlay" onClick={() => setModeConfirm(null)}>
+          <div className="mode-confirm-modal" onClick={e => e.stopPropagation()}>
+            <div className="mode-confirm-header">
+              <div className="mode-confirm-icon">
+                {modeConfirm.toMode === 'workspace'
+                  ? <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+                  : <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/><rect x="3" y="3" width="18" height="18" rx="2"/></svg>
+                }
+              </div>
+              <h3 className="mode-confirm-title">
+                {modeConfirm.toMode === 'workspace' ? 'Switch to Workspace?' : 'Switch to App Mode?'}
+              </h3>
+            </div>
+            <p className="mode-confirm-desc">
+              {modeConfirm.toMode === 'workspace'
+                ? 'You’ll be taken to the Workspace launcher. Please make sure any unsaved work is saved before switching.'
+                : 'You’ll enter App Mode with the full sidebar and navigation. Please save any unsaved work before continuing.'}
+            </p>
+            <div className="mode-confirm-actions">
+              <button className="mode-confirm-cancel" onClick={() => setModeConfirm(null)}>Stay Here</button>
+              <button className="mode-confirm-ok" onClick={() => { doModuleChange(modeConfirm.targetKey); setModeConfirm(null) }}>
+                {modeConfirm.toMode === 'workspace' ? 'Go to Workspace' : 'Enter App Mode'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <Suspense fallback={null}>
+      {showProfile && (
+        <ProfileModal
+          user={activeUser}
+          tenants={tenants}
+          onClose={() => setShowProfile(false)}
+          onSave={onUserUpdate}
+          onSuccess={msg => addToast('success', msg)}
+        />
+      )}
+      </Suspense>
+    </div>
+    </ShellContext.Provider>
+  )
+}
+
+export default App

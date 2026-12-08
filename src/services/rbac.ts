@@ -1,0 +1,158 @@
+// ─── RBAC Service ─────────────────────────────────────────────────────────────
+import type { Role, Permission } from '../types'
+
+export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
+  // ── SaaS Platform Controller ─────────────────────────────────────────────
+  // Full ownership of the platform: can create/manage tenants, tweak platform
+  // config, and access every module across all tenants.
+  'Super Admin': [
+    'saas:admin',                          // master platform gate
+    'tenant:read', 'tenant:write',         // SaaS tenant management
+    'config:manage',                       // platform configuration engine
+    'plan:manage',                         // subscription plan & pricing management
+    'ext:manage',                          // platform-level extension control
+    'ext:install',                         // can install extensions too
+    'branding:manage',                     // can override any tenant brand
+    'branch:manage',
+    'settings:manage',
+    'users:read', 'users:write',
+    'roles:manage',
+    'documents:read', 'documents:write',
+    'notifications:read',
+    'coa:read', 'coa:write',
+    'ledger:read', 'ledger:write',
+    'purchase:read', 'purchase:write',
+    'sales:read', 'sales:write',
+    'pf:read', 'pf:write',
+    'sf:read', 'sf:write',
+    'customer:read', 'customer:write',
+    'vendor:read', 'vendor:write',
+    'product:read', 'product:write',
+    'inventory:read', 'inventory:write',
+    'reports:read',
+    'pos:read', 'pos:write',
+    'crm:read', 'crm:write',
+    'hrm:read', 'hrm:write',
+    'vehicle:read', 'vehicle:write',
+    'assets:read', 'assets:write',
+    'projects:read', 'projects:write',
+    'payroll:read', 'payroll:write',
+    'helpdesk:read', 'helpdesk:write',
+    'whatsapp:read', 'whatsapp:write',
+    'budget:read', 'budget:write',
+    'recruitment:read', 'recruitment:write',
+    'maintenance:read', 'maintenance:write',
+    'surveys:read', 'surveys:write',
+    'support:read', 'support:write',
+    'departments:read', 'departments:write',
+    'localization:manage',
+    'email:manage',
+    'templates:manage',
+    'gst:read', 'gst:write',
+  ],
+  // ── Tenant / Brand Owner ─────────────────────────────────────────────────
+  // Owns a single tenant (brand). Full access within that tenant.
+  // Cannot manage other tenants, the platform config, or SaaS billing.
+  Admin: [
+    'ext:install',                         // tenant can install / uninstall extensions
+    'branding:manage',                     // own tenant logo, theme, identity
+    'branch:manage',
+    'settings:manage',
+    'users:read', 'users:write',
+    'roles:manage',
+    'documents:read', 'documents:write',
+    'notifications:read',
+    'coa:read', 'coa:write',
+    'ledger:read', 'ledger:write',
+    'purchase:read', 'purchase:write',
+    'sales:read', 'sales:write',
+    'pf:read', 'pf:write',
+    'sf:read', 'sf:write',
+    'customer:read', 'customer:write',
+    'vendor:read', 'vendor:write',
+    'product:read', 'product:write',
+    'inventory:read', 'inventory:write',
+    'reports:read',
+    'pos:read', 'pos:write',
+    'crm:read', 'crm:write',
+    'hrm:read', 'hrm:write',
+    'vehicle:read', 'vehicle:write',
+    'assets:read', 'assets:write',
+    'projects:read', 'projects:write',
+    'payroll:read', 'payroll:write',
+    'helpdesk:read', 'helpdesk:write',
+    'whatsapp:read', 'whatsapp:write',
+    'budget:read', 'budget:write',
+    'recruitment:read', 'recruitment:write',
+    'maintenance:read', 'maintenance:write',
+    'surveys:read', 'surveys:write',
+    'support:read', 'support:write',
+    'departments:read', 'departments:write',
+    'localization:manage',
+    'email:manage',
+    'templates:manage',
+    'gst:read', 'gst:write',
+    // NOTE: saas:admin, tenant:read/write, plan:manage are SaaS Super Admin only
+  ],
+  'Finance Manager': [
+    'coa:read', 'coa:write',
+    'ledger:read', 'ledger:write',
+    'documents:read',
+    'purchase:read', 'purchase:write',
+    'sales:read', 'sales:write',
+    'pf:read', 'pf:write',
+    'sf:read', 'sf:write',
+    'customer:read',
+    'vendor:read',
+    'product:read',
+    'inventory:read', 'inventory:write',
+    'reports:read',
+    'pos:read', 'pos:write',
+    'crm:read', 'crm:write',
+    'assets:read',
+    'budget:read',
+    'payroll:read',
+    'support:read', 'support:write',
+  ],
+  'Branch Accountant': [
+    'coa:read',
+    'ledger:read', 'ledger:write',
+    'documents:read',
+    'purchase:read',
+    'sales:read',
+    'pf:read', 'pf:write',
+    'sf:read', 'sf:write',
+    'customer:read',
+    'vendor:read',
+    'product:read',
+    'inventory:read',
+    'reports:read',
+    'pos:read', 'pos:write',
+    'assets:read',
+    'budget:read',
+    'support:read', 'support:write',
+  ],
+  Auditor: [
+    'coa:read',
+    'ledger:read',
+    'documents:read',
+    'purchase:read',
+    'sales:read',
+    'pf:read',
+    'sf:read',
+    'customer:read',
+    'vendor:read',
+    'product:read',
+    'inventory:read',
+    'reports:read',
+    'pos:read',
+    'assets:read',
+    'budget:read',
+    'payroll:read',
+    'support:read',
+  ],
+}
+
+export function can(role: Role, permission: Permission): boolean {
+  return ROLE_PERMISSIONS[role]?.includes(permission) ?? false
+}

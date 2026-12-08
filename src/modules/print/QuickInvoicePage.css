@@ -1,0 +1,480 @@
+/* == Quick Invoice — editable A4 tax invoice, classic ruled / boxed layout ==
+   Screen: an A4 sheet (210 × 297 mm) on a grey desk with a slim toolbar.
+   Print:  only the sheet, exact A4, edit affordances hidden. Square corners throughout. */
+
+.qi {
+  --qi-primary: #2545d3;
+  --qi-ink: #111827;
+  --qi-soft: #4b5563;
+  --qi-rule: #1f2937;          /* outer frame + section rules */
+  --qi-rule-soft: #9ca3af;     /* column rules inside the item table */
+  --qi-head: #eef1f6;          /* header cell fill */
+  --qi-tint: color-mix(in srgb, var(--qi-primary) 8%, #fff);
+  min-height: 100vh; display: flex; flex-direction: column;
+  background: #e5e8ee; color: var(--qi-ink);
+  font-family: 'Inter', 'Segoe UI', Arial, sans-serif;
+}
+
+/* -- Reset the app-wide form / table / button styles inside this page -- */
+.qi input, .qi select, .qi textarea { min-height: 0; box-shadow: none; }
+.qi button { min-height: 0; }
+.qi th, .qi td {
+  padding: 0; border-bottom: 0; background: transparent; color: inherit;
+  font-size: inherit; font-weight: inherit; letter-spacing: normal; text-align: inherit;
+}
+.qi tr:hover td { background: transparent; }
+
+/* == Toolbar ============================================================== */
+.qi-toolbar {
+  position: sticky; top: 0; z-index: 20;
+  display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap;
+  padding: 0.6rem 1.25rem; background: #fff; border-bottom: 1px solid #d6dbe4;
+}
+.qi-toolbar-title { display: flex; flex-direction: column; line-height: 1.25; }
+.qi-toolbar-title strong { font-size: 0.95rem; }
+.qi-toolbar-title span { font-size: 0.74rem; color: #6b7280; }
+.qi-toolbar-actions { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+
+.qi-btn, .qi-select {
+  display: inline-flex; align-items: center; gap: 0.35rem; height: 34px; padding: 0 0.8rem;
+  border: 1px solid #c7cdd8; border-radius: 0; background: #fff; color: #1f2937;
+  font: inherit; font-size: 0.8rem; font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+.qi-select { padding-right: 0.5rem; }
+.qi .qi-btn:hover:not(:disabled) { border-color: var(--qi-primary); color: var(--qi-primary); background: var(--qi-tint); }
+.qi-btn--primary { background: var(--qi-primary); border-color: var(--qi-primary); color: #fff; }
+.qi-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.qi .qi-btn--primary:hover:not(:disabled) { background: color-mix(in srgb, var(--qi-primary) 85%, #000); color: #fff; }
+.qi-btn:focus-visible, .qi-select:focus-visible, .qi-seg button:focus-visible { outline: 2px solid var(--qi-primary); outline-offset: 2px; }
+
+.qi-seg { display: inline-flex; border: 1px solid #c7cdd8; }
+.qi-seg button {
+  height: 32px; padding: 0 0.7rem; border: 0; border-radius: 0; background: #fff;
+  font: inherit; font-size: 0.76rem; font-weight: 600; color: #4b5563; cursor: pointer;
+}
+.qi-seg button + button { border-left: 1px solid #c7cdd8; }
+.qi-seg button.on { background: var(--qi-primary); color: #fff; }
+.qi .qi-seg button:hover:not(:disabled):not(.on) { background: var(--qi-tint); color: var(--qi-ink); }
+.qi .qi-seg button.on:hover:not(:disabled) { background: var(--qi-primary); color: #fff; }
+
+/* == Desk + sheet ========================================================= */
+.qi-desk { flex: 1; overflow: auto; padding: 1.5rem 1rem 3rem; }
+.qi-sheet {
+  width: 210mm; min-height: 297mm; margin: 0 auto; box-sizing: border-box;
+  padding: 10mm; background: #fff;
+  box-shadow: 0 2px 4px rgba(15,23,42,0.08), 0 14px 34px rgba(15,23,42,0.14);
+  display: flex; flex-direction: column;
+  font-size: calc(10px * var(--qi-fs, 1)); line-height: 1.32;
+  font-family: var(--qi-font, 'Inter', 'Segoe UI', Arial, sans-serif);
+}
+.qi-sheet, .qi-sheet * { border-radius: 0 !important; }
+/* The frame fills the A4 sheet; the items table takes all spare height (via its .qi-stretch row) */
+.qi-frame { flex: 1 1 auto; display: flex; flex-direction: column; border: 1.5px solid var(--qi-rule); }
+.qi-frame > .qi-items { flex: 1 1 auto; }
+.qi-items tr.qi-stretch { height: 100%; }
+.qi-items tr.qi-stretch td { height: auto; min-height: 6mm; }
+
+/* -- Editable fields: look like document text -- */
+.qi-field {
+  width: 100%; box-sizing: border-box; display: block; height: auto;
+  padding: 0 3px; margin: 0 -3px; border: 0; border-bottom: 1px dashed transparent;
+  background: transparent; color: inherit; font: inherit; line-height: inherit; resize: none;
+}
+.qi-field.r { text-align: right; }
+.qi-field.c { text-align: center; }
+.qi-field::placeholder { color: #b0b7c3; }
+.qi-field:hover { border-bottom-color: #b0b7c3; }
+.qi-field:focus { outline: none; background: var(--qi-tint); border-bottom: 1px solid var(--qi-primary); }
+.qi-field[type="number"] { -moz-appearance: textfield; appearance: textfield; }
+.qi-field[type="number"]::-webkit-inner-spin-button,
+.qi-field[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+select.qi-field { cursor: pointer; appearance: none; -webkit-appearance: none; }
+.qi-strong { font-weight: 700; }
+/* Textareas that grow with their text (descriptions, addresses, terms) */
+.qi-grow { field-sizing: content; min-height: 1.3em; overflow: hidden; }
+.qi-print { display: none; }
+.qi-muted { color: #b0b7c3; }
+.qi-num { font-variant-numeric: tabular-nums; }
+.qi-label {
+  display: flex; align-items: center; justify-content: space-between; gap: 2mm;
+  margin-bottom: 1mm; font-size: calc(8.5px * var(--qi-fs, 1)); font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--qi-soft);
+}
+
+/* -- Title strip -- */
+.qi-strip {
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
+  padding: 1.6mm 3mm; border-bottom: 1px solid var(--qi-rule); background: var(--qi-head);
+}
+.qi-strip h2 { margin: 0; font-size: calc(13px * var(--qi-fs, 1)); font-weight: 800; letter-spacing: 0.22em; text-transform: uppercase; color: var(--qi-ink); }
+.qi-copy { justify-self: end; font-size: calc(8.5px * var(--qi-fs, 1)); font-weight: 700; font-style: italic; color: var(--qi-soft); }
+
+/* -- Company header -- */
+.qi-company {
+  display: grid; grid-template-columns: 26mm 1fr 26mm; align-items: center; gap: 3mm;
+  padding: 2.5mm 3mm; border-bottom: 1px solid var(--qi-rule);
+}
+.qi-logo-cell { display: flex; align-items: center; justify-content: center; }
+.qi-logo {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 18mm; height: 18mm; background: var(--qi-primary); color: #fff; font-size: calc(17px * var(--qi-fs, 1)); font-weight: 800;
+}
+.qi-logo-img { max-width: 26mm; max-height: 20mm; object-fit: contain; }
+.qi-company-text { text-align: center; }
+.qi-company-text h1 {
+  margin: 0 0 1mm; font-size: calc(20px * var(--qi-fs, 1)); font-weight: 800; letter-spacing: 0.02em; text-transform: uppercase;
+  color: var(--qi-primary);
+}
+.qi-company-text p { margin: 0; color: var(--qi-soft); }
+.qi-company-text b { color: var(--qi-ink); font-weight: 700; }
+.qi-tagline { font-style: italic; }
+.qi-dot { margin: 0 2mm; color: #c4c9d2; }
+.qi-bank-line { margin-top: 0.8mm !important; }
+
+/* -- Parties + details -- */
+.qi-mid { display: grid; grid-template-columns: 1fr 72mm; border-bottom: 1px solid var(--qi-rule); }
+.qi-party { padding: 2.5mm 3mm; min-width: 0; }
+.qi-party-pick { position: relative; }
+.qi-party-name { font-size: calc(11.5px * var(--qi-fs, 1)); font-weight: 800; }
+.qi-addr { color: var(--qi-soft); }
+.qi-kv { display: grid; grid-template-columns: auto 1fr; gap: 0.5mm 3mm; align-items: baseline; margin-top: 1mm; }
+.qi-kv > span { color: var(--qi-soft); font-weight: 600; }
+.qi-label--ship { margin-top: 2.5mm; padding-top: 2mm; border-top: 1px dashed #c4c9d2; }
+.qi-static { padding: 1px 0; color: var(--qi-soft); }
+.qi-same { display: inline-flex; align-items: center; gap: 4px; font-size: calc(8.5px * var(--qi-fs, 1)); font-weight: 500; letter-spacing: 0; text-transform: none; cursor: pointer; }
+.qi-same input { margin: 0; accent-color: var(--qi-primary); }
+
+.qi-details { width: 100%; border-collapse: collapse; border-left: 1px solid var(--qi-rule); align-self: stretch; }
+.qi-details th, .qi-details td { padding: 0.5mm 2mm; height: 5.2mm; box-sizing: border-box; border-bottom: 1px solid #d6dbe4; vertical-align: middle; }
+.qi-details tr:last-child th, .qi-details tr:last-child td { border-bottom: 0; }
+.qi-details th {
+  width: 25mm; white-space: nowrap; text-align: left; font-weight: 700; color: var(--qi-soft);
+  background: var(--qi-head); border-right: 1px solid #d6dbe4;
+}
+.qi-details td { font-weight: 700; }
+.qi-details .qi-field { height: 14px; line-height: 14px; }
+.qi-details input[type="date"]::-webkit-calendar-picker-indicator { padding: 0; margin: 0; width: 11px; height: 11px; }
+
+/* -- Items: ruled columns -- */
+.qi-items { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.qi-items col.w-sl { width: 10mm; }   .qi-items col.w-hsn { width: 16mm; } .qi-items col.w-uom { width: 12mm; }
+.qi-items col.w-qty { width: 12mm; } .qi-items col.w-rate { width: 20mm; } .qi-items col.w-disc { width: 13mm; }
+.qi-items col.w-gst { width: 13mm; } .qi-items col.w-amt { width: 25mm; }
+.qi-items th {
+  padding: 1.8mm 1.2mm; background: var(--qi-head); border-bottom: 1px solid var(--qi-rule);
+  font-size: calc(8.5px * var(--qi-fs, 1)); font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; text-align: center; color: var(--qi-ink);
+}
+.qi-items th + th, .qi-items td + td { border-left: 1px solid var(--qi-rule-soft); }
+.qi-items td { padding: 0.65mm 1.2mm; vertical-align: top; }
+.qi-items .l { text-align: left; }
+.qi-items .r { text-align: right; }
+.qi-items .c { text-align: center; }
+.qi-items td.c { color: var(--qi-soft); }
+.qi-items td.r.qi-num { font-weight: 600; }
+.qi-items .qi-pad td { height: 6mm; padding: 0; }
+.qi-desc { position: relative; }
+.qi-desc > .qi-field { padding-right: 18px; }
+.qi-partno { display: flex; align-items: baseline; gap: 1.5mm; color: var(--qi-soft); font-size: calc(8.5px * var(--qi-fs, 1)); line-height: 1.1; }
+.qi-partno .qi-field { flex: 1; font-size: calc(8.5px * var(--qi-fs, 1)); }
+.qi-remove {
+  position: absolute; top: 1.5mm; right: 0.5mm;
+  display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0;
+  border: 0; background: transparent; color: #b0b7c3; cursor: pointer; opacity: 0;
+}
+.qi-items tr:hover .qi-remove, .qi-remove:focus-visible { opacity: 1; }
+.qi .qi-remove:hover:not(:disabled) { color: #dc2626; background: #fef2f2; }
+
+.qi-suggest {
+  position: absolute; z-index: 30; top: 100%; left: 0; width: max(100%, 300px);
+  margin: 2px 0 0; padding: 3px; list-style: none;
+  background: #fff; border: 1px solid #c7cdd8; box-shadow: 0 10px 24px rgba(15,23,42,0.18);
+  max-height: 240px; overflow: auto; font-size: calc(11px * var(--qi-fs, 1));
+}
+.qi-suggest button {
+  display: flex; flex-direction: column; gap: 1px; width: 100%; padding: 5px 7px; text-align: left;
+  border: 0; background: transparent; color: var(--qi-ink); font: inherit; cursor: pointer;
+}
+.qi .qi-suggest button:hover:not(:disabled) { background: var(--qi-tint); color: var(--qi-ink); }
+.qi-suggest span { font-size: calc(10px * var(--qi-fs, 1)); color: var(--qi-soft); }
+
+.qi-addline {
+  align-self: flex-end; margin: 1mm 2mm; padding: 2px 8px;
+  border: 1px dashed #b0b7c3; background: transparent; color: var(--qi-primary);
+  font: inherit; font-size: calc(9px * var(--qi-fs, 1)); font-weight: 700; cursor: pointer;
+}
+.qi .qi-addline:hover:not(:disabled) { border-color: var(--qi-primary); background: var(--qi-tint); color: var(--qi-primary); }
+
+/* -- Amount in words + totals -- */
+.qi-sum { display: grid; grid-template-columns: 1fr 72mm; border-top: 1px solid var(--qi-rule); border-bottom: 1px solid var(--qi-rule); }
+.qi-words { padding: 2.5mm 3mm; }
+.qi-words-text { margin: 0; font-weight: 800; letter-spacing: 0.01em; }
+.qi-lut { margin: 1.5mm 0 0; padding: 1.2mm 2mm; border: 1px solid var(--qi-rule-soft); font-weight: 600; font-style: italic; }
+.qi-notes { margin: 1.5mm 0 0; color: var(--qi-soft); white-space: pre-line; }
+.qi-totals { width: 100%; border-collapse: collapse; border-left: 1px solid var(--qi-rule); }
+.qi-totals th, .qi-totals td { padding: 1mm 2mm; border-bottom: 1px solid #d6dbe4; }
+.qi-totals th { text-align: left; font-weight: 600; color: var(--qi-soft); border-right: 1px solid #d6dbe4; }
+.qi-totals td { width: 27mm; text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; white-space: nowrap; }
+.qi-grand th, .qi-grand td {
+  border-bottom: 0; padding: 2mm; background: var(--qi-primary); color: #fff;
+  font-size: calc(11.5px * var(--qi-fs, 1)); font-weight: 800; text-transform: uppercase; letter-spacing: 0.03em;
+}
+.qi-grand th { color: #fff; border-right-color: rgba(255,255,255,0.35); }
+
+/* -- Terms -- */
+.qi-terms { padding: 2.5mm 3mm; border-bottom: 1px solid var(--qi-rule); }
+.qi-terms textarea { color: var(--qi-soft); white-space: pre-line; }
+
+/* -- Signatures -- */
+/* Signature boxes keep their natural height — they no longer stretch to fill the page */
+.qi-sign { display: grid; grid-template-columns: 1fr 1fr; flex: 0 0 auto; min-height: 0; }
+.qi-sign > div { display: flex; flex-direction: column; padding: 2mm 3mm; }
+.qi-sign > div + div { border-left: 1px solid var(--qi-rule); }
+.qi-sign .r { align-items: flex-end; text-align: right; }
+.qi-sign-for { font-size: calc(10.5px * var(--qi-fs, 1)); }
+.qi-sign-space { flex: 1; min-height: 8mm; }
+.qi-sign-label { font-weight: 700; }
+.qi-sign-note { color: var(--qi-soft); font-size: calc(9.5px * var(--qi-fs, 1)); }
+
+/* Bank details inside the Amount Chargeable box */
+.qi-bank { margin-top: 1.8mm; padding-top: 1.5mm; border-top: 1px dashed #c4c9d2; }
+.qi-bank p { margin: 0; white-space: pre-line; font-weight: 600; }
+.is-modern .qi-bank { border-top-color: var(--m-line-soft, #e6eaf1); border-top-style: solid; }
+
+/* Seal + signature above "Authorised Signatory". The seal is stamp-sized (19 mm) and
+   pressed over the left of the box, so it never makes the signature row taller.
+   overflow: hidden stops it spilling past the box (which would print a blank 2nd page). */
+.qi-sign .r { position: relative; overflow: hidden; }
+.qi-sign-art { display: flex; align-items: center; justify-content: flex-end; gap: 3mm; min-height: 8mm; padding: 0.5mm 0; }
+.qi-seal {
+  position: absolute; left: 7mm; top: 50%; transform: translateY(-50%) rotate(-8deg);
+  width: 19mm; height: 19mm;
+  object-fit: contain; opacity: 0.85; mix-blend-mode: multiply; pointer-events: none;
+}
+.qi-signature { max-height: 9mm; max-width: 32mm; object-fit: contain; mix-blend-mode: multiply; }
+
+/* Toolbar checkbox */
+.qi-check {
+  display: inline-flex; align-items: center; gap: 0.4rem; height: 34px; padding: 0 0.7rem;
+  border: 1px solid #c7cdd8; background: #fff; font-size: 0.78rem; font-weight: 600; color: #1f2937; cursor: pointer;
+}
+.qi-check input { margin: 0; accent-color: var(--qi-primary); }
+.qi-items th:first-child { text-align: center; }
+/* "Add item" row under the item table (screen only) */
+.qi-item-actions { display: flex; align-items: center; gap: 2mm; padding: 1.5mm 2mm; border-top: 1px solid var(--qi-rule-soft); background: #fafbfc; }
+.qi-additem {
+  display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px;
+  border: 1px solid var(--qi-primary); background: var(--qi-primary); color: #fff;
+  font: inherit; font-size: calc(9.5px * var(--qi-fs, 1)); font-weight: 700; cursor: pointer;
+}
+.qi .qi-additem:hover:not(:disabled) { background: color-mix(in srgb, var(--qi-primary) 85%, #000); color: #fff; }
+.qi-additem:focus-visible { outline: 2px solid var(--qi-primary); outline-offset: 2px; }
+.qi-item-hint { color: #9ca3af; font-size: calc(8.5px * var(--qi-fs, 1)); }
+.qi-item-actions .qi-addline { margin: 0 0 0 auto; align-self: center; }
+.qi-items .qi-pad { cursor: copy; }
+.qi-items .qi-pad:hover td { background: var(--qi-tint); }
+
+/* Sits in the sheet's bottom margin so it can never push content onto a second page */
+.qi-sheet { position: relative; }
+.qi-generated { position: absolute; left: 0; right: 0; bottom: 2.2mm; margin: 0; text-align: center; font-size: calc(7.5px * var(--qi-fs, 1)); color: #9ca3af; }
+
+/* Details: removable rows (✕ on hover) and "+ field" chips to add them back */
+.qi-details-wrap { display: flex; flex-direction: column; min-width: 0; }
+.qi-details-wrap > .qi-details { flex: 1; }
+.qi-th-label { display: flex; align-items: center; justify-content: space-between; gap: 1mm; }
+.qi-field-x {
+  display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; padding: 0;
+  border: 0; background: transparent; color: #b0b7c3; cursor: pointer; opacity: 0;
+}
+.qi-details tr:hover .qi-field-x, .qi-field-x:focus-visible { opacity: 1; }
+.qi .qi-field-x:hover:not(:disabled) { color: #dc2626; background: #fef2f2; }
+.qi-restore { display: flex; flex-wrap: wrap; gap: 3px; padding: 1.5mm 2mm; border-top: 1px dashed #c4c9d2; }
+.qi-restore button {
+  display: inline-flex; align-items: center; gap: 2px; padding: 1px 6px; border: 1px dashed #b0b7c3;
+  background: transparent; color: var(--qi-primary); font: inherit; font-size: calc(8.5px * var(--qi-fs, 1)); font-weight: 700; cursor: pointer;
+}
+.qi .qi-restore button:hover:not(:disabled) { border-color: var(--qi-primary); background: var(--qi-tint); color: var(--qi-primary); }
+
+/* Shipped To picker: customer / vendor tag */
+.qi-kind { margin-left: 4px; padding: 0 4px; font-size: calc(8.5px * var(--qi-fs, 1)); font-style: normal; font-weight: 700; }
+.qi-kind--customer { background: #e0e7ff; color: #3730a3; }
+.qi-kind--vendor   { background: #ffedd5; color: #9a3412; }
+
+/* == Modern layout ==========================================================
+   Same markup as Classic, drawn as a clean framed A4: one light frame, hairline
+   section dividers, a colour title band and table header, softened with rounded corners. */
+.qi-sheet.is-modern { --m-line: #cfd6e2; --m-line-soft: #e6eaf1; padding: 7mm 11mm 6mm; }
+.is-modern .qi-frame { border: 1px solid var(--m-line); }
+
+/* Header: logo + company left, copy label on the right of the title band */
+.is-modern .qi-company {
+  order: 0; grid-template-columns: auto 1fr; gap: 4.5mm; align-items: center;
+  padding: 2.5mm 5mm; border-bottom: 0;
+}
+.is-modern .qi-company > .qi-logo-cell:last-child { display: none; }
+.is-modern .qi-logo-cell { justify-content: flex-start; }
+.is-modern .qi-logo { width: 14mm; height: 14mm; font-size: calc(15px * var(--qi-fs, 1)); }
+.is-modern .qi-logo-img { max-height: 15mm; max-width: 34mm; }
+.is-modern .qi-company-text { text-align: left; }
+.is-modern .qi-company-text h1 { font-size: calc(20px * var(--qi-fs, 1)); text-transform: none; letter-spacing: -0.01em; color: var(--qi-ink); }
+.is-modern .qi-company-text p { line-height: 1.5; }
+.is-modern .qi-dot { margin: 0 1.6mm; }
+
+.is-modern .qi-strip {
+  order: 1; grid-template-columns: 1fr auto; padding: 1.8mm 5mm; border: 0;
+  background: var(--qi-primary); color: #fff;
+}
+.is-modern .qi-strip > span:first-child { display: none; }
+.is-modern .qi-strip h2 { justify-self: start; font-size: calc(14.5px * var(--qi-fs, 1)); letter-spacing: 0.2em; color: #fff; }
+.is-modern .qi-copy { color: rgba(255,255,255,0.88); font-style: normal; font-weight: 600; }
+
+/* Party | details — two cells split by a hairline */
+.is-modern .qi-mid { order: 2; grid-template-columns: 1fr 1fr; border-bottom: 1px solid var(--m-line); }
+.is-modern .qi-party { padding: 3.5mm 5mm; background: transparent; }
+.is-modern .qi-label { color: var(--qi-primary); letter-spacing: 0.08em; }
+.is-modern .qi-label--ship { margin-top: 3mm; padding-top: 2.5mm; border-top: 1px solid var(--m-line-soft); }
+.is-modern .qi-party-name { font-size: calc(12px * var(--qi-fs, 1)); }
+.is-modern .qi-details { border-left: 1px solid var(--m-line); align-self: stretch; }
+.is-modern .qi-details th, .is-modern .qi-details td { padding: 0.5mm 3mm; height: 4.7mm; border-bottom: 1px solid var(--m-line-soft); }
+.is-modern .qi-details th {
+  width: 27mm; background: #f6f8fb; border-right: 1px solid var(--m-line-soft);
+  font-size: calc(8.5px * var(--qi-fs, 1)); font-weight: 600; letter-spacing: 0.02em; color: var(--qi-soft);
+}
+.is-modern .qi-details td { font-size: calc(10px * var(--qi-fs, 1)); }
+.is-modern .qi-details tr:last-child th, .is-modern .qi-details tr:last-child td { border-bottom: 0; }
+
+/* Items — colour header, light rules, filler rows keep the column lines down to the totals */
+.is-modern .qi-items { order: 3; }
+.is-modern .qi-items th {
+  padding: 2.2mm 2mm; background: var(--qi-primary); color: #fff; border-bottom: 0;
+  font-size: calc(8px * var(--qi-fs, 1)); letter-spacing: 0.06em; white-space: nowrap;
+}
+.is-modern .qi-items col.w-hsn { width: 19mm; }
+.is-modern .qi-items th + th { border-left: 1px solid rgba(255,255,255,0.22); }
+.is-modern .qi-items td + td { border-left: 1px solid var(--m-line-soft); }
+.is-modern .qi-items td { padding: 0.6mm 2mm; border-bottom: 1px solid var(--m-line-soft); }
+.is-modern .qi-items tbody tr:nth-child(even):not(.qi-pad) td { background: #fafbfd; }
+.is-modern .qi-items .qi-pad td { height: 5.5mm; border-bottom: 0; }
+.is-modern .qi-item-actions { order: 4; }
+
+/* Words + bank | totals */
+.is-modern .qi-sum { order: 5; grid-template-columns: 1fr 74mm; border-top: 1px solid var(--m-line); border-bottom: 1px solid var(--m-line); }
+.qi-totals { align-self: start; }
+.is-modern .qi-words { padding: 2.5mm 5mm; }
+.is-modern .qi-words-text { font-weight: 700; color: var(--qi-ink); }
+.is-modern .qi-lut { border: 0; border-left: 0.8mm solid var(--qi-primary); background: var(--qi-tint); font-style: normal; }
+.is-modern .qi-totals { border-left: 1px solid var(--m-line); }
+.is-modern .qi-totals th, .is-modern .qi-totals td { padding: 1.5mm 3mm; border-right: 0; border-bottom: 1px solid var(--m-line-soft); }
+.is-modern .qi-grand th, .is-modern .qi-grand td { padding: 2.6mm 3mm; border: 0; font-size: calc(12px * var(--qi-fs, 1)); }
+
+/* Terms + two signature boxes */
+.is-modern .qi-terms { order: 6; padding: 2.5mm 5mm; border-bottom: 1px solid var(--m-line); }
+.is-modern .qi-sign { order: 7; min-height: 0; }
+.is-modern .qi-sign > div { padding: 2mm 5mm; }
+.is-modern .qi-sign > div + div { border-left: 1px solid var(--m-line); }
+.is-modern .qi-sign-label { padding-top: 1.2mm; border-top: 1px solid var(--qi-ink); font-size: calc(9.5px * var(--qi-fs, 1)); align-self: stretch; }
+.is-modern .qi-sign .r .qi-sign-label { text-align: right; }
+
+/* -- Modern: rounded cards ----------------------------------------------------
+   Overrides the sheet-wide square-corner rule. The frame is not clipped (overflow
+   stays visible) so the customer / product suggestion lists can still drop down. */
+.qi-sheet.is-modern { --m-r: 2.5mm; padding: 5mm 10mm 6mm; }
+.is-modern .qi-frame { border-radius: 4mm !important; }
+.is-modern .qi-logo { border-radius: 3mm !important; }
+.is-modern .qi-strip { margin: 0 4mm; border-radius: var(--m-r) !important; }
+
+/* Details become a rounded card beside the party block */
+.is-modern .qi-mid { border-bottom: 0; }
+.is-modern .qi-details-wrap { margin: 3mm 4mm 2mm 0; border: 1px solid var(--m-line); border-radius: var(--m-r) !important; overflow: hidden; }
+.is-modern .qi-details { border-left: 0; }
+
+/* Items: inset table with a rounded colour header */
+.is-modern .qi-frame > .qi-items { width: calc(100% - 8mm); margin: 0 4mm; border-collapse: separate; border-spacing: 0; }
+/* Full outline round the items table: blue header on top, column lines down to a rounded bottom */
+.is-modern .qi-frame > .qi-items { border: 1px solid var(--m-line); border-radius: var(--m-r) !important; }
+.is-modern .qi-items thead th:first-child { border-radius: calc(var(--m-r) - 1px) 0 0 0 !important; }
+.is-modern .qi-items thead th:last-child  { border-radius: 0 calc(var(--m-r) - 1px) 0 0 !important; }
+.is-modern .qi-items td + td { border-left-color: var(--m-line); }
+.is-modern .qi-items tbody tr:last-child td:first-child { border-radius: 0 0 0 calc(var(--m-r) - 1px) !important; }
+.is-modern .qi-items tbody tr:last-child td:last-child  { border-radius: 0 0 calc(var(--m-r) - 1px) 0 !important; }
+.is-modern .qi-item-actions { margin: 1.5mm 4mm 0; border: 1px dashed var(--m-line); border-radius: var(--m-r) !important; background: transparent; }
+.is-modern .qi-additem, .is-modern .qi-addline { border-radius: 999px !important; }
+
+/* Words + bank and totals as two rounded cards */
+.is-modern .qi-sum { gap: 3mm; padding: 1.5mm 4mm; border: 0; }
+.is-modern .qi-words { padding: 2.5mm 4mm; background: #f6f8fb; border-radius: var(--m-r) !important; }
+.is-modern .qi-lut { border-radius: 1.5mm !important; }
+.is-modern .qi-totals { border: 1px solid var(--m-line); border-collapse: separate; border-spacing: 0; border-radius: var(--m-r) !important; }
+.is-modern .qi-totals tr:last-child th { border-radius: 0 0 0 calc(var(--m-r) - 1px) !important; }
+.is-modern .qi-totals tr:last-child td { border-radius: 0 0 calc(var(--m-r) - 1px) 0 !important; }
+
+/* Terms, then two rounded signature cards */
+.is-modern .qi-terms { padding: 0.5mm 5mm 2mm; border-bottom: 0; }
+.is-modern .qi-sign { gap: 3mm; padding: 0 4mm 3mm; }
+.is-modern .qi-sign > div { padding: 1.5mm 4mm; }
+.is-modern .qi-sign > div { border: 1px solid var(--m-line); border-radius: var(--m-r) !important; }
+.is-modern .qi-sign > div + div { border-left: 1px solid var(--m-line); }
+
+/* -- Small screens: keep A4 proportions, scroll the desk sideways -- */
+@media (max-width: 860px) {
+  .qi-toolbar { padding: 0.6rem 0.75rem; }
+  .qi-desk { padding: 1rem 0.5rem 2rem; }
+}
+
+/* == Borders: one visible line everywhere =================================
+   Every rule on the sheet — frame, sections, details box, item columns, totals,
+   separators — is the same 1px solid line in one dark grey, so nothing fades out
+   on paper and screen and print look the same. (Lines drawn on the coloured header
+   band / grand total keep their light tint on that colour.) */
+.qi-sheet { --qi-line: #4b5563; --qi-rule: var(--qi-line); --qi-rule-soft: var(--qi-line); }
+.qi-sheet.is-modern { --m-line: var(--qi-line); --m-line-soft: var(--qi-line); }
+.qi-sheet .qi-frame { border-width: 1px; border-style: solid; border-color: var(--qi-line); }
+.qi-sheet .qi-details th, .qi-sheet .qi-details td,
+.qi-sheet .qi-totals th, .qi-sheet .qi-totals td { border-color: var(--qi-line); }
+.qi-sheet .qi-label--ship, .qi-sheet .qi-bank { border-top: 1px solid var(--qi-line); }
+.qi-sheet .qi-lut, .qi-sheet.is-modern .qi-lut { border: 1px solid var(--qi-line); }
+.qi-sheet.is-modern .qi-details-wrap,
+.qi-sheet.is-modern .qi-frame > .qi-items { border: 1px solid var(--qi-line); }
+.qi-sheet .qi-sign-label { border-top: 1px solid var(--qi-line); }
+
+/* == Print: just the sheet, exact A4 ======================================
+   A named page so the app's global "@page { margin: 15mm }" doesn't shrink the sheet,
+   and visibility restored because the global print rule hides <body>. */
+@page qi-a4 { size: A4 portrait; margin: 0; }
+@media print {
+  html, body { background: #fff !important; }
+  .qi, .qi * { visibility: visible; }
+  .qi-sheet { page: qi-a4; }
+  .qi { background: #fff; min-height: 0; display: block; }
+  .qi-toolbar, .qi-screen, .qi-remove, .qi-suggest, .qi-addline, .qi-check { display: none !important; }
+  /* Empty optional rows / lines are left off the printed invoice */
+  .qi-empty { display: none !important; }
+  .qi-print { display: inline; }
+  .qi-items .qi-print { display: block; padding: 1px 0; }
+  .qi-items .qi-print.r { text-align: right; }
+  .qi-desk { padding: 0; overflow: visible; }
+  /* A long invoice continues onto a second page rather than being clipped */
+  .qi-sheet { width: 210mm; min-height: 297mm; margin: 0; box-shadow: none; }
+  .qi-items thead { display: table-header-group; }
+  .qi-field { border-bottom-color: transparent !important; background: transparent !important; }
+  .qi-field::placeholder { color: transparent; }
+  .qi-sheet, .qi-sheet * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .qi-items tr { break-inside: avoid; }
+}
+
+/* == Invoice viewer (InvoiceSheet) ==========================================
+   Same sheet as Quick Invoice, shown over the app from Sales / Purchases → View PDF.
+   Printing hides the app (#root) and prints only the copy portalled to <body>. */
+.qi-viewer { position: fixed; inset: 0; z-index: 1200; min-height: 0; overflow: hidden; }
+.qi-viewer .qi-desk { overflow: auto; }
+.qi-viewer .qi-items td.qi-strong { font-weight: 700; }
+.qi-print-copy { display: none; }
+@media print {
+  body.qi-printing #root { display: none !important; }
+  body.qi-printing .qi-print-copy { display: block; visibility: visible; background: #fff; min-height: 0; }
+  body.qi-printing .qi-print-copy .qi-sheet { margin: 0; box-shadow: none; }
+}
+/* Sheet embedded in another page (Templates editor / card previews) */
+.qi.qi-embed { min-height: 0; display: block; background: transparent; }
+.qi-embed .qi-sheet { margin: 0; box-shadow: none; }
+/* Template watermark (Business Control → Templates → this document → Watermark) */
+.qi-watermark { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; pointer-events: none; z-index: 2; }
+.qi-watermark span { transform: rotate(-30deg); font-size: calc(70px * var(--qi-fs, 1)); font-weight: 900; letter-spacing: 0.12em; color: var(--qi-primary); opacity: 0.07; white-space: nowrap; }

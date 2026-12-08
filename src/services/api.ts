@@ -1,0 +1,75 @@
+// ─── JWT-aware API Client ──────────────────────────────────────────────────────
+// All fetch calls go through here. Token is stored in localStorage under
+// TOKEN_KEY. A 401 from the server clears the token and reloads the page
+// (forces the user back to the login screen).
+
+const BASE      = import.meta.env.VITE_API_BASE_URL ?? '/api'
+const TOKEN_KEY = 'freerp_jwt'
+
+export const getToken   = (): string   => localStorage.getItem(TOKEN_KEY) ?? ''
+export const setToken   = (t: string)  => localStorage.setItem(TOKEN_KEY, t)
+export const clearToken = ()           => localStorage.removeItem(TOKEN_KEY)
+
+/** Decode the JWT payload (no signature verification — server validates). */
+export function decodeJwt<T = Record<string, unknown>>(token: string): T | null {
+  try {
+    const payload = token.split('.')[1]
+    if (!payload) return null
+    return JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/'))) as T
+  } catch {
+    return null
+  }
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  const token = getToken()
+  if (token) headers['Authorization'] = `Bearer ${token}`
+
+  const res = await fetch(`${BASE}${path}`, {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  })
+
+  if (res.status === 401) {
+    // The login endpoint uses 401 for wrong credentials — surface the server
+    // error message so the form can display it instead of reloading the page.
+    if (path === '/auth/login') {
+      const err = await res.json().catch(() => ({ error: 'Invalid credentials' }))
+      throw new Error((err as { error?: string }).error ?? 'Invalid credentials')
+    }
+    clearToken()
+    window.location.reload()
+    throw new Error('Session expired. Please log in again.')
+  }
+
+  if (res.status === 402) {
+    const err = await res.json().catch(() => ({ error: 'Plan limit reached.' }))
+    const msg = (err as { error?: string }).error ?? 'Plan limit reached.'
+    window.dispatchEvent(new CustomEvent('plan-limit', { detail: { message: msg } }))
+    throw new Error(msg)
+  }
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }))
+    throw new Error((err as { error?: string }).error ?? `Request failed (${res.status})`)
+  }
+
+  if (res.status === 204 || res.headers.get('content-length') === '0') {
+    return undefined as unknown as T
+  }
+
+  return res.json() as Promise<T>
+}
+
+/** fetch() options carrying the signed-in user's token, for pages that call fetch directly */
+export const authInit = (): RequestInit => ({ headers: { Authorization: `Bearer ${getToken()}` } })
+
+export const api = {
+  get:    <T>(path: string)                  => request<T>('GET',    path),
+  post:   <T>(path: string, body: unknown)   => request<T>('POST',   path, body),
+  put:    <T>(path: string, body: unknown)   => request<T>('PUT',    path, body),
+  patch:  <T>(path: string, body: unknown)   => request<T>('PATCH',  path, body),
+  delete: <T>(path: string)                  => request<T>('DELETE', path),
+}

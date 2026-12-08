@@ -1,0 +1,19 @@
+{
+  "name": "BOSS POS Register",
+  "short_name": "POS Register",
+  "description": "Point of Sale terminal — BOSS Business OS Suite",
+  "start_url": "/pos",
+  "scope": "/pos",
+  "display": "standalone",
+  "background_color": "#0d1520",
+  "theme_color": "#0d1520",
+  "orientation": "landscape",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

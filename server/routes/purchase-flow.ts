@@ -1,0 +1,327 @@
+/**
+ * Purchase Flow routes
+ *
+ * Requests, Quotations, Orders → generic CRUD (no side effects)
+ * GRNs                         → custom: stock in on "Received"/"Partial", removed on "Cancelled"
+ * Purchase Invoices            → custom: payable + input GST ledger when Posted/Paid/Overdue,
+ *                                stock in when not raised against a GRN, vendor payment on "Paid"
+ * Debit Notes                  → custom: payable reduction + stock return when Issued/Settled,
+ *                                refund received on "Settled"
+ *
+ * Booked documents can't be edited or deleted — they must be cancelled, which reverses
+ * their stock / ledger effects (see lib/purchase-effects.ts). Mirrors sales-flow.ts.
+ */
+import { Router } from 'express'
+import type { Request, Response } from 'express'
+import type { PoolClient } from 'pg'
+import pool from '../db.js'
+import { crudRouter } from '../lib/crud.js'
+import { authenticate } from '../middleware/auth.js'
+import { toCamel } from '../lib/transform.js'
+import {
+  purchaseLines, postStockIn, postPurchaseReturn, reversePurchaseStock,
+  postPurchaseInvoiceLedger, postVendorPayment, reverseVendorPayment,
+  postDebitNoteLedger, postDebitNoteRefund, reverseDebitNoteRefund,
+} from '../lib/purchase-effects.js'
+import {
+  RuleError, assertTransition, nextDocNo, reverseVoucher, isVoucherOpen,
+  sqlDate, todayStr, assertDate, termsToDays, addDays, computeTotals,
+} from '../lib/sales-rules.js'
+
+const router = Router()
+router.use(authenticate)
+
+router.use('/requests',    crudRouter({ table: 'purchase_requests',    softDelete: true, orderBy: 'date DESC', searchColumns: ['pr_no'],    columnMap: { pr_no: 'docNo', requested_by: 'requester', branch_code: 'branchCode', total_tax: 'totalTax', grand_total: 'grandTotal', gst_type: 'gstType' } }))
+router.use('/quotations',  crudRouter({ table: 'purchase_quotations',  softDelete: true, orderBy: 'date DESC', searchColumns: ['pq_no'],    columnMap: { pq_no: 'docNo', vendor_id: 'vendorId', branch_code: 'branchCode', total_tax: 'totalTax', grand_total: 'grandTotal', gst_type: 'gstType' } }))
+router.use('/orders',      crudRouter({ table: 'purchase_flow_orders', softDelete: true, orderBy: 'date DESC', searchColumns: ['pf_po_no'], columnMap: { pf_po_no: 'docNo', vendor_id: 'vendorId', branch_code: 'branchCode', total_tax: 'totalTax', grand_total: 'grandTotal', gst_type: 'gstType' } }))
+
+// ── Lifecycle rules ───────────────────────────────────────────────────────────
+
+type Transitions = Record<string, string[]>
+const GRN_TRANSITIONS: Transitions = {
+  Draft: ['Received', 'Partial', 'Cancelled'], Partial: ['Received', 'Cancelled'], Received: ['Cancelled'], Cancelled: [],
+}
+const PINV_TRANSITIONS: Transitions = {
+  Draft: ['Posted', 'Paid', 'Cancelled'], Posted: ['Paid', 'Overdue', 'Cancelled'], Overdue: ['Paid', 'Posted', 'Cancelled'],
+  Paid: ['Posted'], Cancelled: [],
+}
+const DN_TRANSITIONS: Transitions = {
+  Draft: ['Issued', 'Settled', 'Cancelled'], Issued: ['Settled', 'Cancelled'], Settled: ['Issued', 'Cancelled'], Cancelled: [],
+}
+
+type Kind = {
+  key: 'grn' | 'invoice' | 'debit-note'
+  label: string
+  table: string
+  noCol: string
+  prefix: string
+  linkCol: 'pf_po_id' | 'grn_id' | 'pinv_id'
+  linkKey: 'pfPoId' | 'grnId' | 'pinvId'
+  transitions: Transitions
+  booked: string[]
+}
+const GRN:  Kind = { key: 'grn',        label: 'GRN',              table: 'grns',              noCol: 'grn_no',  prefix: 'GRN-',  linkCol: 'pf_po_id', linkKey: 'pfPoId', transitions: GRN_TRANSITIONS,  booked: ['Received', 'Partial'] }
+const PINV: Kind = { key: 'invoice',    label: 'purchase invoice', table: 'purchase_invoices', noCol: 'pinv_no', prefix: 'PINV-', linkCol: 'grn_id',   linkKey: 'grnId',  transitions: PINV_TRANSITIONS, booked: ['Posted', 'Paid', 'Overdue'] }
+const DN:   Kind = { key: 'debit-note', label: 'debit note',       table: 'debit_notes',       noCol: 'dn_no',   prefix: 'DN-',   linkCol: 'pinv_id',  linkKey: 'pinvId', transitions: DN_TRANSITIONS,   booked: ['Issued', 'Settled'] }
+
+/** Stored row → the shape the Purchases page uses (docNo, vendorId, grandTotal, …) */
+function present(kind: Kind, row: Record<string, unknown>) {
+  const { [kind.noCol]: docNo, ...rest } = row
+  return { ...toCamel(rest), docNo }
+}
+
+async function fetchDoc(kind: Kind, tenantId: number, id: number) {
+  const { rows } = await pool.query(`SELECT * FROM ${kind.table} WHERE id = $1 AND tenant_id = $2`, [id, tenantId])
+  return rows[0] ? present(kind, rows[0]) : null
+}
+
+type Content = {
+  date: string; vendorId: number; branchCode: string; linkId: number | null; dueDate: string | null
+  subtotal: number; totalTax: number; grandTotal: number; taxMode: string; gstType: string; items: unknown[]
+}
+
+/** Validate an editable document and derive its money fields from the line items */
+async function prepare(client: PoolClient, kind: Kind, tenantId: number, b: Record<string, unknown>, docId: number | null): Promise<Content> {
+  const date = assertDate(`${kind.label[0].toUpperCase()}${kind.label.slice(1)} date`, b.date)
+  const vendorId = Number(b.vendorId ?? b.vendor_id ?? 0)
+  if (!vendorId) throw new RuleError('Vendor is required.')
+  const { rows: vend } = await client.query('SELECT payment_terms FROM vendors WHERE id = $1 AND tenant_id = $2', [vendorId, tenantId])
+  if (!vend[0]) throw new RuleError('The selected vendor no longer exists.')
+
+  const { rows: cfg } = await client.query('SELECT gst_enabled FROM system_config WHERE tenant_id = $1', [tenantId])
+  const taxMode = cfg[0]?.gst_enabled === false ? 'exempt' : (b.taxMode ?? b.tax_mode ?? 'exclusive')
+  const money = computeTotals(b.items, taxMode)
+  if (money.items.length === 0) throw new RuleError('Add at least one line item.')
+
+  let dueDate: string | null = null
+  if (kind === PINV) {
+    const raw = b.dueDate ?? b.due_date
+    dueDate = raw ? assertDate('Due date', raw) : addDays(date, termsToDays(vend[0].payment_terms))
+    if (dueDate < date) throw new RuleError('Due date can\'t be before the invoice date.')
+  }
+
+  const linkId = Number(b[kind.linkKey] ?? b[kind.linkCol] ?? 0) || null
+  if (linkId && kind === PINV) {
+    const { rows } = await client.query('SELECT grn_no, status, vendor_id FROM grns WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL', [linkId, tenantId])
+    const g = rows[0]
+    if (!g) throw new RuleError('The linked GRN no longer exists.')
+    if (!GRN.booked.includes(g.status)) throw new RuleError(`GRN ${g.grn_no} is ${g.status} — only received goods can be invoiced.`)
+    if (Number(g.vendor_id) !== vendorId) throw new RuleError(`GRN ${g.grn_no} belongs to a different vendor.`)
+    const { rows: billed } = await client.query(
+      `SELECT pinv_no FROM purchase_invoices WHERE tenant_id = $1 AND grn_id = $2 AND deleted_at IS NULL AND status <> 'Cancelled' AND ($3::int IS NULL OR id <> $3) LIMIT 1`,
+      [tenantId, linkId, docId])
+    if (billed[0]) throw new RuleError(`GRN ${g.grn_no} is already billed on ${billed[0].pinv_no}.`)
+  }
+  if (linkId && kind === DN) {
+    const { rows } = await client.query('SELECT pinv_no, status, vendor_id, grand_total FROM purchase_invoices WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL', [linkId, tenantId])
+    const inv = rows[0]
+    if (!inv) throw new RuleError('The linked purchase invoice no longer exists.')
+    if (!PINV.booked.includes(inv.status)) throw new RuleError(`Invoice ${inv.pinv_no} is ${inv.status} — a debit note needs a posted invoice.`)
+    if (Number(inv.vendor_id) !== vendorId) throw new RuleError(`Invoice ${inv.pinv_no} belongs to a different vendor.`)
+    const { rows: used } = await client.query(
+      `SELECT COALESCE(SUM(grand_total), 0) AS total FROM debit_notes
+        WHERE tenant_id = $1 AND pinv_id = $2 AND deleted_at IS NULL AND status <> 'Cancelled' AND ($3::int IS NULL OR id <> $3)`,
+      [tenantId, linkId, docId])
+    const left = Number(inv.grand_total) - Number(used[0].total)
+    if (money.grandTotal > left + 0.01) {
+      throw new RuleError(`Debit notes can't exceed invoice ${inv.pinv_no}: ₹${left.toFixed(2)} is left to return on it.`)
+    }
+  }
+
+  return {
+    date, vendorId, branchCode: String(b.branchCode ?? b.branch_code ?? ''), linkId, dueDate,
+    subtotal: money.subtotal, totalTax: money.totalTax, grandTotal: money.grandTotal,
+    taxMode: money.taxMode, gstType: String(b.gstType ?? b.gst_type ?? 'cgst_sgst'), items: money.items,
+  }
+}
+
+/** Stock / ledger / payment effects for a document moving prevStatus → newStatus */
+async function applyEffects(client: PoolClient, kind: Kind, tenantId: number, docNo: string, prevStatus: string | null, newStatus: string, v: Content) {
+  const lines = purchaseLines(v.items)
+  const branch = v.branchCode
+  const today = todayStr()
+
+  if (kind === GRN) {
+    if (GRN.booked.includes(newStatus)) await postStockIn(client, tenantId, docNo, v.date, branch, lines)
+    else if (newStatus === 'Cancelled') await reversePurchaseStock(client, tenantId, docNo, 'Purchase Receipt')
+    return
+  }
+
+  if (kind === PINV) {
+    const voucher = `PINV-${docNo}`
+    if (PINV.booked.includes(newStatus)) {
+      const { rowCount } = await client.query('SELECT 1 FROM ledger_entries WHERE tenant_id = $1 AND voucher_no = $2 LIMIT 1', [tenantId, voucher])
+      if (!rowCount) await postPurchaseInvoiceLedger(client, tenantId, docNo, v.date, branch, v.grandTotal, v.totalTax, lines, v.gstType)
+      if (!v.linkId) await postStockIn(client, tenantId, docNo, v.date, branch, lines)
+      if (newStatus === 'Paid') await postVendorPayment(client, tenantId, docNo, today, branch, v.grandTotal)
+      else if (prevStatus === 'Paid') await reverseVendorPayment(client, tenantId, docNo, today, branch)
+    } else if (newStatus === 'Cancelled') {
+      if (await isVoucherOpen(client, tenantId, voucher)) await reverseVoucher(client, tenantId, voucher, today, branch)
+      if (!v.linkId) await reversePurchaseStock(client, tenantId, docNo, 'Purchase Receipt')
+    }
+    return
+  }
+
+  const voucher = `DN-${docNo}`
+  if (DN.booked.includes(newStatus)) {
+    const { rowCount } = await client.query('SELECT 1 FROM ledger_entries WHERE tenant_id = $1 AND voucher_no = $2 LIMIT 1', [tenantId, voucher])
+    if (!rowCount) await postDebitNoteLedger(client, tenantId, docNo, v.date, branch, v.grandTotal, v.totalTax, lines, v.gstType)
+    await postPurchaseReturn(client, tenantId, docNo, v.date, branch, lines)
+    if (newStatus === 'Settled') await postDebitNoteRefund(client, tenantId, docNo, today, branch, v.grandTotal)
+    else if (prevStatus === 'Settled') await reverseDebitNoteRefund(client, tenantId, docNo, today, branch)
+  } else if (newStatus === 'Cancelled') {
+    if (prevStatus === 'Settled') await reverseDebitNoteRefund(client, tenantId, docNo, today, branch)
+    if (await isVoucherOpen(client, tenantId, voucher)) await reverseVoucher(client, tenantId, voucher, today, branch)
+    await reversePurchaseStock(client, tenantId, docNo, 'Purchase Return')
+  }
+}
+
+/** A later document that depends on this one and must be cancelled first */
+async function blockingChild(client: PoolClient | typeof pool, kind: Kind, tenantId: number, id: number) {
+  if (kind === GRN) {
+    const { rows } = await client.query(
+      `SELECT pinv_no AS no FROM purchase_invoices WHERE tenant_id = $1 AND grn_id = $2 AND deleted_at IS NULL AND status <> 'Cancelled' LIMIT 1`, [tenantId, id])
+    return rows[0] ? `Purchase invoice ${rows[0].no}` : null
+  }
+  if (kind === PINV) {
+    const { rows } = await client.query(
+      `SELECT dn_no AS no FROM debit_notes WHERE tenant_id = $1 AND pinv_id = $2 AND deleted_at IS NULL AND status <> 'Cancelled' LIMIT 1`, [tenantId, id])
+    return rows[0] ? `Debit note ${rows[0].no}` : null
+  }
+  return null
+}
+
+const EXTRA: Record<Kind['key'], string[]> = { grn: ['receiver'], invoice: [], 'debit-note': ['reason'] }
+
+function docRoutes(path: string, kind: Kind) {
+  router.get(path, async (req: Request, res: Response, next) => {
+    try {
+      const showDeleted = req.query.deleted === 'true'
+      const { rows } = await pool.query(
+        `SELECT * FROM ${kind.table} WHERE tenant_id = $1 AND ${showDeleted ? 'deleted_at IS NOT NULL' : 'deleted_at IS NULL'} ORDER BY date DESC, id DESC`,
+        [req.user!.tenantId])
+      res.json(rows.map(r => present(kind, r)))
+    } catch (err) { next(err) }
+  })
+
+  router.get(`${path}/:id`, async (req: Request, res: Response, next) => {
+    try {
+      const row = await fetchDoc(kind, req.user!.tenantId, Number(req.params.id))
+      if (!row) { res.status(404).json({ error: 'Not found' }); return }
+      res.json(row)
+    } catch (err) { next(err) }
+  })
+
+  router.post(path, async (req: Request, res: Response, next) => {
+    const tenantId = req.user!.tenantId
+    const b = req.body as Record<string, unknown>
+    const status = String(b.status ?? 'Draft')
+    const client = await pool.connect()
+    try {
+      if (!Object.keys(kind.transitions).includes(status) || status === 'Cancelled') throw new RuleError(`A new ${kind.label} can't start as ${status}.`)
+      await client.query('BEGIN')
+      const v = await prepare(client, kind, tenantId, b, null)
+      const docNo = await nextDocNo(client, kind.table, kind.noCol, tenantId, b.docNo ?? b[kind.noCol], kind.prefix)
+      const extra = EXTRA[kind.key]
+      const cols = [kind.noCol, 'date', 'vendor_id', 'branch_code', kind.linkCol, 'subtotal', 'total_tax', 'grand_total',
+                    'notes', 'status', 'items', 'requester', 'department', 'tax_mode', 'gst_type',
+                    ...(kind === PINV ? ['due_date'] : []), ...(kind === DN ? ['amount'] : []), ...extra]
+      const vals = [docNo, v.date, v.vendorId, v.branchCode, v.linkId, v.subtotal, v.totalTax, v.grandTotal,
+                    b.notes ?? '', status, JSON.stringify(v.items), b.requester ?? '', b.department ?? '', v.taxMode, v.gstType,
+                    ...(kind === PINV ? [v.dueDate] : []), ...(kind === DN ? [v.grandTotal] : []), ...extra.map(c => b[c] ?? '')]
+      const { rows } = await client.query(
+        `INSERT INTO ${kind.table} (tenant_id, ${cols.join(', ')}) VALUES ($1, ${cols.map((_, i) => `$${i + 2}`).join(', ')}) RETURNING id`,
+        [tenantId, ...vals])
+      await applyEffects(client, kind, tenantId, docNo, null, status, v)
+      await client.query('COMMIT')
+      res.status(201).json(await fetchDoc(kind, tenantId, rows[0].id))
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {})
+      next(err)
+    } finally { client.release() }
+  })
+
+  router.put(`${path}/:id`, async (req: Request, res: Response, next) => {
+    const tenantId = req.user!.tenantId
+    const id = Number(req.params.id)
+    const b = req.body as Record<string, unknown>
+    const client = await pool.connect()
+    try {
+      await client.query('BEGIN')
+      const { rows: prevRows } = await client.query(
+        `SELECT * FROM ${kind.table} WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL FOR UPDATE`, [id, tenantId])
+      const prev = prevRows[0]
+      if (!prev) { await client.query('ROLLBACK'); res.status(404).json({ error: 'Not found' }); return }
+      const prevStatus = String(prev.status)
+      const newStatus = String(b.status ?? prevStatus)
+      const docNo = String(prev[kind.noCol])
+      assertTransition(kind.label, kind.transitions, prevStatus, newStatus)
+
+      // Once out of Draft the document has moved stock / is in the ledger — keep its content
+      const locked = prevStatus !== 'Draft' || newStatus === 'Cancelled'
+      const v: Content = locked
+        ? { date: sqlDate(prev.date), vendorId: Number(prev.vendor_id), branchCode: prev.branch_code ?? '', linkId: prev[kind.linkCol] ?? null,
+            dueDate: prev.due_date ? sqlDate(prev.due_date) : null, subtotal: Number(prev.subtotal), totalTax: Number(prev.total_tax),
+            grandTotal: Number(prev.grand_total), taxMode: prev.tax_mode, gstType: prev.gst_type, items: prev.items ?? [] }
+        : await prepare(client, kind, tenantId, b, id)
+      if (locked && kind === PINV && (b.dueDate ?? b.due_date)) {
+        const due = assertDate('Due date', b.dueDate ?? b.due_date)
+        if (due < v.date) throw new RuleError('Due date can\'t be before the invoice date.')
+        v.dueDate = due
+      }
+      if (newStatus === 'Cancelled' && prevStatus !== 'Cancelled') {
+        const child = await blockingChild(client, kind, tenantId, id)
+        if (child) throw new RuleError(`${child} is raised against ${docNo}. Cancel it first.`)
+      }
+
+      const extra = EXTRA[kind.key]
+      const sets = ['date', 'vendor_id', 'branch_code', kind.linkCol, 'subtotal', 'total_tax', 'grand_total', 'notes', 'status',
+                    'items', 'requester', 'department', 'tax_mode', 'gst_type',
+                    ...(kind === PINV ? ['due_date'] : []), ...(kind === DN ? ['amount'] : []), ...extra]
+      const vals = [v.date, v.vendorId, v.branchCode, v.linkId, v.subtotal, v.totalTax, v.grandTotal, b.notes ?? prev.notes ?? '', newStatus,
+                    JSON.stringify(v.items), b.requester ?? prev.requester ?? '', b.department ?? prev.department ?? '', v.taxMode, v.gstType,
+                    ...(kind === PINV ? [v.dueDate] : []), ...(kind === DN ? [v.grandTotal] : []), ...extra.map(c => b[c] ?? prev[c] ?? '')]
+      await client.query(
+        `UPDATE ${kind.table} SET ${sets.map((c, i) => `${c} = $${i + 3}`).join(', ')} WHERE id = $1 AND tenant_id = $2`,
+        [id, tenantId, ...vals])
+
+      if (newStatus !== prevStatus || kind.booked.includes(newStatus)) await applyEffects(client, kind, tenantId, docNo, prevStatus, newStatus, v)
+      await client.query('COMMIT')
+      res.json(await fetchDoc(kind, tenantId, id))
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {})
+      next(err)
+    } finally { client.release() }
+  })
+
+  router.delete(`${path}/:id`, async (req: Request, res: Response, next) => {
+    try {
+      const tenantId = req.user!.tenantId
+      const { rows } = await pool.query(
+        `SELECT status, ${kind.noCol} AS no FROM ${kind.table} WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`, [req.params.id, tenantId])
+      if (!rows[0]) { res.status(404).json({ error: 'Not found' }); return }
+      if (kind.booked.includes(rows[0].status)) {
+        throw new RuleError(`${rows[0].no} is ${rows[0].status} and has updated stock / accounts. Cancel it instead of deleting.`)
+      }
+      const child = await blockingChild(pool, kind, tenantId, Number(req.params.id))
+      if (child) throw new RuleError(`${child} is linked to ${rows[0].no}. Cancel it first.`)
+      await pool.query(`UPDATE ${kind.table} SET deleted_at = NOW() WHERE id = $1 AND tenant_id = $2`, [req.params.id, tenantId])
+      res.status(204).end()
+    } catch (err) { next(err) }
+  })
+
+  router.patch(`${path}/:id/restore`, async (req: Request, res: Response, next) => {
+    try {
+      const { rowCount } = await pool.query(
+        `UPDATE ${kind.table} SET deleted_at = NULL WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NOT NULL`, [req.params.id, req.user!.tenantId])
+      if (!rowCount) { res.status(404).json({ error: 'Not found' }); return }
+      res.json(await fetchDoc(kind, req.user!.tenantId, Number(req.params.id)))
+    } catch (err) { next(err) }
+  })
+}
+
+docRoutes('/grns', GRN)
+docRoutes('/invoices', PINV)
+docRoutes('/debit-notes', DN)
+
+export default router

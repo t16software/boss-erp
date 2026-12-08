@@ -1,0 +1,467 @@
+/**
+ * Create Letter — compose a business letter, memo or certificate on the company letterhead and
+ * print it on A4. Opened from the topbar "Quick Access" menu (/create-letter, ?format=memo,
+ * ?template=offer). Starts from a built-in template or one the organisation saved.
+ */
+import { useState, useEffect, useMemo, useRef, type CSSProperties, type ReactNode } from 'react'
+import { Mail, Printer, Bold, List, ListOrdered, Save, Trash2, RotateCcw, X, Send } from 'lucide-react'
+import { api } from '../../services/api'
+import { loadTemplateData, templateFor, FONT_STACK, fontScale, type TemplateConfig } from '../../services/docTemplates'
+import { BUILT_IN_TEMPLATES, LETTER_TOKENS, type LetterFormat, type LetterTemplate } from './letterTemplates'
+import EmailDocumentDialog from '../shared/EmailDocumentDialog'
+import { documentHtml } from '../../services/mailDoc'
+import './CreateLetterPage.css'
+
+type Company = {
+  name: string; address: string; phone: string; email: string; gstNo: string; tagline: string
+  logoUrl?: string; logoText?: string; primary: string
+}
+
+type LetterData = {
+  format: LetterFormat
+  date: string; refNo: string
+  toName: string; toDesignation: string; toAddress: string
+  subject: string; salutation: string; body: string; closing: string
+  signatoryName: string; signatoryTitle: string
+}
+
+type Party = { id: number; code: string; name: string; address?: string; status?: string; deletedAt?: string | null; kind: 'customer' | 'vendor' }
+
+const FORMATS: { key: LetterFormat; label: string }[] = [
+  { key: 'plain', label: 'Letter' }, { key: 'formal', label: 'Formal' },
+  { key: 'memo', label: 'Memo' },    { key: 'certificate', label: 'Certificate' },
+]
+
+const toIso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+/** 2026-12-07 → 7 December 2026 */
+const longDate = (iso: string) => iso ? new Date(`${iso}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }) : ''
+
+const fromTemplate = (tpl: LetterTemplate, keep: Partial<LetterData>): LetterData => ({
+  date: toIso(new Date()), refNo: '', toName: '', toDesignation: '', toAddress: '', signatoryName: '', signatoryTitle: '',
+  ...keep,
+  format: tpl.format, subject: tpl.subject, salutation: tpl.salutation, body: tpl.body, closing: tpl.closing,
+})
+
+/** Render body text: blank line = new paragraph, "• " / "- " / "1. " lines = lists, **bold** */
+function inline(text: string): ReactNode[] {
+  return text.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
+    part.startsWith('**') && part.endsWith('**') && part.length > 4 ? <strong key={i}>{part.slice(2, -2)}</strong> : part)
+}
+function RichText({ text }: { text: string }) {
+  const blocks = text.replace(/\r/g, '').split(/\n{2,}/)
+  return (
+    <>
+      {blocks.map((block, bi) => {
+        const lines = block.split('\n')
+        const bullet = lines.every(l => /^\s*[•\-*]\s+/.test(l))
+        const numbered = lines.every(l => /^\s*\d+[.)]\s+/.test(l))
+        if (bullet) return <ul key={bi}>{lines.map((l, i) => <li key={i}>{inline(l.replace(/^\s*[•\-*]\s+/, ''))}</li>)}</ul>
+        if (numbered) return <ol key={bi}>{lines.map((l, i) => <li key={i}>{inline(l.replace(/^\s*\d+[.)]\s+/, ''))}</li>)}</ol>
+        return <p key={bi}>{lines.map((l, i) => <span key={i}>{i > 0 && <br/>}{inline(l)}</span>)}</p>
+      })}
+    </>
+  )
+}
+
+/* Form helpers — module level so inputs keep focus while typing */
+function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="lt-section">
+      <header><span>{title}</span>{action}</header>
+      <div className="lt-section-body">{children}</div>
+    </section>
+  )
+}
+function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  return (
+    <label className="lt-field">
+      <span>{label}</span>
+      {children}
+      {hint && <small>{hint}</small>}
+    </label>
+  )
+}
+
+/* ─── Page ──────────────────────────────────────────────────────────────── */
+export default function CreateLetterPage() {
+  const params = useMemo(() => new URLSearchParams(window.location.search), [])
+  const startTpl = useMemo(() => {
+    const byId = BUILT_IN_TEMPLATES.find(x => x.id === params.get('template'))
+    if (byId) return byId
+    const fmt = params.get('format') as LetterFormat | null
+    return (fmt && BUILT_IN_TEMPLATES.find(x => x.format === fmt && x.id !== 'blank')) || BUILT_IN_TEMPLATES[0]
+  }, [params])
+
+  const [company, setCompany] = useState<Company>({ name: '', address: '', phone: '', email: '', gstNo: '', tagline: '', primary: '#2545d3' })
+  const [seal, setSeal]       = useState({ sealUrl: '', signatureUrl: '' })
+  const [showSeal, setShowSeal] = useState(true)
+  /** The organisation's saved Letter Pad template (Business Control → Templates), if any */
+  const [pad, setPad] = useState<TemplateConfig | null>(null)
+  const [parties, setParties] = useState<Party[]>([])
+  const [saved, setSaved]     = useState<LetterTemplate[]>([])
+  const [tplId, setTplId]     = useState(startTpl.id)
+  const [d, setD]             = useState<LetterData>(() => fromTemplate(startTpl, {}))
+  const [pristine, setPristine] = useState(true)
+  const [toSearch, setToSearch] = useState(false)
+  const [saveName, setSaveName] = useState<string | null>(null)
+  const [notice, setNotice]   = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
+  const bodyRef = useRef<HTMLTextAreaElement>(null)
+  const [emailing, setEmailing] = useState(false)
+
+  useEffect(() => {
+    const get = <T,>(url: string) => api.get<T>(url).catch(() => null)
+    // Company (Settings → General), logo (Settings → Branding), colour / font / seal / signature (Brand Kit)
+    // and the Letter Pad options (Business Control → Templates)
+    loadTemplateData().then(data => {
+      const tpl = templateFor('letterpad', data)
+      setPad(tpl)
+      setSeal({ sealUrl: tpl.showStamp ? tpl.stampUrl : '', signatureUrl: tpl.showSignature ? tpl.signatureUrl : '' })
+      setCompany({
+        name: tpl.companyName, address: tpl.address, phone: tpl.phone, email: tpl.email, gstNo: tpl.gstNumber, tagline: tpl.tagline,
+        logoUrl: tpl.showLogo ? tpl.logoUrl || undefined : undefined, primary: tpl.primaryColor,
+      })
+    })
+    get<LetterTemplate[]>('/config/letter-templates').then(x => Array.isArray(x) && setSaved(x))
+    Promise.all([get<Party[]>('/customers'), get<Party[]>('/vendors')]).then(([c, v]) => {
+      const live = (list: Party[] | null, kind: Party['kind']) =>
+        (list ?? []).filter(p => !p.deletedAt && p.status !== 'Inactive').map(p => ({ ...p, kind }))
+      setParties([...live(c, 'customer'), ...live(v, 'vendor')])
+    })
+  }, [])
+
+  useEffect(() => { if (!notice) return; const id = setTimeout(() => setNotice(null), 3500); return () => clearTimeout(id) }, [notice])
+
+  const upd = <K extends keyof LetterData>(k: K, v: LetterData[K]) => { setD(p => ({ ...p, [k]: v })); setPristine(false) }
+
+  const allTemplates = useMemo(() => [...BUILT_IN_TEMPLATES, ...saved.map(s => ({ ...s, category: 'Saved templates' }))], [saved])
+  const groups = useMemo(() => {
+    const m = new Map<string, LetterTemplate[]>()
+    allTemplates.forEach(x => m.set(x.category, [...(m.get(x.category) ?? []), x]))
+    return [...m.entries()]
+  }, [allTemplates])
+  const currentTpl = allTemplates.find(x => x.id === tplId)
+
+  const applyTemplate = (id: string) => {
+    const tpl = allTemplates.find(x => x.id === id)
+    if (!tpl) return
+    if (!pristine && !window.confirm(`Replace the subject and body with the "${tpl.name}" template? Recipient and signatory are kept.`)) return
+    setTplId(id)
+    setD(p => fromTemplate(tpl, { date: p.date, refNo: p.refNo, toName: p.toName, toDesignation: p.toDesignation, toAddress: p.toAddress, signatoryName: p.signatoryName, signatoryTitle: p.signatoryTitle }))
+    setPristine(true)
+  }
+
+  // {tokens} → this letter's values
+  const fill = (text: string) => text
+    .replace(/\{recipient\}/g, d.toName || '[Recipient name]')
+    .replace(/\{company\}/g, company.name || 'our company')
+    .replace(/\{date\}/g, longDate(d.date))
+    .replace(/\{ref\}/g, d.refNo || '[Ref No]')
+    .replace(/\{signatory\}/g, d.signatoryName || company.name)
+    .replace(/\{designation\}/g, d.signatoryTitle || 'Authorised Signatory')
+
+  // ── Body editing helpers ──────────────────────────────────────────────────
+  const editBody = (fn: (text: string, start: number, end: number) => { text: string; caret: number }) => {
+    const el = bodyRef.current
+    if (!el) return
+    const { text, caret } = fn(d.body, el.selectionStart, el.selectionEnd)
+    upd('body', text)
+    requestAnimationFrame(() => { el.focus(); el.setSelectionRange(caret, caret) })
+  }
+  const insert = (s: string) => editBody((t, a, b) => ({ text: t.slice(0, a) + s + t.slice(b), caret: a + s.length }))
+  const makeBold = () => editBody((t, a, b) => {
+    const sel = t.slice(a, b) || 'bold text'
+    return { text: `${t.slice(0, a)}**${sel}**${t.slice(b)}`, caret: a + sel.length + 4 }
+  })
+  const listItem = (numbered: boolean) => editBody((t, a) => {
+    const lineStart = t.lastIndexOf('\n', a - 1) + 1
+    const prefix = numbered ? '1. ' : '• '
+    const atLineStart = lineStart === a && (a === 0 || t[a - 1] === '\n')
+    const s = atLineStart ? prefix : `\n${prefix}`
+    return { text: t.slice(0, a) + s + t.slice(a), caret: a + s.length }
+  })
+
+  // ── Recipient picker ──────────────────────────────────────────────────────
+  const toMatches = useMemo(() => {
+    const q = d.toName.trim().toLowerCase()
+    return (q ? parties.filter(p => p.name.toLowerCase().includes(q) || p.code.toLowerCase().includes(q)) : parties).slice(0, 8)
+  }, [parties, d.toName])
+
+  // ── Saved templates ───────────────────────────────────────────────────────
+  const persist = async (list: LetterTemplate[], ok: string) => {
+    try {
+      const out = await api.put<LetterTemplate[]>('/config/letter-templates', list.map(({ builtIn: _b, ...x }) => x))
+      setSaved(out); setNotice({ kind: 'ok', text: ok })
+      return out
+    } catch (err) {
+      setNotice({ kind: 'err', text: err instanceof Error ? err.message : 'Could not save the template' })
+      return null
+    }
+  }
+  const saveTemplate = async () => {
+    const name = (saveName ?? '').trim()
+    if (!name) return
+    const tpl: LetterTemplate = { id: `u-${Date.now().toString(36)}`, name, category: 'Saved templates', format: d.format, subject: d.subject, salutation: d.salutation, body: d.body, closing: d.closing }
+    if (await persist([...saved, tpl], `Saved "${name}" for everyone in your organisation`)) { setTplId(tpl.id); setSaveName(null); setPristine(true) }
+  }
+  const deleteTemplate = async () => {
+    if (!currentTpl || currentTpl.builtIn) return
+    if (!window.confirm(`Delete the saved template "${currentTpl.name}"?`)) return
+    if (await persist(saved.filter(x => x.id !== currentTpl.id), `Deleted "${currentTpl.name}"`)) setTplId('blank')
+  }
+
+  const reset = () => {
+    if (!window.confirm('Clear this letter and start again from the selected template?')) return
+    const tpl = currentTpl ?? BUILT_IN_TEMPLATES[0]
+    setD(fromTemplate(tpl, {})); setPristine(true)
+  }
+  const print = () => {
+    const prev = document.title
+    document.title = [d.subject ? fill(d.subject) : FORMATS.find(f => f.key === d.format)?.label, d.toName].filter(Boolean).join(' — ') || 'Letter'
+    window.print()
+    document.title = prev
+  }
+
+  const isMemo = d.format === 'memo', isCert = d.format === 'certificate'
+  const initials = (company.logoText || company.name || 'CO').slice(0, 2).toUpperCase()
+  const sealArt = showSeal && (seal.sealUrl || seal.signatureUrl)
+  const signBlock = (
+    <div className="lt-sign">
+      {!isCert && <div className="lt-closing">{fill(d.closing)}</div>}
+      <div className="lt-sign-art">
+        {sealArt && seal.sealUrl && <img className="lt-seal" src={seal.sealUrl} alt="Company seal"/>}
+        {sealArt && seal.signatureUrl && <img className="lt-signature" src={seal.signatureUrl} alt="Signature"/>}
+      </div>
+      <div className="lt-sign-name">{d.signatoryName || company.name || 'Authorised Signatory'}</div>
+      <div className="lt-sign-title">{d.signatoryTitle || 'Authorised Signatory'}{company.name && d.signatoryName ? `, ${company.name}` : ''}</div>
+    </div>
+  )
+
+  return (
+    <div className="lt" style={{ '--lt-primary': company.primary, ...(pad ? { '--lt-font': FONT_STACK[pad.fontFamily], '--lt-fs': String(fontScale(pad.fontSize)) } : {}) } as CSSProperties}>
+      {/* ── Toolbar ──────────────────────────────────────────────────────── */}
+      <header className="lt-toolbar">
+        <div className="lt-toolbar-title">
+          <Mail size={16}/>
+          <div><strong>Create Letter</strong><span>Company letterhead · A4 portrait</span></div>
+        </div>
+        <div className="lt-toolbar-actions">
+          <div className="lt-seg" role="radiogroup" aria-label="Format">
+            {FORMATS.map(f => (
+              <button key={f.key} type="button" role="radio" aria-checked={d.format === f.key} className={d.format === f.key ? 'on' : ''} onClick={() => upd('format', f.key)}>{f.label}</button>
+            ))}
+          </div>
+          {(seal.sealUrl || seal.signatureUrl) && (
+            <label className="lt-check" title="Seal and signature from Settings → Invoice">
+              <input type="checkbox" checked={showSeal} onChange={e => setShowSeal(e.target.checked)}/> Seal &amp; signature
+            </label>
+          )}
+          <label className="lt-check" title="Letterhead colour">
+            Colour <input type="color" value={company.primary} onChange={e => setCompany(c => ({ ...c, primary: e.target.value }))}/>
+          </label>
+          <button type="button" className="lt-btn" onClick={reset}><RotateCcw size={14}/> Reset</button>
+          <button type="button" className="lt-btn" onClick={() => setEmailing(true)} disabled={!d.body.trim()}
+            title={d.body.trim() ? 'Email this letter' : 'Write the letter before emailing it'}><Send size={14}/> Email</button>
+          <button type="button" className="lt-btn lt-btn--primary" onClick={print}><Printer size={14}/> Print / Save PDF</button>
+        </div>
+      </header>
+
+      <div className="lt-main">
+        {/* ── Editor ─────────────────────────────────────────────────────── */}
+        <aside className="lt-editor">
+          <Section title="Template" action={currentTpl && !currentTpl.builtIn
+            ? <button type="button" className="lt-link lt-link--danger" onClick={() => void deleteTemplate()}><Trash2 size={12}/> Delete</button>
+            : null}>
+            <select className="lt-input" value={tplId} onChange={e => applyTemplate(e.target.value)} aria-label="Template">
+              {groups.map(([cat, list]) => (
+                <optgroup key={cat} label={cat}>
+                  {list.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
+                </optgroup>
+              ))}
+            </select>
+            {saveName === null ? (
+              <button type="button" className="lt-link" onClick={() => setSaveName(currentTpl && !currentTpl.builtIn ? `${currentTpl.name} (copy)` : '')}>
+                <Save size={12}/> Save this letter as a template
+              </button>
+            ) : (
+              <div className="lt-save">
+                <input className="lt-input" autoFocus value={saveName} maxLength={60} placeholder="Template name, e.g. Dealer appointment"
+                  onChange={e => setSaveName(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void saveTemplate(); if (e.key === 'Escape') setSaveName(null) }}/>
+                <button type="button" className="lt-btn lt-btn--primary lt-btn--sm" disabled={!saveName.trim()} onClick={() => void saveTemplate()}>Save</button>
+                <button type="button" className="lt-icon" onClick={() => setSaveName(null)} aria-label="Cancel"><X size={14}/></button>
+              </div>
+            )}
+          </Section>
+
+          <Section title={isCert ? 'Certificate' : 'Date & reference'}>
+            <div className="lt-row">
+              <Field label="Date"><input className="lt-input" type="date" value={d.date} onChange={e => upd('date', e.target.value)}/></Field>
+              {!isCert && <Field label="Ref No"><input className="lt-input" value={d.refNo} onChange={e => upd('refNo', e.target.value)} placeholder="e.g. HR/2026/014"/></Field>}
+            </div>
+          </Section>
+
+          <Section title={isMemo ? 'To' : isCert ? 'Awarded to' : 'Recipient'}>
+            <Field label={isMemo ? 'Department / person' : 'Name'}>
+              <div className="lt-pick">
+                <input className="lt-input" value={d.toName} placeholder={isMemo ? 'All Staff' : 'Search a customer or vendor, or type a name…'}
+                  onChange={e => { upd('toName', e.target.value); setToSearch(true) }}
+                  onFocus={() => setToSearch(true)} onBlur={() => setTimeout(() => setToSearch(false), 150)}/>
+                {toSearch && !isMemo && !isCert && toMatches.length > 0 && (
+                  <ul className="lt-suggest" role="listbox">
+                    {toMatches.map(p => (
+                      <li key={`${p.kind}-${p.id}`}>
+                        <button type="button" onMouseDown={e => {
+                          e.preventDefault()
+                          setD(prev => ({ ...prev, toName: p.name, toAddress: p.address ?? prev.toAddress }))
+                          setPristine(false); setToSearch(false)
+                        }}>
+                          <strong>{p.name} <em className={`lt-kind lt-kind--${p.kind}`}>{p.kind === 'customer' ? 'Customer' : 'Vendor'}</em></strong>
+                          <span>{p.code}{p.address ? ` · ${p.address}` : ''}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </Field>
+            {!isMemo && !isCert && (
+              <>
+                <Field label="Designation / company"><input className="lt-input" value={d.toDesignation} onChange={e => upd('toDesignation', e.target.value)} placeholder="e.g. Purchase Manager"/></Field>
+                <Field label="Address"><textarea className="lt-input" rows={3} value={d.toAddress} onChange={e => upd('toAddress', e.target.value)} placeholder="Street, city, PIN"/></Field>
+              </>
+            )}
+          </Section>
+
+          <Section title="Content">
+            <Field label={isCert ? 'Certificate of…' : 'Subject'}>
+              <input className="lt-input" value={d.subject} onChange={e => upd('subject', e.target.value)} placeholder={isCert ? 'Appreciation' : 'What the letter is about'}/>
+            </Field>
+            {!isMemo && !isCert && (
+              <Field label="Salutation"><input className="lt-input" value={d.salutation} onChange={e => upd('salutation', e.target.value)} placeholder="Dear Sir/Madam,"/></Field>
+            )}
+            <div className="lt-field">
+              <span>{isCert ? 'Citation' : 'Body'}</span>
+              <div className="lt-format">
+                <button type="button" onClick={makeBold} title="Bold (wraps the selection in **)"><Bold size={13}/></button>
+                <button type="button" onClick={() => listItem(false)} title="Bullet point"><List size={13}/></button>
+                <button type="button" onClick={() => listItem(true)} title="Numbered point"><ListOrdered size={13}/></button>
+                <span className="lt-format-sep"/>
+                {LETTER_TOKENS.map(tok => (
+                  <button key={tok} type="button" className="lt-token" onClick={() => insert(tok)} title={`Insert ${tok} — filled in automatically`}>{tok.slice(1, -1)}</button>
+                ))}
+              </div>
+              <textarea ref={bodyRef} className="lt-input lt-body" rows={isCert ? 4 : 14} value={d.body} onChange={e => upd('body', e.target.value)}
+                placeholder={isCert ? 'in recognition of…' : 'Write the letter here. Leave a blank line between paragraphs.'}/>
+              <small>Blank line = new paragraph · <b>**bold**</b> · lines starting with • or 1. become lists · words in {'{braces}'} fill in automatically · replace the [square brackets]</small>
+            </div>
+            {!isMemo && !isCert && (
+              <Field label="Closing"><input className="lt-input" value={d.closing} onChange={e => upd('closing', e.target.value)} placeholder="Yours faithfully,"/></Field>
+            )}
+          </Section>
+
+          <Section title="Signatory">
+            <div className="lt-row">
+              <Field label="Name"><input className="lt-input" value={d.signatoryName} onChange={e => upd('signatoryName', e.target.value)} placeholder={company.name || 'Name'}/></Field>
+              <Field label="Designation"><input className="lt-input" value={d.signatoryTitle} onChange={e => upd('signatoryTitle', e.target.value)} placeholder="Managing Director"/></Field>
+            </div>
+          </Section>
+        </aside>
+
+        {/* ── A4 sheet ───────────────────────────────────────────────────── */}
+        <main className="lt-desk">
+          <article className={`lt-sheet is-${d.format}`} aria-label="Letter preview">
+            {/* Letterhead */}
+            <header className="lt-head">
+              {pad?.showLogo === false ? null : company.logoUrl ? <img className="lt-logo-img" src={company.logoUrl} alt={company.name}/> : <span className="lt-logo">{initials}</span>}
+              <div className="lt-head-text">
+                <h1>{company.name || 'Your Company'}</h1>
+                {company.tagline && <p className="lt-tagline">{company.tagline}</p>}
+              </div>
+              <div className="lt-head-contact">
+                {company.address && <span>{company.address}</span>}
+                {company.phone && <span>Ph: {company.phone}</span>}
+                {company.email && <span>{company.email}</span>}
+              </div>
+            </header>
+
+            <div className="lt-content">
+              {isCert ? (
+                <div className="lt-cert">
+                  <div className="lt-cert-kicker">Certificate of</div>
+                  <div className="lt-cert-title">{fill(d.subject) || 'Achievement'}</div>
+                  <div className="lt-cert-line">This is proudly presented to</div>
+                  <div className="lt-cert-name">{d.toName || '[Recipient name]'}</div>
+                  <div className="lt-cert-text"><RichText text={fill(d.body)}/></div>
+                  <div className="lt-cert-foot">
+                    <div><b>{longDate(d.date)}</b><span>Date</span></div>
+                    {signBlock}
+                  </div>
+                </div>
+              ) : (
+                <>
+                  {isMemo ? (
+                    <>
+                      <div className="lt-memo-title">Memorandum</div>
+                      <table className="lt-memo">
+                        <tbody>
+                          <tr><th>To</th><td>{d.toName || 'All Staff'}</td><th>Date</th><td>{longDate(d.date)}</td></tr>
+                          <tr><th>From</th><td>{d.signatoryName ? `${d.signatoryName}${d.signatoryTitle ? `, ${d.signatoryTitle}` : ''}` : company.name}</td><th>Ref</th><td>{d.refNo || '—'}</td></tr>
+                          <tr><th>Subject</th><td colSpan={3}><b>{fill(d.subject) || '—'}</b></td></tr>
+                        </tbody>
+                      </table>
+                    </>
+                  ) : (
+                    <>
+                      <div className="lt-meta">
+                        <span>{d.refNo && <>Ref: <b>{fill(d.refNo)}</b></>}</span>
+                        <span>Date: <b>{longDate(d.date)}</b></span>
+                      </div>
+                      {(d.toName || d.toDesignation || d.toAddress) && (
+                        <div className="lt-to">
+                          <div className="lt-to-label">To</div>
+                          {d.toName && <b>{d.toName}</b>}
+                          {d.toDesignation && <span>{d.toDesignation}</span>}
+                          {d.toAddress && <span className="lt-pre">{d.toAddress}</span>}
+                        </div>
+                      )}
+                      {d.subject && <div className="lt-subject">Sub: {fill(d.subject)}</div>}
+                      {d.salutation && <div className="lt-salutation">{fill(d.salutation)}</div>}
+                    </>
+                  )}
+                  <div className="lt-text">
+                    {d.body ? <RichText text={fill(d.body)}/> : <p className="lt-muted">Start writing in the Body box, or pick a template.</p>}
+                  </div>
+                  {signBlock}
+                </>
+              )}
+            </div>
+
+            {pad?.showWatermark && pad.watermarkText && <div className="lt-watermark" aria-hidden><span>{pad.watermarkText}</span></div>}
+            <footer className="lt-foot">
+              {pad?.footerNote && <div className="lt-foot-note">{pad.footerNote}</div>}
+              {[company.name, company.gstNo && `GSTIN: ${company.gstNo}`, company.phone, company.email].filter(Boolean).join('  ·  ')}
+            </footer>
+          </article>
+        </main>
+      </div>
+
+      {notice && <div className={`lt-notice lt-notice--${notice.kind}`} role="status">{notice.text}</div>}
+      {emailing && (() => {
+        const recipient = parties.find(p => p.name === d.toName)
+        const kindLabel = isMemo ? 'Memo' : isCert ? 'Certificate' : 'Letter'
+        return (
+          <EmailDocumentDialog
+            title={fill(d.subject) || kindLabel} docType={`letter-${d.format}`} docNo={fill(d.refNo)}
+            party={recipient ? { kind: recipient.kind, name: recipient.name } : undefined}
+            companyName={company.name}
+            getAttachmentHtml={() => {
+              const sheet = document.querySelector<HTMLElement>('.lt-desk .lt-sheet')
+              return sheet ? documentHtml(sheet, fill(d.subject) || kindLabel) : null
+            }}
+            onClose={() => setEmailing(false)}
+            onSent={msg => setNotice({ kind: 'ok', text: msg })}
+          />
+        )
+      })()}
+    </div>
+  )
+}

@@ -1,0 +1,6 @@
+const fs = require('fs')
+const ts = require('typescript')
+const src = fs.readFileSync('c:/Workspace/naga/freerp/src/modules/print/QuickInvoicePage.tsx', 'utf8')
+const sf = ts.createSourceFile('QuickInvoicePage.tsx', src, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+const diags = sf.parseDiagnostics.map(d => ({ start: d.start, line: src.slice(0, d.start).split(/\r?\n/).length, message: ts.flattenDiagnosticMessageText(d.messageText, '\n') }))
+console.log(JSON.stringify(diags, null, 2))

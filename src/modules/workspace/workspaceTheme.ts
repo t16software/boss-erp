@@ -1,0 +1,23 @@
+/**
+ * Shared look of each module in Workspace mode — the tile colour and caption, reused by the
+ * focused sidebar so a module keeps the same colour from its tile to its pages.
+ */
+export const MODULE_ACCENTS: Record<string, string> = {
+  // Default order, six a row — every tile differs from its neighbours across and down
+  // Row 1: fuchsia · sky · indigo · teal · orange · purple
+  dashboard: '#c026d3', customers: '#0ea5e9', sales: '#4f46e5', pos: '#0d9488', vendors: '#f97316', purchases: '#9333ea',
+  // Row 2: gold · emerald · pink · violet · cyan · rose
+  products: '#ca8a04', inventory: '#059669', warehouse: '#db2777', coa: '#7c3aed', documents: '#0891b2', gst: '#e11d48',
+  // Row 3: blue · amber
+  reports: '#2563eb', __bc__: '#d97706',
+  templates: '#be185d', extensions: '#0e7490', settings: '#64748b',
+}
+
+/** Short line under each tile title / sidebar header */
+export const SCENE_CAPTIONS: Record<string, string> = {
+  dashboard: 'Today at a glance', customers: 'Accounts, groups & credit', sales: 'Quotes, invoices & receipts', pos: 'Counter sales & cash',
+  vendors: 'Suppliers & terms', purchases: 'Orders, GRNs & bills', products: 'Catalogue & pricing',
+  inventory: 'Stock levels & movements', warehouse: 'Locations, racks & bins', coa: 'Ledgers & journals',
+  documents: 'Files & folders', gst: 'Returns & tax reports', reports: 'Business insights',
+  __bc__: 'Company, people & settings', templates: 'Print & email layouts',
+}

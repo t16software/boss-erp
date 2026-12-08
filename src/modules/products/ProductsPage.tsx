@@ -1,0 +1,920 @@
+import { Fragment, useState, useMemo, useEffect, useRef } from 'react'
+import { Plus, Search, Pencil, Trash2, ChevronLeft, ChevronRight, X, Package, Tag, Maximize2, Minimize2, ArrowLeft, RotateCcw, CalendarDays, Clock, BarChart2, Download, Upload, AlertCircle, CheckCircle2 } from 'lucide-react'
+import type { Product, ProductCategory, ProductType } from '../../types'
+import type { GstRate } from '../../types'
+import * as ProductService from '../../services/product.service'
+import { api } from '../../services/api'
+import { logActivity, buildSummary, buildDiff } from '../../services/activity-log'
+import ActivityLogViewer from '../shared/ActivityLogViewer'
+import { useTableSort, applySortFilter, SortTh } from '../shared/tableUtils'
+
+const PRODUCT_TABS = [
+  { key: 'products', label: 'Products', icon: <Package size={14}/> },
+  { key: 'category', label: 'Category', icon: <Tag size={14}/> },
+]
+
+const PRODUCT_TYPES: ProductType[] = ['Goods', 'Service', 'Raw Material', 'Finished Goods']
+const UNITS = ['Nos', 'Kg', 'Litre', 'Metre', 'Box', 'Set', 'Job', 'Bag', 'Pack', 'Ton']
+const PRESET_COLORS = ['#3b82f6','#8b5cf6','#f59e0b','#10b981','#ef4444','#6366f1','#f97316','#0ea5e9','#009970','#ec4899']
+const INR = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2 })
+const PAGE_SIZE = 10
+
+function pageNums(cur: number, total: number): (number | '…')[] {
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1)
+  const left = Math.max(2, cur - 1), right = Math.min(total - 1, cur + 1)
+  const pages: (number | '…')[] = [1]
+  if (left > 2) pages.push('…')
+  for (let i = left; i <= right; i++) pages.push(i)
+  if (right < total - 1) pages.push('…')
+  pages.push(total)
+  return pages
+}
+
+type FormDraft = Omit<Product, 'id' | 'deletedAt'>
+const EMPTY_FORM: FormDraft = {
+  code: '', name: '', type: 'Goods', categoryId: null, unit: 'Nos',
+  purchasePrice: 0, sellingPrice: 0, taxPct: 18, hsn: '',
+  stockQty: 0, reorderLevel: 0, description: '',
+  status: 'Active', tenantId: 0,
+}
+
+type Props = {
+  products: Product[]
+  categories: ProductCategory[]
+  onUpdate: (products: Product[]) => void
+  onUpdateCategories: (categories: ProductCategory[]) => void
+  canWrite: boolean
+  tenantId: number
+  onError: (msg: string) => void
+  onSuccess: (msg: string) => void
+  activeTab?: 'products' | 'category'
+  onTabChange?: (tab: string) => void
+  gstRates?: GstRate[]
+}
+
+export default function ProductsPage({
+  products, categories, onUpdate, onUpdateCategories,
+  canWrite, tenantId, onError, onSuccess, activeTab: activeTabProp, onTabChange, gstRates,
+}: Props) {
+  const [activeTab, setActiveTabInternal] = useState<'products' | 'category'>(activeTabProp ?? 'products')
+  const setActiveTab = (t: 'products' | 'category') => { setActiveTabInternal(t); onTabChange?.(t) }
+  useEffect(() => { if (activeTabProp) setActiveTabInternal(activeTabProp) }, [activeTabProp])
+
+  // ── Products tab state ───────────────────────────────────────────────────
+  const [search, setSearch]               = useState('')
+  const [typeFilter, setTypeFilter]       = useState<ProductType | 'All'>('All')
+  const [catFilter, setCatFilter]         = useState<number | 'All'>('All')
+  const [statusFilter, setStatusFilter]   = useState<Product['status'] | 'All'>('All')
+  const [page, setPage]                   = useState(1)
+  const [showForm, setShowForm]           = useState(false)
+  const [formFullPage, setFormFullPage]   = useState(false)
+  const [editId, setEditId]               = useState<number | null>(null)
+  const [form, setForm]                   = useState<FormDraft>({ ...EMPTY_FORM, tenantId })
+  const [showDetail, setShowDetail]       = useState<Product | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState<Product | null>(null)
+  const [showDeleted, setShowDeleted]     = useState(false)
+  const [deletedProds, setDeletedProds]   = useState<Product[]>([])
+  const [dateFrom, setDateFrom] = useState('')
+  const [dateTo,   setDateTo]   = useState('')
+  const [logDoc,   setLogDoc]   = useState<Product | null>(null)
+  const [showSummary, setShowSummary] = useState(true)
+  const importRef = useRef<HTMLInputElement>(null)
+  const [importResult, setImportResult] = useState<{ ok: number; errors: string[] } | null>(null)
+
+  // ── Category tab state ───────────────────────────────────────────────────
+  const [catSearch, setCatSearch]               = useState('')
+  const [catPage, setCatPage]                   = useState(1)
+  const [showCatForm, setShowCatForm]           = useState(false)
+  const [catFormFullPage, setCatFormFullPage]   = useState(false)
+  const [catForm, setCatForm]                   = useState({ name: '', color: PRESET_COLORS[0] })
+  const [editCatId, setEditCatId]               = useState<number | null>(null)
+  const [confirmDeleteCat, setConfirmDeleteCat] = useState<ProductCategory | null>(null)
+
+  useEffect(() => { setPage(1) }, [search, typeFilter, catFilter, statusFilter, showDeleted, dateFrom, dateTo])
+  useEffect(() => { setCatPage(1) }, [catSearch])
+
+  useEffect(() => {
+    if (showDeleted) {
+      api.get<Product[]>('/products?deleted=true')
+        .then(data => setDeletedProds(data.filter(p => p.tenantId === tenantId)))
+        .catch(() => setDeletedProds([]))
+    }
+  }, [showDeleted, tenantId])
+
+  const tenantedProds = useMemo(() => ProductService.listProducts(products, tenantId), [products, tenantId])
+  const tenantedCats  = useMemo(() => ProductService.listCategories(categories, tenantId), [categories, tenantId])
+  const catById       = useMemo(() => Object.fromEntries(tenantedCats.map(c => [c.id, c])), [tenantedCats])
+
+  const sourceList = showDeleted ? deletedProds : tenantedProds
+
+  const filtered = useMemo(() => {
+    const q = search.toLowerCase()
+    return sourceList.filter(p =>
+      (typeFilter === 'All'   || p.type === typeFilter) &&
+      (catFilter  === 'All'   || p.categoryId === catFilter) &&
+      (statusFilter === 'All' || p.status === statusFilter) &&
+      (!dateFrom || !p.createdAt || p.createdAt >= dateFrom) &&
+      (!dateTo   || !p.createdAt || p.createdAt <= dateTo + 'T23:59:59') &&
+      (q === '' || p.code.toLowerCase().includes(q) || p.name.toLowerCase().includes(q) || p.hsn.toLowerCase().includes(q))
+    ).sort((a, b) => a.code.localeCompare(b.code))
+  }, [sourceList, search, typeFilter, catFilter, statusFilter, dateFrom, dateTo])
+
+  const { sort: prodSort, onSort: onProdSort } = useTableSort<'code' | 'name' | 'type' | 'purchasePrice' | 'sellingPrice' | 'taxPct' | 'stockQty' | 'status'>('code', 'asc')
+  const sorted = useMemo(() => applySortFilter(filtered, prodSort, (a, b) => a.code.localeCompare(b.code)), [filtered, prodSort])
+
+  const totalPages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE))
+  const paged = sorted.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+
+  const filteredCats = useMemo(() => {
+    const q = catSearch.toLowerCase()
+    return tenantedCats.filter(c => !q || c.name.toLowerCase().includes(q))
+  }, [tenantedCats, catSearch])
+
+  const { sort: catSort, onSort: onCatSort } = useTableSort<'name' | 'count'>('name', 'asc')
+  const catsWithCount = useMemo(() =>
+    filteredCats.map(c => ({ ...c, count: tenantedProds.filter(p => p.categoryId === c.id).length })),
+  [filteredCats, tenantedProds])
+  const sortedCats = useMemo(() => applySortFilter(catsWithCount, catSort as import('../shared/tableUtils').SortState<string>, (a, b) => a.name.localeCompare(b.name)), [catsWithCount, catSort])
+
+  const catTotalPages = Math.max(1, Math.ceil(sortedCats.length / PAGE_SIZE))
+  const catPaged = sortedCats.slice((catPage - 1) * PAGE_SIZE, catPage * PAGE_SIZE)
+
+  // ── Product CRUD ─────────────────────────────────────────────────────────
+  const openAdd = () => { setEditId(null); setForm({ ...EMPTY_FORM, tenantId }); setShowForm(true) }
+  const openEdit = (p: Product) => {
+    setEditId(p.id)
+    const { id: _id, deletedAt: _d, ...rest } = p as Product & { deletedAt?: string | null }
+    setForm(rest)
+    setShowForm(true)
+    setShowDetail(null)
+  }
+  const closeForm = () => { setShowForm(false); setFormFullPage(false) }
+
+  const handleSave = () => {
+    const result = editId === null
+      ? ProductService.addProduct(products, form)
+      : ProductService.updateProduct(products, editId, form)
+    if (!result.ok) { onError(result.error); return }
+    onUpdate(result.data)
+    if (editId === null) {
+      const created = result.data.find(p => p.tenantId === tenantId && p.code === form.code)
+      if (created) {
+        void logActivity({ tenantId, docType: 'product', docId: created.id, docNo: created.code, action: 'created',
+          notes: buildSummary([['Name', form.name], ['Type', form.type], ['Status', form.status]]) })
+      }
+    } else {
+      const before = products.find(p => p.id === editId)
+      void logActivity({ tenantId, docType: 'product', docId: editId, docNo: form.code, action: 'updated',
+        notes: buildDiff([['Name', before?.name, form.name], ['Type', before?.type, form.type], ['Status', before?.status, form.status], ['Selling Price', before?.sellingPrice, form.sellingPrice]]) })
+    }
+    onSuccess(editId === null ? `Product "${form.name}" added` : `Product "${form.name}" updated`)
+    closeForm()
+  }
+
+  const handleDelete = (p: Product) => {
+    onUpdate(ProductService.deleteProduct(products, p.id))
+    void logActivity({ tenantId, docType: 'product', docId: p.id, docNo: p.code, action: 'deleted',
+      notes: buildSummary([['Name', p.name]]) })
+    onSuccess(`"${p.name}" moved to deleted`)
+    setConfirmDelete(null)
+    setShowDetail(null)
+  }
+
+  const handleRestore = async (p: Product) => {
+    try {
+      await api.patch(`/products/${p.id}/restore`, {})
+      setDeletedProds(prev => prev.filter(d => d.id !== p.id))
+      const fresh = await api.get<Product[]>('/products')
+      onUpdate(fresh)
+      onSuccess(`"${p.name}" restored`)
+    } catch {
+      onError('Restore failed')
+    }
+  }
+
+  const set = <K extends keyof FormDraft>(k: K, v: FormDraft[K]) => setForm(p => ({ ...p, [k]: v }))
+
+  // ── Export CSV ──────────────────────────────────────────────────────────
+  const handleExport = () => {
+    const headers = ['code','name','type','category','unit','purchasePrice','sellingPrice','taxPct','hsn','stockQty','reorderLevel','status','description']
+    const rows = filtered.map(p => [
+      p.code, p.name, p.type,
+      p.categoryId != null ? (catById[p.categoryId]?.name ?? '') : '',
+      p.unit, p.purchasePrice, p.sellingPrice, p.taxPct,
+      p.hsn, p.stockQty, p.reorderLevel, p.status,
+      (p.description ?? '').replace(/,/g, ';'),
+    ])
+    const csv = [headers, ...rows].map(r => r.join(',')).join('\n')
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url; a.download = 'products.csv'; a.click()
+    URL.revokeObjectURL(url)
+  }
+
+  // ── Download import template ───────────────────────────────────────────
+  const handleDownloadTemplate = () => {
+    const headers = ['code','name','type','category','unit','purchasePrice','sellingPrice','taxPct','hsn','stockQty','reorderLevel','status','description']
+    const example = ['P001','Sample Product','Goods','','Nos','100','150','18','','0','5','Active','Sample description']
+    const csv = [headers, example].map(r => r.join(',')).join('\n')
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url; a.download = 'products_template.csv'; a.click()
+    URL.revokeObjectURL(url)
+  }
+
+  // ── Import CSV ──────────────────────────────────────────────────────────
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!importRef.current) return
+    importRef.current.value = ''
+    if (!file) return
+    const text = await file.text()
+    const [headerLine, ...dataLines] = text.trim().split('\n')
+    const headers = headerLine.split(',').map(h => h.trim())
+    const idx = (k: string) => headers.indexOf(k)
+    const catByName = Object.fromEntries(tenantedCats.map(c => [c.name.toLowerCase(), c]))
+    let ok = 0
+    const errors: string[] = []
+    for (let i = 0; i < dataLines.length; i++) {
+      const cols = dataLines[i].split(',')
+      const get = (k: string) => (cols[idx(k)] ?? '').trim()
+      if (!get('code') && !get('name')) continue
+      const catName = get('category').toLowerCase()
+      const categoryId = catName ? (catByName[catName]?.id ?? null) : null
+      const draft: FormDraft = {
+        code: get('code'), name: get('name'),
+        type: (get('type') || 'Goods') as ProductType,
+        categoryId, unit: get('unit') || 'Nos',
+        purchasePrice: Number(get('purchasePrice')) || 0,
+        sellingPrice: Number(get('sellingPrice')) || 0,
+        taxPct: Number(get('taxPct')) || 18,
+        hsn: get('hsn'),
+        stockQty: Number(get('stockQty')) || 0,
+        reorderLevel: Number(get('reorderLevel')) || 0,
+        status: (get('status') || 'Active') as Product['status'],
+        description: get('description').replace(/;/g, ','),
+        tenantId,
+      }
+      const result = ProductService.addProduct(products, draft)
+      if (!result.ok) { errors.push(`Row ${i + 2}: ${result.error}`); continue }
+      onUpdate(result.data)
+      ok++
+    }
+    setImportResult({ ok, errors })
+  }
+
+  // ── Category CRUD ────────────────────────────────────────────────────────
+  const openAddCat = () => { setEditCatId(null); setCatForm({ name: '', color: PRESET_COLORS[0] }); setShowCatForm(true) }
+  const openEditCat = (c: ProductCategory) => { setEditCatId(c.id); setCatForm({ name: c.name, color: c.color }); setShowCatForm(true) }
+  const closeCatForm = () => { setShowCatForm(false); setCatFormFullPage(false) }
+
+  const handleSaveCat = () => {
+    const data = { ...catForm, tenantId }
+    const result = editCatId === null
+      ? ProductService.addCategory(categories, data)
+      : ProductService.updateCategory(categories, editCatId, data)
+    if (!result.ok) { onError(result.error); return }
+    onUpdateCategories(result.data)
+    onSuccess(editCatId === null ? `Category "${catForm.name}" added` : `Category "${catForm.name}" updated`)
+    closeCatForm()
+  }
+
+  const handleDeleteCat = (c: ProductCategory) => {
+    onUpdateCategories(ProductService.deleteCategory(categories, c.id))
+    onUpdate(products.map(p => p.categoryId === c.id ? { ...p, categoryId: null } : p))
+    onSuccess(`Category "${c.name}" deleted`)
+    setConfirmDeleteCat(null)
+  }
+
+  return (
+    <div className="module-card">
+      {/* Tab bar */}
+      <div className="coa-tab-nav" style={{ marginBottom: (activeTab === 'products' && showSummary && tenantedProds.length > 0) ? '0.15rem' : '0.5rem', alignItems: 'center' }}>
+        {PRODUCT_TABS.map(t => (
+          <button key={t.key} className={`coa-tab-btn${activeTab === t.key ? ' active' : ''}`}
+            onClick={() => setActiveTab(t.key as 'products' | 'category')}>
+            {t.icon} {t.label}
+          </button>
+        ))}
+        {activeTab === 'products' && tenantedProds.length > 0 && (
+          <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '0.3rem', flexShrink: 0, paddingBottom: '2px' }}>
+            <span
+              onClick={() => setShowSummary(v => !v)}
+              title={showSummary ? 'Hide summary' : 'Show summary'}
+              style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', padding: '0 4px', color: showSummary ? '#4f46e5' : '#cbd5e1' }}
+            >
+              <BarChart2 size={15} strokeWidth={2.5}/>
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* ── Products tab ─────────────────────────────────────────────────── */}
+      {activeTab === 'products' && (<>
+      {tenantedProds.length === 0 && !showDeleted && (
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '3rem 1rem', gap: '1rem' }}>
+          <div style={{ width: 64, height: 64, borderRadius: '50%', background: '#f0fdf4', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <Package size={28} style={{ color: '#16a34a' }}/>
+          </div>
+          <div style={{ textAlign: 'center' }}>
+            <div style={{ fontWeight: 700, fontSize: '1.05rem', color: '#1e293b', marginBottom: '0.35rem' }}>No products yet</div>
+            <div style={{ fontSize: '0.82rem', color: '#64748b' }}>Add your first product to get started</div>
+          </div>
+          {canWrite && (
+            <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', justifyContent: 'center' }}>
+              <button className="coa-btn-primary" onClick={openAdd} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}><Plus size={14}/> Add First Product</button>
+              <button className="coa-btn-secondary" onClick={() => importRef.current?.click()} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}><Upload size={14}/> Import CSV</button>
+              <button className="coa-btn-secondary" onClick={handleDownloadTemplate} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}><Download size={14}/> Download Template</button>
+              <input ref={importRef} type="file" accept=".csv,text/csv" style={{ display: 'none' }} onChange={handleImportFile}/>
+            </div>
+          )}
+        </div>
+      )}
+      {(tenantedProds.length > 0 || showDeleted) && (<>
+      {/* Summary strip */}
+      {showSummary && (
+      <div className="summary-strip" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '3px 12px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 6, marginBottom: '0.2rem', flexWrap: 'wrap' }}>
+        <span style={{ fontSize: '0.7rem', fontWeight: 600, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.06em', whiteSpace: 'nowrap', flexShrink: 0 }}>Summary</span>
+        <span style={{ width: 1, height: 12, background: '#e2e8f0', flexShrink: 0 }}/>
+        <span style={{ fontSize: '0.8rem', whiteSpace: 'nowrap' }}><strong style={{ color: '#1e293b' }}>{tenantedProds.length}</strong><span style={{ color: '#6b7280', fontWeight: 400 }}> total</span></span>
+        <span style={{ width: 1, height: 12, background: '#e2e8f0', flexShrink: 0 }}/>
+        <span style={{ fontSize: '0.8rem', whiteSpace: 'nowrap' }}><strong style={{ color: '#16a34a' }}>{tenantedProds.filter(p => p.status === 'Active').length}</strong><span style={{ color: '#6b7280', fontWeight: 400 }}> active</span></span>
+        <span style={{ width: 1, height: 12, background: '#e2e8f0', flexShrink: 0 }}/>
+        <span style={{ fontSize: '0.8rem', whiteSpace: 'nowrap' }}><strong style={{ color: '#6b7280' }}>{tenantedProds.filter(p => p.status === 'Inactive').length}</strong><span style={{ color: '#6b7280', fontWeight: 400 }}> inactive</span></span>
+        {PRODUCT_TYPES.map(t => (
+          <Fragment key={t}><span style={{ width: 1, height: 12, background: '#e2e8f0', flexShrink: 0 }}/>
+          <span key={t} style={{ fontSize: '0.78rem', whiteSpace: 'nowrap' }}>
+            <strong style={{ color: '#1e293b' }}>{tenantedProds.filter(p => p.type === t).length}</strong>
+            <span style={{ color: '#6b7280', fontWeight: 400 }}> {t}</span>
+          </span></Fragment>
+        ))}
+        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '0.3rem', flexShrink: 0 }}>
+          <button className="coa-btn-secondary" style={{ padding: '2px 10px', fontSize: '0.78rem', minHeight: 'unset', borderRadius: 6 }} onClick={handleExport} title="Export visible products as CSV"><Download size={12}/> Export</button>
+          {canWrite && !showDeleted && (
+            <>
+              <button className="coa-btn-secondary" style={{ padding: '2px 10px', fontSize: '0.78rem', minHeight: 'unset', borderRadius: 6 }} onClick={() => importRef.current?.click()} title="Import products from CSV"><Upload size={12}/> Import</button>
+              <input ref={importRef} type="file" accept=".csv,text/csv" style={{ display: 'none' }} onChange={handleImportFile}/>
+            </>
+          )}
+        </div>
+      </div>
+      )}
+        <div className="coa-toolbar">
+          <div className="coa-search-wrap" style={{ flex: '1 1 180px', minWidth: 140 }}>
+            <Search size={14} className="coa-search-icon"/>
+            <input className="coa-search" placeholder="Search code, name, HSN…" value={search}
+              onChange={e => { setSearch(e.target.value); setPage(1) }}/>
+          </div>
+          <select className="coa-filter-select" value={typeFilter} onChange={e => { setTypeFilter(e.target.value as typeof typeFilter); setPage(1) }}>
+            <option value="All">All Types</option>
+            {PRODUCT_TYPES.map(t => <option key={t}>{t}</option>)}
+          </select>
+          <select className="coa-filter-select"
+            value={catFilter === 'All' ? 'All' : String(catFilter)}
+            onChange={e => { setCatFilter(e.target.value === 'All' ? 'All' : Number(e.target.value)); setPage(1) }}>
+            <option value="All">All Categories</option>
+            {tenantedCats.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+          <select className="coa-filter-select" value={statusFilter} onChange={e => { setStatusFilter(e.target.value as typeof statusFilter); setPage(1) }}>
+            <option value="All">All Status</option>
+            <option value="Active">Active</option>
+            <option value="Inactive">Inactive</option>
+          </select>
+          <div className="coa-date-range">
+            <CalendarDays size={13} style={{ color: '#94a3b8', flexShrink: 0 }}/>
+            <input type="date" className="coa-date-range-input" value={dateFrom}
+              onChange={e => { setDateFrom(e.target.value); setPage(1) }} title="From date"/>
+            <span className="coa-date-range-sep">–</span>
+            <input type="date" className="coa-date-range-input" value={dateTo}
+              onChange={e => { setDateTo(e.target.value); setPage(1) }} title="To date"/>
+            {(dateFrom || dateTo) && (
+              <button className="coa-date-range-clear" onClick={() => { setDateFrom(''); setDateTo(''); setPage(1) }} title="Clear">
+                <X size={11}/>
+              </button>
+            )}
+          </div>
+          <button
+            className="coa-btn-outline"
+            style={{ flexShrink: 0, ...(showDeleted ? { color: '#dc2626', borderColor: '#fca5a5', background: '#fef2f2' } : {}) }}
+            onClick={() => { setShowDeleted(v => !v); setPage(1) }}
+            title={showDeleted ? 'Showing deleted records' : 'Show deleted records'}
+          >
+            <Trash2 size={13}/> {showDeleted ? 'Hide Deleted' : 'Show Deleted'}
+          </button>
+          <button className="coa-btn-outline" style={{ flexShrink: 0 }} onClick={() => window.open('/sticker-print', '_blank', 'noopener,noreferrer')}>🏷 Print Stickers</button>
+          {canWrite && !showDeleted && <button className="coa-btn-primary" style={{ flexShrink: 0 }} onClick={openAdd}><Plus size={14}/> Add Product</button>}
+        </div>
+
+        <div className="coa-table-wrap">
+          <table className="coa-table">
+            <thead>
+              <tr>
+                <SortTh col="name"          label="Code · Name"  sort={prodSort} onSort={onProdSort} style={{ width: '24%' }}/>
+                <SortTh col="type"          label="Type"          sort={prodSort} onSort={onProdSort} style={{ width: '10%' }}/>
+                <th style={{ width: '12%' }}>Category</th>
+                <th style={{ width: '6%' }}>Unit</th>
+                <SortTh col="purchasePrice" label="Purchase ₹"    sort={prodSort} onSort={onProdSort} style={{ width: '9%' }} align="right"/>
+                <SortTh col="sellingPrice"  label="Selling ₹"     sort={prodSort} onSort={onProdSort} style={{ width: '9%' }} align="right"/>
+                <SortTh col="taxPct"        label="GST"           sort={prodSort} onSort={onProdSort} style={{ width: '5%' }} align="right"/>
+                <th style={{ width: '7%' }}>HSN</th>
+                <SortTh col="stockQty"      label="Stock"         sort={prodSort} onSort={onProdSort} style={{ width: '7%' }} align="right"/>
+                <SortTh col="status"        label="Status"        sort={prodSort} onSort={onProdSort} style={{ width: '7%' }} align="center"/>
+                {canWrite && <th style={{ width: '8%', textAlign: 'center' }}>Actions</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {paged.length === 0 && (
+                <tr><td colSpan={canWrite ? 11 : 10} className="coa-empty-row">
+                  {showDeleted ? 'No deleted products.' : 'No products found. Click "Add Product" to create one.'}
+                </td></tr>
+              )}
+              {paged.map(p => {
+                const isDeleted = !!p.deletedAt
+                const cat = p.categoryId != null ? catById[p.categoryId] : null
+                return (
+                  <tr key={p.id}
+                    style={{ cursor: isDeleted ? 'default' : 'pointer', opacity: isDeleted ? 0.65 : 1, background: isDeleted ? '#fff5f5' : undefined }}
+                    onClick={() => !isDeleted && setShowDetail(p)}
+                  >
+                    <td>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.1rem' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                          <span className="coa-code" style={{ fontSize: '0.72rem', textDecoration: isDeleted ? 'line-through' : undefined }}>{p.code}</span>
+                          {isDeleted && <span style={{ fontSize: '0.65rem', background: '#fef2f2', color: '#dc2626', borderRadius: 999, padding: '0 5px', fontWeight: 700, border: '1px solid #fca5a5' }}>Deleted</span>}
+                        </div>
+                        <span style={{ fontSize: '0.82rem', fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 220 }}>{p.name}</span>
+                      </div>
+                    </td>
+                    <td><span className="prod-type-badge">{p.type}</span></td>
+                    <td>
+                      {cat
+                        ? <span className="prod-cat-badge" style={{ background: cat.color + '1a', color: cat.color }}>
+                            <span className="prod-cat-badge-dot" style={{ background: cat.color }}/>{cat.name}
+                          </span>
+                        : <span style={{ color: '#94a3b8', fontSize: '0.76rem' }}>—</span>
+                      }
+                    </td>
+                    <td style={{ fontSize: '0.79rem', color: '#475569' }}>{p.unit}</td>
+                    <td style={{ textAlign: 'right', fontSize: '0.79rem', color: '#475569' }}>₹{INR(p.purchasePrice)}</td>
+                    <td style={{ textAlign: 'right', fontSize: '0.79rem', color: '#475569' }}>₹{INR(p.sellingPrice)}</td>
+                    <td style={{ textAlign: 'right', fontSize: '0.79rem', color: '#475569' }}>{p.taxPct}%</td>
+                    <td style={{ fontSize: '0.79rem', color: '#475569' }}>{p.hsn || '—'}</td>
+                    <td style={{ textAlign: 'right', fontSize: '0.79rem' }}>
+                      <span style={{ color: p.stockQty <= p.reorderLevel && p.type !== 'Service' ? '#ef4444' : '#475569' }}>
+                        {p.type === 'Service' ? '—' : p.stockQty.toLocaleString('en-IN')}
+                      </span>
+                    </td>
+                    <td style={{ textAlign: 'center' }}>
+                      <span className={`badge ${p.status === 'Active' ? 'badge-ok' : 'badge-off'}`}>{p.status}</span>
+                    </td>
+                    {canWrite && (
+                      <td className="coa-actions" style={{ justifyContent: 'center' }} onClick={e => e.stopPropagation()}>
+                        {isDeleted ? (
+                          <button className="coa-btn-edit" style={{ color: '#16a34a' }} onClick={() => handleRestore(p)} title="Restore"><RotateCcw size={13}/></button>
+                        ) : (
+                          <>
+                            <button className="coa-btn-edit" onClick={() => openEdit(p)} title="Edit"><Pencil size={13}/></button>
+                            <button className="coa-btn-edit" style={{ color: '#7c3aed' }} onClick={() => setLogDoc(p)} title="Activity Log"><Clock size={13}/></button>
+                            <button className="coa-btn-edit" style={{ color: '#dc2626' }} onClick={() => setConfirmDelete(p)} title="Delete"><Trash2 size={13}/></button>
+                          </>
+                        )}
+                      </td>
+                    )}
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="coa-pagination">
+          <span className="coa-pagination-info">
+                Page {page} of {totalPages} · {sorted.length} product{sorted.length !== 1 ? 's' : ''}
+          </span>
+          <div className="coa-pagination-controls">
+            <button className="coa-pg-btn" onClick={() => setPage(1)} disabled={page === 1} title="First">«</button>
+            <button className="coa-pg-btn" onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1}><ChevronLeft size={14}/></button>
+            {pageNums(page, totalPages).map((n, i) =>
+              n === '…'
+                ? <span key={'e' + i} className="coa-pg-ellipsis">…</span>
+                : <button key={n} className={'coa-pg-btn' + (n === page ? ' active' : '')} onClick={() => setPage(n as number)}>{n}</button>
+            )}
+            <button className="coa-pg-btn" onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={page === totalPages}><ChevronRight size={14}/></button>
+            <button className="coa-pg-btn" onClick={() => setPage(totalPages)} disabled={page === totalPages} title="Last">»</button>
+          </div>
+        </div>
+      </>)}
+      </>)}
+
+      {/* ── Category tab ─────────────────────────────────────────────────── */}
+      {activeTab === 'category' && (<>
+      {tenantedCats.length === 0 && (
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '3rem 1rem', gap: '1rem' }}>
+          <div style={{ width: 64, height: 64, borderRadius: '50%', background: '#eff6ff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <Tag size={28} style={{ color: '#3b82f6' }}/>
+          </div>
+          <div style={{ textAlign: 'center' }}>
+            <div style={{ fontWeight: 700, fontSize: '1.05rem', color: '#1e293b', marginBottom: '0.35rem' }}>No categories yet</div>
+            <div style={{ fontSize: '0.82rem', color: '#64748b' }}>Organise your products by creating a category first</div>
+          </div>
+          {canWrite && <button className="coa-btn-primary" onClick={openAddCat} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}><Plus size={14}/> Add First Category</button>}
+        </div>
+      )}
+      {tenantedCats.length > 0 && (<>
+        <div className="coa-toolbar">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexShrink: 0 }}>
+            <span style={{ fontSize: '0.78rem', color: '#64748b', whiteSpace: 'nowrap' }}>
+              <strong style={{ color: '#1e293b' }}>{filteredCats.length}</strong> categor{filteredCats.length !== 1 ? 'ies' : 'y'}
+            </span>
+          </div>
+          <div className="coa-search-wrap" style={{ flex: '1 1 180px', minWidth: 140 }}>
+            <Search size={14} className="coa-search-icon"/>
+            <input className="coa-search" placeholder="Search categories…" value={catSearch}
+              onChange={e => { setCatSearch(e.target.value); setCatPage(1) }}/>
+          </div>
+          {canWrite && <button className="coa-btn-primary" style={{ flexShrink: 0 }} onClick={openAddCat}><Plus size={14}/> Add Category</button>}
+        </div>
+
+        <div className="coa-table-wrap">
+          <table className="coa-table">
+            <thead>
+              <tr>
+                <SortTh col="name"  label="Category Name" sort={catSort} onSort={onCatSort} style={{ width: '35%' }}/>
+                <th style={{ width: '12%' }}>Color</th>
+                <SortTh col="count" label="Products"       sort={catSort} onSort={onCatSort} style={{ width: '15%' }} align="right"/>
+                {canWrite && <th style={{ width: '12%', textAlign: 'center' }}>Actions</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {catPaged.length === 0 && (
+                <tr><td colSpan={canWrite ? 4 : 3} className="coa-empty-row">No categories found. Click "Add Category" to create one.</td></tr>
+              )}
+              {catPaged.map(c => {
+                const count = c.count
+                return (
+                  <tr key={c.id}>
+                    <td>
+                      <span className="prod-cat-badge" style={{ background: c.color + '1a', color: c.color }}>
+                        <span className="prod-cat-badge-dot" style={{ background: c.color }}/>{c.name}
+                      </span>
+                    </td>
+                    <td>
+                      <span style={{ display: 'inline-block', width: 18, height: 18, borderRadius: 4, background: c.color, verticalAlign: 'middle' }}/>
+                      <span style={{ marginLeft: '0.4rem', fontSize: '0.75rem', color: '#64748b' }}>{c.color}</span>
+                    </td>
+                    <td style={{ textAlign: 'right', fontSize: '0.8rem', color: '#475569' }}>
+                      <button className="coa-btn-outline" style={{ fontSize: '0.75rem', padding: '0.15rem 0.6rem' }}
+                        onClick={() => { setActiveTab('products'); setCatFilter(c.id); setSearch(''); setStatusFilter('All'); setTypeFilter('All'); setPage(1) }}>
+                        {count} product{count !== 1 ? 's' : ''}
+                      </button>
+                    </td>
+                    {canWrite && (
+                      <td className="coa-actions" style={{ justifyContent: 'center' }}>
+                        <button className="coa-btn-edit" onClick={() => openEditCat(c)} title="Edit"><Pencil size={13}/></button>
+                        <button className="coa-btn-edit" style={{ color: '#dc2626' }} onClick={() => setConfirmDeleteCat(c)} title="Delete"><Trash2 size={13}/></button>
+                      </td>
+                    )}
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="coa-pagination">
+          <span className="coa-pagination-info">
+                Page {catPage} of {catTotalPages} · {sortedCats.length} categor{sortedCats.length !== 1 ? 'ies' : 'y'}
+          </span>
+          <div className="coa-pagination-controls">
+            <button className="coa-pg-btn" onClick={() => setCatPage(1)} disabled={catPage === 1} title="First">«</button>
+            <button className="coa-pg-btn" onClick={() => setCatPage(p => Math.max(1, p - 1))} disabled={catPage === 1}><ChevronLeft size={14}/></button>
+            {pageNums(catPage, catTotalPages).map((n, i) =>
+              n === '…'
+                ? <span key={'e' + i} className="coa-pg-ellipsis">…</span>
+                : <button key={n} className={'coa-pg-btn' + (n === catPage ? ' active' : '')} onClick={() => setCatPage(n as number)}>{n}</button>
+            )}
+            <button className="coa-pg-btn" onClick={() => setCatPage(p => Math.min(catTotalPages, p + 1))} disabled={catPage === catTotalPages}><ChevronRight size={14}/></button>
+            <button className="coa-pg-btn" onClick={() => setCatPage(catTotalPages)} disabled={catPage === catTotalPages} title="Last">»</button>
+          </div>
+        </div>
+      </>)}
+      </>)}
+
+      {/* Detail Modal */}
+      {showDetail && (() => {
+        const p = showDetail
+        const cat = p.categoryId != null ? catById[p.categoryId] : null
+        return (
+          <div className="coa-modal-overlay" onClick={() => setShowDetail(null)}>
+            <div className="coa-modal" style={{ width: 'min(580px,95vw)' }} onClick={e => e.stopPropagation()}>
+              <div className="coa-modal-header">
+                <h4 className="coa-form-title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <span style={{ width: 30, height: 30, borderRadius: '50%', background: 'color-mix(in srgb, var(--bp) 12%, transparent)', color: 'var(--bp)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: '0.85rem', flexShrink: 0 }}>
+                    {p.name.charAt(0).toUpperCase()}
+                  </span>
+                  {p.name}
+                </h4>
+                <button className="coa-modal-close" onClick={() => setShowDetail(null)}><X size={16}/></button>
+              </div>
+              <div className="coa-modal-body">
+                <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.85rem', alignItems: 'center' }}>
+                  <code style={{ fontSize: '0.75rem', background: '#f1f5f9', padding: '2px 8px', borderRadius: 4, color: '#475569' }}>{p.code}</code>
+                  <span className="prod-type-badge">{p.type}</span>
+                  {cat && <span className="prod-cat-badge" style={{ background: cat.color + '1a', color: cat.color }}><span className="prod-cat-badge-dot" style={{ background: cat.color }}/>{cat.name}</span>}
+                  <span className={`badge ${p.status === 'Active' ? 'badge-ok' : 'badge-off'}`}>{p.status}</span>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem 1.2rem', fontSize: '0.83rem' }}>
+                  {[
+                    { label: 'Unit',           value: p.unit },
+                    { label: 'HSN Code',       value: p.hsn || '—' },
+                    { label: 'Purchase Price', value: `₹${INR(p.purchasePrice)}` },
+                    { label: 'Selling Price',  value: `₹${INR(p.sellingPrice)}` },
+                    { label: 'GST Rate',       value: `${p.taxPct}%` },
+                    { label: 'Stock Qty',      value: p.type === 'Service' ? '—' : p.stockQty.toLocaleString('en-IN') },
+                    { label: 'Reorder Level',  value: p.type === 'Service' ? '—' : p.reorderLevel.toLocaleString('en-IN') },
+                    { label: 'Description',    value: p.description || '—', full: true },
+                  ].map(row => (
+                    <div key={row.label} style={{ gridColumn: row.full ? '1 / -1' : undefined }}>
+                      <div style={{ fontSize: '0.68rem', color: '#94a3b8', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 2 }}>{row.label}</div>
+                      <div style={{ color: '#1e293b', fontWeight: 500 }}>{row.value}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div className="coa-modal-footer">
+                <button className="coa-btn-outline" onClick={() => setShowDetail(null)}>Close</button>
+                {canWrite && (
+                  <>
+                    <button className="coa-btn-outline" style={{ color: '#7c3aed', borderColor: '#7c3aed' }} onClick={() => { setShowDetail(null); setLogDoc(p) }}>
+                      <Clock size={13} style={{ verticalAlign: 'middle', marginRight: 4 }}/>View Logs
+                    </button>
+                    <button className="coa-btn-outline" style={{ color: '#dc2626', borderColor: '#fca5a5' }} onClick={() => { setShowDetail(null); setConfirmDelete(p) }}>
+                      <Trash2 size={13}/> Delete
+                    </button>
+                    <button className="coa-btn-primary" onClick={() => openEdit(p)}>
+                      <Pencil size={13}/> Edit
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+        )
+      })()}
+
+      {/* Add / Edit Product Form */}
+      {showForm && (() => {
+        const formTitle = editId === null ? 'Add Product' : 'Edit Product'
+        const formBody = (
+          <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
+            <label className="coa-label">Code *<input className="coa-input" value={form.code} onChange={e => set('code', e.target.value)} placeholder="e.g. P011"/></label>
+            <label className="coa-label" style={{ gridColumn: 'span 2' }}>Name *<input className="coa-input" value={form.name} onChange={e => set('name', e.target.value)} placeholder="Product name"/></label>
+            <label className="coa-label">Product Type
+              <select className="coa-input" value={form.type} onChange={e => set('type', e.target.value as ProductType)}>
+                {PRODUCT_TYPES.map(t => <option key={t}>{t}</option>)}
+              </select>
+            </label>
+            <label className="coa-label">Category
+              <select className="coa-input" value={form.categoryId ?? ''} onChange={e => set('categoryId', e.target.value === '' ? null : Number(e.target.value))}>
+                <option value="">— None —</option>
+                {tenantedCats.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </label>
+            <label className="coa-label">Unit
+              <select className="coa-input" value={form.unit} onChange={e => set('unit', e.target.value)}>
+                {UNITS.map(u => <option key={u}>{u}</option>)}
+              </select>
+            </label>
+            <label className="coa-label">HSN / SAC Code<input className="coa-input" value={form.hsn} onChange={e => set('hsn', e.target.value)} placeholder="e.g. 8471"/></label>
+            <label className="coa-label">Purchase Price (₹)<input className="coa-input" type="number" min={0} value={form.purchasePrice} onChange={e => set('purchasePrice', Number(e.target.value))}/></label>
+            <label className="coa-label">Selling Price (₹)<input className="coa-input" type="number" min={0} value={form.sellingPrice} onChange={e => set('sellingPrice', Number(e.target.value))}/></label>
+            <label className="coa-label">GST Rate
+              {gstRates && gstRates.length > 0 ? (
+                <select
+                  className="coa-input"
+                  value={gstRates.find(r => r.rate === form.taxPct)?.id ?? 'custom'}
+                  onChange={e => {
+                    const found = gstRates.find(r => r.id === e.target.value)
+                    if (found) set('taxPct', found.rate)
+                  }}
+                >
+                  {gstRates.map(r => (
+                    <option key={r.id} value={r.id}>{r.rate}% — {r.label}{r.isDefault ? ' ★' : ''}</option>
+                  ))}
+                  {!gstRates.find(r => r.rate === form.taxPct) && (
+                    <option value="custom">{form.taxPct}% (Custom)</option>
+                  )}
+                </select>
+              ) : (
+                <select
+                  className="coa-input"
+                  value={[0, 5, 12, 18, 28].includes(form.taxPct) ? String(form.taxPct) : 'custom'}
+                  onChange={e => { if (e.target.value !== 'custom') set('taxPct', Number(e.target.value)) }}
+                >
+                  {[0, 5, 12, 18, 28].map(r => <option key={r} value={r}>{r}% — {r === 0 ? 'Exempt' : r === 5 ? 'Essential' : r === 12 ? 'Standard' : r === 18 ? 'Standard' : 'Luxury'}</option>)}
+                  <option value="custom">Custom…</option>
+                </select>
+              )}
+              {(gstRates ? !gstRates.find(r => r.rate === form.taxPct) : ![0, 5, 12, 18, 28].includes(form.taxPct)) && (
+                <input className="coa-input" style={{ marginTop: 4 }} type="number" min={0} max={100}
+                  value={form.taxPct} onChange={e => set('taxPct', Number(e.target.value))} placeholder="Custom tax %" />
+              )}
+            </label>
+            <label className="coa-label">Stock Qty<input className="coa-input" type="number" min={0} value={form.stockQty} onChange={e => set('stockQty', Number(e.target.value))}/></label>
+            <label className="coa-label">Reorder Level<input className="coa-input" type="number" min={0} value={form.reorderLevel} onChange={e => set('reorderLevel', Number(e.target.value))}/></label>
+            <label className="coa-label">Status
+              <select className="coa-input" value={form.status} onChange={e => set('status', e.target.value as Product['status'])}>
+                <option>Active</option><option>Inactive</option>
+              </select>
+            </label>
+            <label className="coa-label" style={{ gridColumn: '1 / -1' }}>Description<input className="coa-input" value={form.description ?? ''} onChange={e => set('description', e.target.value)} placeholder="Optional description"/></label>
+          </div>
+        )
+        const formFooter = (
+          <>
+            <button className="coa-btn-outline" onClick={closeForm}>Cancel</button>
+            <button className="coa-btn-primary" onClick={handleSave}>{editId === null ? 'Add Product' : 'Save Changes'}</button>
+          </>
+        )
+
+        if (formFullPage) {
+          return (
+            <div style={{ position: 'fixed', inset: 0, zIndex: 1100, background: 'var(--bg)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', padding: '0.6rem 1.2rem', background: 'var(--surface)', borderBottom: '1px solid var(--border)', flexShrink: 0 }}>
+                <button className="coa-btn-outline" style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }} onClick={closeForm}><ArrowLeft size={14}/> Back</button>
+                <h4 style={{ margin: 0, fontSize: '0.95rem', color: 'var(--text-primary)', fontWeight: 700, flex: 1 }}>{formTitle}</h4>
+                <button style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#64748b', padding: '0.25rem' }} title="Back to modal" onClick={() => setFormFullPage(false)}><Minimize2 size={14}/></button>
+              </div>
+              <div style={{ flex: 1, overflowY: 'auto', padding: '1.5rem max(1.5rem, calc(50vw - 400px))' }}>{formBody}</div>
+              <div style={{ borderTop: '1px solid var(--border)', padding: '0.75rem 1.2rem', background: 'var(--surface)', flexShrink: 0, display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>{formFooter}</div>
+            </div>
+          )
+        }
+
+        return (
+          <div className="coa-modal-overlay" onClick={closeForm}>
+            <div className="coa-modal" style={{ width: 'min(720px,95vw)' }} onClick={e => e.stopPropagation()}>
+              <div className="coa-modal-header">
+                <span>{formTitle}</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+                  <button className="coa-modal-close" title="Open full page" onClick={() => setFormFullPage(true)}><Maximize2 size={14}/></button>
+                  <button className="coa-modal-close" onClick={closeForm}><X size={16}/></button>
+                </div>
+              </div>
+              <div className="coa-modal-body">{formBody}</div>
+              <div className="coa-modal-footer">{formFooter}</div>
+            </div>
+          </div>
+        )
+      })()}
+
+      {/* Add / Edit Category Form */}
+      {showCatForm && (() => {
+        const catFormTitle = editCatId === null ? 'Add Category' : 'Edit Category'
+        const catFormBody = (
+          <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2, 1fr)' }}>
+            <label className="coa-label" style={{ gridColumn: '1 / -1' }}>
+              Category Name *
+              <input className="coa-input" value={catForm.name} onChange={e => setCatForm(p => ({ ...p, name: e.target.value }))} placeholder="e.g. Electronics"/>
+            </label>
+            <label className="coa-label" style={{ gridColumn: '1 / -1' }}>
+              Badge Color
+              <div style={{ display: 'flex', gap: '0.4rem', marginTop: '0.3rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                {PRESET_COLORS.map(col => (
+                  <button key={col} onClick={() => setCatForm(p => ({ ...p, color: col }))}
+                    style={{ width: 22, height: 22, minHeight: 0, borderRadius: '50%', background: col, border: catForm.color === col ? '2.5px solid #1e293b' : '2px solid transparent', cursor: 'pointer', padding: 0, flexShrink: 0 }}
+                    title={col}
+                  />
+                ))}
+                <input type="color" value={catForm.color} onChange={e => setCatForm(p => ({ ...p, color: e.target.value }))}
+                  style={{ width: 28, height: 28, border: 'none', padding: 0, cursor: 'pointer', borderRadius: 4, background: 'none' }} title="Custom color"/>
+                <span className="badge" style={{ background: catForm.color + '20', color: catForm.color, border: 'none', marginLeft: 4 }}>{catForm.name || 'Preview'}</span>
+              </div>
+            </label>
+          </div>
+        )
+        const catFormFooter = (
+          <>
+            <button className="coa-btn-outline" onClick={closeCatForm}>Cancel</button>
+            <button className="coa-btn-primary" onClick={handleSaveCat}>{editCatId === null ? 'Add Category' : 'Save Changes'}</button>
+          </>
+        )
+
+        if (catFormFullPage) {
+          return (
+            <div style={{ position: 'fixed', inset: 0, zIndex: 1100, background: 'var(--bg)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', padding: '0.6rem 1.2rem', background: 'var(--surface)', borderBottom: '1px solid var(--border)', flexShrink: 0 }}>
+                <button className="coa-btn-outline" style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }} onClick={closeCatForm}><ArrowLeft size={14}/> Back</button>
+                <h4 style={{ margin: 0, fontSize: '0.95rem', color: 'var(--text-primary)', fontWeight: 700, flex: 1 }}>{catFormTitle}</h4>
+                <button style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#64748b', padding: '0.25rem' }} title="Back to modal" onClick={() => setCatFormFullPage(false)}><Minimize2 size={14}/></button>
+              </div>
+              <div style={{ flex: 1, overflowY: 'auto', padding: '1.5rem max(1.5rem, calc(50vw - 360px))' }}>{catFormBody}</div>
+              <div style={{ borderTop: '1px solid var(--border)', padding: '0.75rem 1.2rem', background: 'var(--surface)', flexShrink: 0, display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>{catFormFooter}</div>
+            </div>
+          )
+        }
+
+        return (
+          <div className="coa-modal-overlay" onClick={closeCatForm}>
+            <div className="coa-modal" style={{ width: 'min(500px,95vw)' }} onClick={e => e.stopPropagation()}>
+              <div className="coa-modal-header">
+                <span>{catFormTitle}</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+                  <button className="coa-modal-close" title="Open full page" onClick={() => setCatFormFullPage(true)}><Maximize2 size={14}/></button>
+                  <button className="coa-modal-close" onClick={closeCatForm}><X size={16}/></button>
+                </div>
+              </div>
+              <div className="coa-modal-body">{catFormBody}</div>
+              <div className="coa-modal-footer">{catFormFooter}</div>
+            </div>
+          </div>
+        )
+      })()}
+
+      {/* Delete Product Confirm */}
+      {confirmDelete && (
+        <div className="coa-modal-overlay" onClick={() => setConfirmDelete(null)}>
+          <div className="coa-modal" style={{ width: 'min(420px,95vw)' }} onClick={e => e.stopPropagation()}>
+            <div className="coa-modal-header">
+              <span>Delete Product</span>
+              <button className="coa-modal-close" onClick={() => setConfirmDelete(null)}><X size={16}/></button>
+            </div>
+            <div className="coa-modal-body">
+              <p>Delete <strong>{confirmDelete.name}</strong> ({confirmDelete.code})? This cannot be undone.</p>
+            </div>
+            <div className="coa-modal-footer">
+              <button className="coa-btn-outline" onClick={() => setConfirmDelete(null)}>Cancel</button>
+              <button className="coa-btn-danger" onClick={() => handleDelete(confirmDelete)}>Delete</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Category Confirm */}
+      {confirmDeleteCat && (
+        <div className="coa-modal-overlay" onClick={() => setConfirmDeleteCat(null)}>
+          <div className="coa-modal" style={{ width: 'min(420px,95vw)' }} onClick={e => e.stopPropagation()}>
+            <div className="coa-modal-header">
+              <span>Delete Category</span>
+              <button className="coa-modal-close" onClick={() => setConfirmDeleteCat(null)}><X size={16}/></button>
+            </div>
+            <div className="coa-modal-body">
+              <p>
+                Delete category <strong>{confirmDeleteCat.name}</strong>?
+                {' '}{tenantedProds.filter(p => p.categoryId === confirmDeleteCat.id).length} product(s) will be uncategorised.
+              </p>
+            </div>
+            <div className="coa-modal-footer">
+              <button className="coa-btn-outline" onClick={() => setConfirmDeleteCat(null)}>Cancel</button>
+              <button className="coa-btn-danger" onClick={() => handleDeleteCat(confirmDeleteCat)}>Delete</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Import Result Modal */}
+      {importResult && (
+        <div className="coa-modal-overlay" onClick={() => setImportResult(null)}>
+          <div className="coa-modal" style={{ width: 'min(480px,95vw)' }} onClick={e => e.stopPropagation()}>
+            <div className="coa-modal-header">
+              <span>Import Result</span>
+              <button className="coa-modal-close" onClick={() => setImportResult(null)}><X size={16}/></button>
+            </div>
+            <div className="coa-modal-body">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.75rem', color: '#16a34a' }}>
+                <CheckCircle2 size={18}/>
+                <span style={{ fontWeight: 600 }}>{importResult.ok} product{importResult.ok !== 1 ? 's' : ''} imported successfully</span>
+              </div>
+              {importResult.errors.length > 0 && (
+                <>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', color: '#dc2626', marginBottom: '0.4rem' }}>
+                    <AlertCircle size={15}/>
+                    <span style={{ fontWeight: 600, fontSize: '0.85rem' }}>{importResult.errors.length} row{importResult.errors.length !== 1 ? 's' : ''} had errors:</span>
+                  </div>
+                  <ul style={{ margin: 0, paddingLeft: '1.25rem', fontSize: '0.8rem', color: '#64748b', maxHeight: 160, overflowY: 'auto' }}>
+                    {importResult.errors.map((e, i) => <li key={i}>{e}</li>)}
+                  </ul>
+                </>
+              )}
+            </div>
+            <div className="coa-modal-footer">
+              <button className="coa-btn-primary" onClick={() => setImportResult(null)}>OK</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Activity Log */}
+      {logDoc && (
+        <ActivityLogViewer
+          docType="product"
+          docId={logDoc.id}
+          docNo={logDoc.code}
+          onClose={() => setLogDoc(null)}
+        />
+      )}
+    </div>
+  )
+}
+

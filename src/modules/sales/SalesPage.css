@@ -1,0 +1,119 @@
+/* == Sales — same layout as the Purchases page ==============================
+   Tabs (.coa-tab-nav), toolbar, table and pagination use the global coa-* styles.
+   This file only adds the summary bar and the shared table cells (SalesTable.tsx). */
+
+/* -- Summary toggle + bar (mirrors the Purchases summary) -- */
+.sl-summary-toggle {
+  margin-left: auto; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; min-height: 0; padding: 0;
+  border: 0; border-radius: 6px; background: transparent; color: #cbd5e1; cursor: pointer;
+  transition: color 0.15s, background 0.15s;
+}
+.sl-summary-toggle:hover { background: #f1f5f9; color: #64748b; }
+.sl-summary-toggle[aria-pressed="true"] { color: var(--bp); }
+.sl-summary-toggle:focus-visible { outline: 2px solid var(--bp); outline-offset: 1px; }
+
+.sl-summary {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px;
+  padding: 4px 12px; margin-bottom: 0.5rem;
+  background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px;
+  font-size: 0.8rem; color: #6b7280;
+}
+.sl-summary strong { color: #1e293b; font-variant-numeric: tabular-nums; }
+.sl-summary-label { font-size: 0.7rem; font-weight: 600; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.06em; }
+.sl-summary-sep { width: 1px; height: 12px; background: #e2e8f0; flex-shrink: 0; }
+.sl-summary-bad, .sl-summary-bad strong { color: #be123c; }
+
+/* -- Narrow screens: the toolbar row and the table must not widen the page — both
+      scroll sideways inside their own card instead (the tab row already wraps) -- */
+.sl .coa-toolbar,
+.sl .sl-table-wrap { contain: inline-size; }
+.sl .sl-table { min-width: 860px; }
+
+.sl .sl-row { cursor: pointer; }
+.sl .sl-row:focus-visible { outline: 2px solid var(--bp); outline-offset: -2px; }
+.sl .sl-row.is-deleted { cursor: default; opacity: 0.65; }
+.sl .sl-row.is-deleted td { background: #fff5f5; }
+.sl .sl-row.is-deleted .sl-doc-no { text-decoration: line-through; }
+.sl .sl-row.is-highlighted td { background: #eff6ff; box-shadow: inset 0 1px 0 #3b82f6, inset 0 -1px 0 #3b82f6; }
+
+/* Columns */
+.sl .sl-c-doc     { width: 24%; }
+.sl .sl-c-date    { width: 11%; white-space: nowrap; }
+.sl .sl-c-text    { max-width: 240px; }
+.sl .sl-c-items   { width: 9%; text-align: center; }
+.sl .sl-c-num     { width: 8%; text-align: right; font-variant-numeric: tabular-nums; }
+.sl .sl-c-amount  { width: 14%; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sl .sl-c-status  { width: 13%; text-align: center; }
+.sl .sl-c-actions { width: 150px; white-space: nowrap; text-align: center; }
+.sl-actions { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; }
+
+/* Cell content — same type sizes and colours as the Purchases rows */
+.sl-doc { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
+.sl .sl-doc-no { font-size: 0.72rem; }
+.sl-party {
+  margin-top: 0.15rem; font-size: 0.82rem; font-weight: 500; color: #1e293b;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px;
+}
+.sl-sub {
+  margin-top: 1px; font-size: 0.72rem; color: #94a3b8;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px;
+}
+.sl tbody .sl-c-date { font-size: 0.8rem; color: #475569; }
+.sl tbody .sl-c-date.is-empty,
+.sl tbody .sl-c-date.is-muted  { color: #94a3b8; }
+.sl tbody .sl-c-date.is-danger { color: #be123c; font-weight: 600; }
+.sl tbody .sl-c-text { font-size: 0.8rem; color: #475569; }
+.sl tbody .sl-c-num  { font-size: 0.82rem; font-weight: 600; color: #1e293b; }
+.sl tbody .sl-c-amount { font-size: 0.83rem; font-weight: 700; color: #1e293b; }
+.sl tbody .sl-c-amount .sl-sub { max-width: none; font-weight: 400; }
+.sl-clip { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px; }
+.sl-muted { color: #cbd5e1; font-size: 0.73rem; }
+.sl-items {
+  display: inline-block; padding: 1px 8px; border-radius: 999px;
+  background: #f1f5f9; color: #475569; font-size: 0.73rem; font-weight: 600; white-space: nowrap;
+}
+
+.sl-tag {
+  display: inline-flex; align-items: center; padding: 0 5px; border-radius: 999px;
+  background: #f1f5f9; color: #475569; font-size: 0.65rem; font-weight: 700; line-height: 16px; white-space: nowrap;
+}
+.sl-tag--danger  { background: #fef2f2; color: #dc2626; box-shadow: inset 0 0 0 1px #fca5a5; }
+.sl-tag--success { background: #f0fdf4; color: #16a34a; }
+.sl-tag--info    { background: #eff6ff; color: #1d4ed8; box-shadow: inset 0 0 0 1px #bfdbfe; }
+.sl-tag--warning { background: #fff7ed; color: #c2410c; }
+
+/* Status pill — Purchases palette; a dropdown of the allowed next statuses when editable */
+.sl-status {
+  display: inline-flex; align-items: center; gap: 4px; position: relative;
+  padding: 2px 10px; border: 1.5px solid; border-radius: 99px;
+  font-size: 0.7rem; font-weight: 700; line-height: 1.4; white-space: nowrap;
+}
+.sl-status[data-tone="neutral"] { background: #f1f5f9; color: #475569; border-color: #cbd5e1; }
+.sl-status[data-tone="info"]    { background: #dbeafe; color: #1d4ed8; border-color: #93c5fd; }
+.sl-status[data-tone="success"] { background: #dcfce7; color: #166534; border-color: #86efac; }
+.sl-status[data-tone="warning"] { background: #fff7ed; color: #c2410c; border-color: #fdba74; }
+.sl-status[data-tone="danger"]  { background: #fef2f2; color: #b91c1c; border-color: #fca5a5; }
+.sl-status--select { padding: 0; }
+.sl-status--select select {
+  appearance: none; -webkit-appearance: none; cursor: pointer;
+  min-height: 0; padding: 2px 22px 2px 8px; margin: 0;
+  background: transparent; border: 0; border-radius: 99px; outline: none;
+  color: inherit; font: inherit; line-height: 1.4; text-align: center;
+}
+.sl-status--select select option { color: #111827; font-weight: 500; }
+.sl-status--select svg { position: absolute; right: 7px; top: 50%; transform: translateY(-50%); pointer-events: none; }
+.sl-status--select:focus-within { outline: 2px solid var(--bp); outline-offset: 1px; }
+
+/* Totals footer */
+.sl .sl-totals td {
+  padding: 0.6rem 1rem; background: #f8fafc; border-top: 2px solid #e2e8f0;
+  color: #475569; font-size: 0.78rem; font-weight: 600;
+}
+.sl .sl-totals .sl-c-amount { color: #1e293b; font-size: 0.83rem; font-weight: 700; }
+
+/* -- Lifecycle cue used inside the tabs -- */
+.sl-locked-note {
+  display: inline-flex; align-items: center; padding: 0.38rem 0.7rem; border-radius: 7px;
+  background: #f1f2f5; color: var(--text-secondary); font-size: 0.76rem; font-weight: 600; cursor: help;
+}
