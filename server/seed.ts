@@ -9,6 +9,12 @@ import 'dotenv/config'
 import bcrypt from 'bcryptjs'
 import { pool } from './db.js'
 
+// Resets the Super Admin password and adds demo users — never on production
+if (process.env.NODE_ENV === 'production') {
+  console.error('server/seed.ts is for development only and must not run with NODE_ENV=production.')
+  process.exit(1)
+}
+
 async function seed() {
   const client = await pool.connect()
   try {

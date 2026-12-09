@@ -2,12 +2,34 @@
  * Rebuild the demo tenant (code DEMO) through the live API.
  * Usage: start the API server, then `npm run seed:demo`.
  * Replaces any existing DEMO tenant (its database is dropped).
+ *
+ * Environment:
+ *   DATABASE_URL, DATABASE_SSL, DATABASE_SSL_NO_VERIFY, TENANT_DB_PREFIX — same as the server
+ *   SEED_API            API base URL (default http://localhost:5000/api)
+ *   SEED_DEMO_EMAIL     demo login email (default demo@freerp.io)
+ *   SEED_DEMO_PASSWORD  demo login password (default Demo@123; required in production)
+ *   SEED_DEMO_PLAN      platform plan name for the demo tenant (default Business)
+ *   SEED_DEMO_CONFIRM   must be "yes" when NODE_ENV=production
+ *   SEED_FRESH_BRANDING 1 = don't keep the previous demo tenant's logo / templates
  */
 import pg from 'pg'
 import bcrypt from 'bcryptjs'
+const PROD = process.env.NODE_ENV === 'production'
 const API = process.env.SEED_API ?? 'http://localhost:5000/api'
-const EMAIL = 'demo@freerp.io', PASSWORD = 'Demo@123'
+const EMAIL = (process.env.SEED_DEMO_EMAIL ?? 'demo@freerp.io').toLowerCase()
+const PASSWORD = process.env.SEED_DEMO_PASSWORD ?? (PROD ? null : 'Demo@123')
+const PLAN = process.env.SEED_DEMO_PLAN ?? 'Business'
+if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required')
+if (PROD && process.env.SEED_DEMO_CONFIRM !== 'yes') throw new Error('NODE_ENV=production: set SEED_DEMO_CONFIRM=yes to rebuild the demo tenant')
+if (!PASSWORD || PASSWORD.length < 8) throw new Error('Set SEED_DEMO_PASSWORD (at least 8 characters)')
+
+// Same database naming and SSL handling as server/db.ts
 const base = new URL(process.env.DATABASE_URL)
+const MASTER_DB = decodeURIComponent(base.pathname.replace(/^\//, ''))
+const TENANT_PREFIX = process.env.TENANT_DB_PREFIX ?? `${MASTER_DB}_t_`
+const ssl = process.env.DATABASE_SSL === 'true' ? { rejectUnauthorized: process.env.DATABASE_SSL_NO_VERIFY !== 'true' } : false
+const tenantDb = (id) => `${TENANT_PREFIX}${Number(id)}`
+const client = (db) => new pg.Client({ connectionString: db ? Object.assign(new URL(base), { pathname: `/${encodeURIComponent(db)}` }).toString() : base.toString(), ssl })
 
 const post = (path, body, token) => fetch(API + path, {
   method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body),
@@ -15,18 +37,38 @@ const post = (path, body, token) => fetch(API + path, {
 const put = (path, body, token) => fetch(API + path, {
   method: 'PUT', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: JSON.stringify(body),
 }).then(async r => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(`PUT ${path} → ${r.status} ${j.error ?? ''}`); return j })
-const day = (offset) => { const d = new Date('2026-12-07T00:00:00'); d.setDate(d.getDate() + offset); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+// All dates are relative to the day the seed runs, so the demo never looks stale
+const TODAY = new Date(); TODAY.setHours(0, 0, 0, 0)
+const day = (offset) => { const d = new Date(TODAY); d.setDate(d.getDate() + offset); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+
+// Pre-flight checks before anything is dropped
+// Plan IDs differ between databases — look the plan up by name
+let planId
+{
+  const m = client(); await m.connect()
+  planId = (await m.query(`SELECT id FROM plans WHERE tenant_id = 1 AND is_platform = TRUE AND status = 'Active' AND trim(name) = $1 ORDER BY id LIMIT 1`, [PLAN])).rows[0]?.id
+  await m.end()
+  if (!planId) throw new Error(`No active platform plan named "${PLAN}" (set SEED_DEMO_PLAN)`)
+}
+await fetch(API).catch(() => { throw new Error(`API not reachable at ${API} — start the server or set SEED_API`) })
 
 // ── 0. Remove a previous (partial) demo tenant ────────────────────────────────
 // Uploaded branding (logo / theme, and the Templates brand kit with seal + signature) is kept
 // and put back on the new demo organisation. SEED_FRESH_BRANDING=1 starts from defaults.
 let keptTheme = null, keptTemplates = null
 {
-  const m = new pg.Client(process.env.DATABASE_URL); await m.connect()
+  const m = client(); await m.connect()
   for (const { id, theme } of (await m.query(`SELECT id, theme FROM tenants WHERE code = 'DEMO'`)).rows) {
+    // Only ever drop a tenant this script created: its sole login must be the demo email.
+    // A real organisation that registered with code DEMO is left alone.
+    const logins = (await m.query('SELECT lower(email) AS email FROM user_directory WHERE tenant_id = $1', [id])).rows.map(r => r.email)
+    if (!logins.includes(EMAIL) || logins.some(e => e !== EMAIL)) {
+      await m.end()
+      throw new Error(`Tenant ${id} has code DEMO but is not the seeded demo tenant (logins: ${logins.join(', ') || 'none'}). Refusing to drop it.`)
+    }
     if (!process.env.SEED_FRESH_BRANDING) {
       if (theme && Object.keys(theme).length) keptTheme = theme
-      const old = new pg.Client(Object.assign(new URL(base), { pathname: `/freerp_t_${id}` }).toString())
+      const old = client(tenantDb(id))
       try {
         await old.connect()
         const t = (await old.query('SELECT doc_templates FROM system_config WHERE tenant_id = $1', [id])).rows[0]?.doc_templates
@@ -34,7 +76,7 @@ let keptTheme = null, keptTemplates = null
       } catch { /* previous run never finished — nothing to keep */ }
       finally { await old.end().catch(() => {}) }
     }
-    await m.query(`DROP DATABASE IF EXISTS "freerp_t_${id}" WITH (FORCE)`)
+    await m.query(`DROP DATABASE IF EXISTS "${tenantDb(id)}" WITH (FORCE)`)
     await m.query('DELETE FROM user_directory WHERE tenant_id = $1', [id])
     await m.query('DELETE FROM tenants WHERE id = $1', [id])
     console.log(`Removed previous demo tenant ${id}`)
@@ -46,24 +88,24 @@ let keptTheme = null, keptTemplates = null
 // ── 1. Sign up the demo organisation (own database, default COA, admin user) ──
 const ob = await post('/onboard', {
   orgName: 'Demo Traders Pvt Ltd', orgCode: 'DEMO', currency: 'INR', timezone: 'Asia/Kolkata',
-  adminName: 'Demo Admin', adminEmail: EMAIL, adminPhone: '+91 98400 12345', planId: 6,
+  adminName: 'Demo Admin', adminEmail: EMAIL, adminPhone: '+91 98400 12345', planId,
 })
 const T = ob.token, tid = ob.user.tenantId
 console.log(`Demo tenant ${tid} created`)
 
 // Known password for the demo login
-const tdb = new pg.Client(Object.assign(new URL(base), { pathname: `/freerp_t_${tid}` }).toString()); await tdb.connect()
+const tdb = client(tenantDb(tid)); await tdb.connect()
 await tdb.query('UPDATE app_users SET password_hash = $1 WHERE email = $2', [await bcrypt.hash(PASSWORD, 12), EMAIL])
 // Put the kept branding back (logo / theme on the organisation, brand kit + document designs in its settings)
 if (keptTheme || keptTemplates) {
-  const m = new pg.Client(process.env.DATABASE_URL); await m.connect()
+  const m = client(); await m.connect()
   if (keptTheme) await m.query('UPDATE tenants SET theme = $1::jsonb WHERE id = $2', [JSON.stringify(keptTheme), tid])
   await m.end()
   if (keptTemplates) await tdb.query('UPDATE system_config SET doc_templates = $1::jsonb WHERE tenant_id = $2', [JSON.stringify(keptTemplates), tid])
   console.log(`Kept branding: ${[keptTheme && 'logo / theme', keptTemplates && 'templates (seal, signature, brand kit)'].filter(Boolean).join(', ')}`)
 }
-const master = new pg.Client(process.env.DATABASE_URL); await master.connect()
-await master.query(`UPDATE tenants SET gst_no = '33AAACD1234F1Z5', address = '12, Anna Salai, Chennai, Tamil Nadu 600002', email = 'accounts@demotraders.in', phone = '+91 44 2345 6789', website = 'https://demotraders.in' WHERE id = $1`, [tid])
+const master = client(); await master.connect()
+await master.query(`UPDATE tenants SET gst_no = '33AAACD1234F1Z5', address = '12, Anna Salai, Chennai, Tamil Nadu 600002', email = 'accounts@demotraders.example', phone = '+91 44 2345 6789', website = 'https://demotraders.example' WHERE id = $1`, [tid])
 await master.end()
 
 // ── 2. Masters ────────────────────────────────────────────────────────────────
@@ -85,29 +127,29 @@ for (const p of [
 
 const C = {}
 for (const c of [
-  { code: 'C001', name: 'Sharma Retail Stores',   contact: 'Rakesh Sharma', email: 'rakesh@sharmaretail.in', phone: '+91 98410 11111', address: '45, T Nagar, Chennai 600017',        gstNo: '33AABCS1111A1Z1', creditLimit: 200000, paymentTerms: '30 days' },
-  { code: 'C002', name: 'Metro Constructions Ltd', contact: 'Anitha R',     email: 'purchase@metrocon.in',   phone: '+91 98410 22222', address: '8, OMR, Sholinganallur, Chennai 600119', gstNo: '33AABCM2222B1Z2', creditLimit: 500000, paymentTerms: '45 days' },
-  { code: 'C003', name: 'Green Leaf Cafe',        contact: 'Vikram S',      email: 'hello@greenleaf.cafe',   phone: '+91 98410 33333', address: '3, Besant Nagar, Chennai 600090',     gstNo: '',                creditLimit: 0,      paymentTerms: 'Immediate' },
-  { code: 'C004', name: 'Delhi Office Supplies',  contact: 'Neha Gupta',    email: 'orders@delhioffice.in',  phone: '+91 98110 44444', address: '21, Connaught Place, New Delhi 110001', gstNo: '07AABCD4444C1Z4', creditLimit: 300000, paymentTerms: '15 days' },
+  { code: 'C001', name: 'Sharma Retail Stores',   contact: 'Rakesh Sharma', email: 'rakesh@sharmaretail.example', phone: '+91 98410 11111', address: '45, T Nagar, Chennai 600017',        gstNo: '33AABCS1111A1Z1', creditLimit: 200000, paymentTerms: '30 days' },
+  { code: 'C002', name: 'Metro Constructions Ltd', contact: 'Anitha R',     email: 'purchase@metrocon.example',   phone: '+91 98410 22222', address: '8, OMR, Sholinganallur, Chennai 600119', gstNo: '33AABCM2222B1Z2', creditLimit: 500000, paymentTerms: '45 days' },
+  { code: 'C003', name: 'Green Leaf Cafe',        contact: 'Vikram S',      email: 'hello@greenleaf.example',   phone: '+91 98410 33333', address: '3, Besant Nagar, Chennai 600090',     gstNo: '',                creditLimit: 0,      paymentTerms: 'Immediate' },
+  { code: 'C004', name: 'Delhi Office Supplies',  contact: 'Neha Gupta',    email: 'orders@delhioffice.example',  phone: '+91 98110 44444', address: '21, Connaught Place, New Delhi 110001', gstNo: '07AABCD4444C1Z4', creditLimit: 300000, paymentTerms: '15 days' },
   // More parties for test invoices — Tamil Nadu (CGST + SGST) and other states (IGST)
-  { code: 'C005', name: 'Coimbatore Textiles Pvt Ltd', contact: 'Karthik Raman', phone: '+91 94430 55501', email: 'accounts@cbetextiles.in', address: '22, Avinashi Road, Coimbatore, Tamil Nadu 641018', gstNo: '33AACCC5501E1Z2', creditLimit: 250000, paymentTerms: '30 days' },
-  { code: 'C006', name: 'Madurai Medicals', contact: 'Priya Sundar', phone: '+91 94430 55502', email: 'priya@maduraimedicals.in', address: '7, Town Hall Road, Madurai, Tamil Nadu 625001', gstNo: '33AAFFM5502F1Z3', creditLimit: 100000, paymentTerms: '15 days' },
-  { code: 'C007', name: 'Bangalore Tech Hub LLP', contact: 'Arjun Rao', phone: '+91 98450 55503', email: 'procure@blrtechhub.in', address: '91, Outer Ring Road, Bellandur, Bengaluru, Karnataka 560103', gstNo: '29AAKFB5503G1Z4', creditLimit: 400000, paymentTerms: '45 days' },
-  { code: 'C008', name: 'Hyderabad Hospitality Group', contact: 'Sana Fatima', phone: '+91 98490 55504', email: 'purchase@hydhospitality.in', address: '3-6-112, Banjara Hills, Hyderabad, Telangana 500034', gstNo: '36AABCH5504H1Z5', creditLimit: 300000, paymentTerms: '30 days' },
-  { code: 'C009', name: 'Mumbai Office Solutions', contact: 'Rohit Mehta', phone: '+91 98200 55505', email: 'rohit@mumbaioffice.in', address: '14, Andheri Kurla Road, Andheri East, Mumbai, Maharashtra 400059', gstNo: '27AAJCM5505J1Z6', creditLimit: 500000, paymentTerms: '30 days' },
-  { code: 'C010', name: 'Kochi Marine Exports', contact: 'Anil Thomas', phone: '+91 94470 55506', email: 'anil@kochimarine.in', address: 'Willingdon Island, Kochi, Kerala 682003', gstNo: '32AADCK5506K1Z7', creditLimit: 0, paymentTerms: 'Immediate' },
+  { code: 'C005', name: 'Coimbatore Textiles Pvt Ltd', contact: 'Karthik Raman', phone: '+91 94430 55501', email: 'accounts@cbetextiles.example', address: '22, Avinashi Road, Coimbatore, Tamil Nadu 641018', gstNo: '33AACCC5501E1Z2', creditLimit: 250000, paymentTerms: '30 days' },
+  { code: 'C006', name: 'Madurai Medicals', contact: 'Priya Sundar', phone: '+91 94430 55502', email: 'priya@maduraimedicals.example', address: '7, Town Hall Road, Madurai, Tamil Nadu 625001', gstNo: '33AAFFM5502F1Z3', creditLimit: 100000, paymentTerms: '15 days' },
+  { code: 'C007', name: 'Bangalore Tech Hub LLP', contact: 'Arjun Rao', phone: '+91 98450 55503', email: 'procure@blrtechhub.example', address: '91, Outer Ring Road, Bellandur, Bengaluru, Karnataka 560103', gstNo: '29AAKFB5503G1Z4', creditLimit: 400000, paymentTerms: '45 days' },
+  { code: 'C008', name: 'Hyderabad Hospitality Group', contact: 'Sana Fatima', phone: '+91 98490 55504', email: 'purchase@hydhospitality.example', address: '3-6-112, Banjara Hills, Hyderabad, Telangana 500034', gstNo: '36AABCH5504H1Z5', creditLimit: 300000, paymentTerms: '30 days' },
+  { code: 'C009', name: 'Mumbai Office Solutions', contact: 'Rohit Mehta', phone: '+91 98200 55505', email: 'rohit@mumbaioffice.example', address: '14, Andheri Kurla Road, Andheri East, Mumbai, Maharashtra 400059', gstNo: '27AAJCM5505J1Z6', creditLimit: 500000, paymentTerms: '30 days' },
+  { code: 'C010', name: 'Kochi Marine Exports', contact: 'Anil Thomas', phone: '+91 94470 55506', email: 'anil@kochimarine.example', address: 'Willingdon Island, Kochi, Kerala 682003', gstNo: '32AADCK5506K1Z7', creditLimit: 0, paymentTerms: 'Immediate' },
   { code: 'C011', name: 'Ravi Kumar (Walk-in)', contact: 'Ravi Kumar', phone: '+91 90030 55507', email: '', address: '18, Velachery Main Road, Chennai, Tamil Nadu 600042', gstNo: '', creditLimit: 0, paymentTerms: 'Immediate' },
 ]) C[c.code] = await post('/customers', { ...c, status: 'Active' }, T)
 
 const V = {}
 for (const v of [
-  { code: 'V001', name: 'Prime Electronics Distributors', contact: 'Suresh K', email: 'sales@primeelec.in', phone: '+91 98400 55555', gstNo: '33AABCP5555D1Z5', paymentTerms: '30 days' },
-  { code: 'V002', name: 'Comfort Furniture Works',        contact: 'Lakshmi N', email: 'orders@comfortfw.in', phone: '+91 98400 66666', gstNo: '33AABCC6666E1Z6', paymentTerms: '45 days' },
-  { code: 'V003', name: 'Chennai Steel Fabricators',   contact: 'Murugan S',      phone: '+91 94440 66601', email: 'sales@chennaisteel.in',      address: 'SIDCO Industrial Estate, Ambattur, Chennai, Tamil Nadu 600098', gstNo: '33AABFC6601L1Z8', paymentTerms: '30 days' },
-  { code: 'V004', name: 'Delhi Electronics Wholesale', contact: 'Amit Bansal',    phone: '+91 98110 66602', email: 'orders@delhielectronics.in', address: 'Nehru Place, New Delhi 110019', gstNo: '07AACCD6602M1Z9', paymentTerms: '45 days' },
-  { code: 'V005', name: 'Pune Packaging Industries',   contact: 'Sneha Kulkarni', phone: '+91 98220 66603', email: 'sneha@punepack.in',          address: 'Bhosari MIDC, Pune, Maharashtra 411026', gstNo: '27AAGCP6603N1Z1', paymentTerms: '30 days' },
-  { code: 'V006', name: 'Kolkata Office Furniture Co', contact: 'Debashis Roy',   phone: '+91 98300 66604', email: 'roy@kolkatafurniture.in',    address: 'Park Street, Kolkata, West Bengal 700016', gstNo: '19AAHCK6604P1Z2', paymentTerms: '60 days' },
-  { code: 'V007', name: 'Sri Lakshmi Logistics',       contact: 'Venkatesh',      phone: '+91 94450 66605', email: 'dispatch@srilakshmilogistics.in', address: 'Madhavaram, Chennai, Tamil Nadu 600060', gstNo: '33AAJFS6605Q1Z3', paymentTerms: '15 days' },
+  { code: 'V001', name: 'Prime Electronics Distributors', contact: 'Suresh K', email: 'sales@primeelec.example', phone: '+91 98400 55555', gstNo: '33AABCP5555D1Z5', paymentTerms: '30 days' },
+  { code: 'V002', name: 'Comfort Furniture Works',        contact: 'Lakshmi N', email: 'orders@comfortfw.example', phone: '+91 98400 66666', gstNo: '33AABCC6666E1Z6', paymentTerms: '45 days' },
+  { code: 'V003', name: 'Chennai Steel Fabricators',   contact: 'Murugan S',      phone: '+91 94440 66601', email: 'sales@chennaisteel.example',      address: 'SIDCO Industrial Estate, Ambattur, Chennai, Tamil Nadu 600098', gstNo: '33AABFC6601L1Z8', paymentTerms: '30 days' },
+  { code: 'V004', name: 'Delhi Electronics Wholesale', contact: 'Amit Bansal',    phone: '+91 98110 66602', email: 'orders@delhielectronics.example', address: 'Nehru Place, New Delhi 110019', gstNo: '07AACCD6602M1Z9', paymentTerms: '45 days' },
+  { code: 'V005', name: 'Pune Packaging Industries',   contact: 'Sneha Kulkarni', phone: '+91 98220 66603', email: 'sneha@punepack.example',          address: 'Bhosari MIDC, Pune, Maharashtra 411026', gstNo: '27AAGCP6603N1Z1', paymentTerms: '30 days' },
+  { code: 'V006', name: 'Kolkata Office Furniture Co', contact: 'Debashis Roy',   phone: '+91 98300 66604', email: 'roy@kolkatafurniture.example',    address: 'Park Street, Kolkata, West Bengal 700016', gstNo: '19AAHCK6604P1Z2', paymentTerms: '60 days' },
+  { code: 'V007', name: 'Sri Lakshmi Logistics',       contact: 'Venkatesh',      phone: '+91 94450 66605', email: 'dispatch@srilakshmilogistics.example', address: 'Madhavaram, Chennai, Tamil Nadu 600060', gstNo: '33AAJFS6605Q1Z3', paymentTerms: '15 days' },
 ]) V[v.code] = await post('/vendors', { ...v, status: 'Active' }, T)
 
 const line = (code, qty, discountPct = 0) => {
@@ -126,12 +168,15 @@ const sums = (items) => ({
 // ── 2b. Opening capital: the owner puts ₹10 lakh into the bank and ₹50,000 cash ──
 // (back-dated, so the setting is switched on just for this voucher)
 await tdb.query('UPDATE system_config SET back_dated_entries = true')
-await post('/ledger', [
-  { voucherNo: 'JV-0001', date: day(-40), coaCode: '1002', debit: 1000000, credit: 0, narration: 'Opening capital introduced' },
-  { voucherNo: 'JV-0001', date: day(-40), coaCode: '1001', debit: 50000,   credit: 0, narration: 'Opening capital introduced' },
-  { voucherNo: 'JV-0001', date: day(-40), coaCode: '3001', debit: 0, credit: 1050000, narration: 'Opening capital introduced' },
-], T)
-await tdb.query('UPDATE system_config SET back_dated_entries = false')
+try {
+  await post('/ledger', [
+    { voucherNo: 'JV-0001', date: day(-40), coaCode: '1002', debit: 1000000, credit: 0, narration: 'Opening capital introduced' },
+    { voucherNo: 'JV-0001', date: day(-40), coaCode: '1001', debit: 50000,   credit: 0, narration: 'Opening capital introduced' },
+    { voucherNo: 'JV-0001', date: day(-40), coaCode: '3001', debit: 0, credit: 1050000, narration: 'Opening capital introduced' },
+  ], T)
+} finally {
+  await tdb.query('UPDATE system_config SET back_dated_entries = false')
+}
 
 // ── 3. Full cycle for Metro: proposal → packing list → delivery → invoice ──────
 const metroItems = calc([line('P001', 10, 5), line('P002', 10, 5), line('S001', 1)])
@@ -228,11 +273,11 @@ await post('/extensions/installs', { key: 'crm' }, T)
 await put('/config/flags/crm', { enabled: true }, T)
 const L = {}
 for (const l of [
-  { name: 'Anita Desai',    company: 'Coastal Foods Pvt Ltd',   email: 'anita@coastalfoods.in',  phone: '+91 98400 12345', source: 'Website',   status: 'Qualified', assignedTo: 'Demo Admin' },
-  { name: 'Vikram Nair',    company: 'Nair Hospitality',        email: 'vikram@nairhotels.in',   phone: '+91 98450 22110', source: 'Referral',  status: 'Contacted', assignedTo: 'Demo Admin' },
-  { name: 'Farah Khan',     company: 'Skyline Interiors',       email: 'farah@skyline.co.in',    phone: '+91 99300 44551', source: 'LinkedIn',  status: 'New',       assignedTo: 'Demo Admin' },
+  { name: 'Anita Desai',    company: 'Coastal Foods Pvt Ltd',   email: 'anita@coastalfoods.example',  phone: '+91 98400 12345', source: 'Website',   status: 'Qualified', assignedTo: 'Demo Admin' },
+  { name: 'Vikram Nair',    company: 'Nair Hospitality',        email: 'vikram@nairhotels.example',   phone: '+91 98450 22110', source: 'Referral',  status: 'Contacted', assignedTo: 'Demo Admin' },
+  { name: 'Farah Khan',     company: 'Skyline Interiors',       email: 'farah@skyline.example',    phone: '+91 99300 44551', source: 'LinkedIn',  status: 'New',       assignedTo: 'Demo Admin' },
   { name: 'Suresh Babu',    company: 'Babu & Sons Traders',     email: '',                       phone: '+91 94440 77812', source: 'Walk-in',   status: 'New',       assignedTo: '' },
-  { name: 'Meera Pillai',   company: 'Pillai Clinics',          email: 'meera@pillaiclinics.in', phone: '+91 98940 61234', source: 'Event',     status: 'Unqualified', assignedTo: 'Demo Admin', notes: 'Budget next financial year' },
+  { name: 'Meera Pillai',   company: 'Pillai Clinics',          email: 'meera@pillaiclinics.example', phone: '+91 98940 61234', source: 'Event',     status: 'Unqualified', assignedTo: 'Demo Admin', notes: 'Budget next financial year' },
 ]) L[l.name] = await post('/crm/leads', l, T)
 const conv = await post(`/crm/leads/${L['Anita Desai'].id}/convert`, { createDeal: true, dealTitle: 'Coastal Foods – 6-outlet POS rollout', value: 185000 }, T)
 await put(`/crm/deals/${conv.deal.id}`, { priority: 'Hot', expectedCloseDate: day(5), description: 'POS for 6 outlets: billing counters, receipt printers and stock sync with the central store.' }, T)
@@ -247,8 +292,8 @@ for (const [key, d] of [
 // The won deal belongs to an existing customer
 await post(`/crm/deals/${D.green.id}/customer`, { customerId: C.C003.id }, T)
 for (const c of [
-  { name: 'Rajesh Kumar', company: 'Metro Constructions Ltd', position: 'Procurement Manager', email: 'purchase@metrocon.in', phone: '+91 98410 11111', source: 'Referral', tags: ['Key account'] },
-  { name: 'Vikram Nair',  company: 'Nair Hospitality', position: 'Director', email: 'vikram@nairhotels.in', phone: '+91 98450 22110', source: 'Referral', tags: ['Decision maker'] },
+  { name: 'Rajesh Kumar', company: 'Metro Constructions Ltd', position: 'Procurement Manager', email: 'purchase@metrocon.example', phone: '+91 98410 11111', source: 'Referral', tags: ['Key account'] },
+  { name: 'Vikram Nair',  company: 'Nair Hospitality', position: 'Director', email: 'vikram@nairhotels.example', phone: '+91 98450 22110', source: 'Referral', tags: ['Decision maker'] },
 ]) await post('/crm/contacts', c, T)
 for (const a of [
   { type: 'Call',    subject: 'Confirm outlet count with Anita',        relatedTo: 'Anita Desai',  dueDate: day(1),  createdBy: 'Demo Admin' },
@@ -268,13 +313,13 @@ const chGoogle = await post('/crm/channels', { name: 'Google Ads – Billing sof
 const chWeb = await post('/crm/channels', { name: 'Website enquiry form', kind: 'website', assignTo: 'Demo Admin', autoTask: false, defaultCampaign: 'Website enquiries' }, T)
 const metaLead = (id, platform, campaign, ad, fields) => pub(chMeta.endpoint, { object: 'page', entry: [{ id: '1', changes: [{ field: 'leadgen', value: {
   leadgen_id: id, platform, campaign_name: campaign, ad_name: ad, field_data: Object.entries(fields).map(([name, v]) => ({ name, values: [v] })) } }] }] })
-await metaLead('DEMO-FB-1', 'fb', 'Diwali – Retail billing', 'Video – 30s', { full_name: 'Ramesh Pandian', phone_number: '+91 98940 12001', email: 'ramesh@pandianstores.in', company_name: 'Pandian Stores', 'how_many_outlets?': '3' })
-await metaLead('DEMO-IG-1', 'ig', 'Diwali – Retail billing', 'Reel – Festive', { full_name: 'Divya Menon', phone_number: '+91 97450 22002', email: 'divya@menonboutique.in', company_name: 'Menon Boutique', 'how_many_outlets?': '1' })
+await metaLead('DEMO-FB-1', 'fb', 'Diwali – Retail billing', 'Video – 30s', { full_name: 'Ramesh Pandian', phone_number: '+91 98940 12001', email: 'ramesh@pandianstores.example', company_name: 'Pandian Stores', 'how_many_outlets?': '3' })
+await metaLead('DEMO-IG-1', 'ig', 'Diwali – Retail billing', 'Reel – Festive', { full_name: 'Divya Menon', phone_number: '+91 97450 22002', email: 'divya@menonboutique.example', company_name: 'Menon Boutique', 'how_many_outlets?': '1' })
 await metaLead('DEMO-IG-2', 'ig', 'Instagram – Salon POS', 'Carousel – Features', { full_name: 'Karthik Raj', phone_number: '+91 99620 33003', company_name: 'Style Studio Salon' })
 await pub(chGoogle.endpoint, { lead_id: 'DEMO-G-1', campaign_id: 20231, google_key: chGoogle.googleKey, user_column_data: [
-  { column_id: 'FULL_NAME', string_value: 'Sanjay Gupta' }, { column_id: 'EMAIL', string_value: 'sanjay@guptadistributors.com' },
+  { column_id: 'FULL_NAME', string_value: 'Sanjay Gupta' }, { column_id: 'EMAIL', string_value: 'sanjay@guptadistributors.example' },
   { column_id: 'PHONE_NUMBER', string_value: '+91 98111 44004' }, { column_id: 'COMPANY_NAME', string_value: 'Gupta Distributors' }] })
-await pub(chWeb.endpoint, { name: 'Lakshmi Narayanan', email: 'lakshmi@lnfoods.in', phone: '+91 94440 55005', company: 'LN Foods', message: 'Need GST billing with stock for 2 godowns', utm_source: 'newsletter', utm_campaign: 'December newsletter' })
+await pub(chWeb.endpoint, { name: 'Lakshmi Narayanan', email: 'lakshmi@lnfoods.example', phone: '+91 94440 55005', company: 'LN Foods', message: 'Need GST billing with stock for 2 godowns', utm_source: 'newsletter', utm_campaign: 'December newsletter' })
 await pub(chWeb.endpoint, { name: 'Divya M', phone: '97450-22002', message: 'Can you call after 5 pm?' })   // same person as the Instagram lead → merged
 
 // ── Summary ───────────────────────────────────────────────────────────────────
@@ -286,4 +331,5 @@ const tb = (await q(`SELECT SUM(debit)::float dr, SUM(credit)::float cr FROM led
 console.log('Trial balance DR/CR:', tb.dr, tb.cr)
 console.log('Ledger by account:'); console.table(await q(`SELECT l.coa_code, a.name, SUM(l.debit)::float dr, SUM(l.credit)::float cr FROM ledger_entries l JOIN coa_accounts a ON a.code = l.coa_code GROUP BY 1,2 ORDER BY 1`))
 await tdb.end()
-console.log(`\nLogin: ${EMAIL} / ${PASSWORD}`)
+// Don't write the production password into deploy logs
+console.log(`\nLogin: ${EMAIL} / ${PROD ? '(SEED_DEMO_PASSWORD)' : PASSWORD}`)
