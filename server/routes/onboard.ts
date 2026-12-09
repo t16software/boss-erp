@@ -4,12 +4,12 @@
  */
 import { Router } from 'express'
 import bcrypt from 'bcryptjs'
-import jwt from 'jsonwebtoken'
 import { randomBytes } from 'crypto'
 import type { PoolClient } from 'pg'
 // Signup is public (no tenant context): `pool` is the master DB here
 import { masterPool as pool, poolForTenant } from '../db.js'
 import { ensureTenantDatabase, dropTenantDatabase } from '../lib/tenant-db.js'
+import { signToken } from '../middleware/auth.js'
 import { installDefaultCoa } from './coa.js'
 import { toCamel } from '../lib/transform.js'
 import { sendWelcomeEmail } from '../lib/mailer.js'
@@ -181,13 +181,13 @@ router.post('/', async (req, res) => {
     client = await poolForTenant(tenantId).connect()
     await client.query('BEGIN')
 
-    // Auto-generate password
+    // Auto-generate a temporary password — shown once on the signup screen, changed at first sign-in
     const adminPassword = generatePassword()
     // Create Admin user
     const passwordHash = await bcrypt.hash(adminPassword, BCRYPT_ROUNDS)
     const { rows: userRows } = await client.query(
-      `INSERT INTO app_users (tenant_id, name, email, password_hash, role, status)
-       VALUES ($1, $2, $3, $4, 'Admin', 'Active')
+      `INSERT INTO app_users (tenant_id, name, email, password_hash, role, status, must_change_password)
+       VALUES ($1, $2, $3, $4, 'Admin', 'Active', TRUE)
        RETURNING id, name, email, role`,
       [tenantId, adminName.trim(), adminEmail.toLowerCase(), passwordHash]
     )
@@ -285,19 +285,9 @@ router.post('/', async (req, res) => {
       password: adminPassword,
     }).catch((err: unknown) => console.error('Welcome email failed:', err))
 
-    // Issue a JWT so the client can auto-login
-    const JWT_SECRET = process.env.JWT_SECRET
-    if (!JWT_SECRET) throw new Error('JWT_SECRET is not configured')
-    const token = jwt.sign(
-      { userId: user.id, tenantId, role: user.role, email: user.email },
-      JWT_SECRET,
-      { expiresIn: process.env.JWT_EXPIRES_IN ?? '8h' } as jwt.SignOptions
-    )
-
-    res.status(201).json({
-      token,
-      user: { id: user.id, tenantId, name: user.name, email: user.email, role: user.role },
-    })
+    // Restricted session: the signup screen shows the temporary password, then the user must set their own
+    const sessionUser = { id: user.id, tenantId, name: user.name, email: user.email, role: user.role, mustChangePassword: true }
+    res.status(201).json({ token: signToken(sessionUser), user: sessionUser, tempPassword: adminPassword })
   } catch (err) {
     console.error('[ONBOARD] Tenant provisioning failed, rolling back:', (err as Error).message)
     if (client) await client.query('ROLLBACK').catch(() => {})

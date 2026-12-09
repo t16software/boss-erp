@@ -54,6 +54,7 @@ import { api, getToken, clearToken, decodeJwt } from './services/api'
 import { loadCustomTranslations } from './i18n'
 import LoginPage    from './modules/auth/LoginPage'
 import OnboardPage  from './modules/auth/OnboardPage'
+import SetPasswordPage from './modules/auth/SetPasswordPage'
 
 import * as DocumentService from './services/document.service'
 import * as ConfigService from './services/config.service'
@@ -236,7 +237,7 @@ function App() {
     try {
       const token = getToken()
       if (token) {
-        const payload = decodeJwt<{ userId: number; tenantId: number; role: string; email: string; name?: string; exp: number }>(token)
+        const payload = decodeJwt<{ userId: number; tenantId: number; role: string; email: string; name?: string; pwdChange?: boolean; exp: number }>(token)
         if (payload && payload.exp * 1000 > Date.now()) {
           return {
             id:        payload.userId,
@@ -246,6 +247,7 @@ function App() {
             tenantId:  payload.tenantId,
             status:    'Active',
             lastLogin: '',
+            mustChangePassword: payload.pwdChange === true,
           }
         }
         clearToken()
@@ -254,7 +256,10 @@ function App() {
     return null
   })
 
-  const handleLogin = (user: AppUser) => {
+  // Temporary password from signup, so the Set Password screen doesn't ask for it again (memory only)
+  const [tempPassword, setTempPassword] = useState<string | undefined>()
+  const handleLogin = (user: AppUser, temp?: string) => {
+    setTempPassword(temp)
     setLoggedInUser(user)
   }
 
@@ -273,6 +278,18 @@ function App() {
       return <OnboardPage onBackToLogin={() => navigate('/')} onLogin={handleLogin} />
     }
     return <LoginPage onLogin={handleLogin} onSignup={() => navigate('/signup')} />
+  }
+
+  // Still on a generated password — the server refuses everything else until it is changed
+  if (loggedInUser.mustChangePassword) {
+    return (
+      <SetPasswordPage
+        user={loggedInUser}
+        tempPassword={tempPassword}
+        onDone={() => { setTempPassword(undefined); setLoggedInUser(u => u ? { ...u, mustChangePassword: false } : u) }}
+        onLogout={handleLogout}
+      />
+    )
   }
 
   // Standalone template editor — full-page, no app shell, no sidebar/header
@@ -407,7 +424,7 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
   useEffect(() => {
     // Prefer the active user's tenant theme, fall back to sysConfig theme
     // Tenant branding may be partial (e.g. only a logo) — fill gaps from the system theme
-    const t = { ...sysConfig.theme, ...tenants.find(x => x.id === activeUser.tenantId)?.theme }
+    const t = { ...DEFAULT_CONFIG.theme, ...sysConfig.theme, ...tenants.find(x => x.id === activeUser.tenantId)?.theme }
     const r = document.documentElement.style
     r.setProperty('--bp',       t.primaryColor)
     r.setProperty('--bp-dark',  t.darkColor)
@@ -541,7 +558,8 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
         if (apiTenants.status === 'fulfilled')           setTenants(apiTenants.value)
         if (apiConfig.status === 'fulfilled' && apiConfig.value) {
           _configLoadRef.current = true      // loaded from the server — don't write it straight back
-          setSysConfig(apiConfig.value)
+          // A new organisation has no saved theme (null) — keep the default theme instead
+          setSysConfig({ ...apiConfig.value, theme: { ...DEFAULT_CONFIG.theme, ...apiConfig.value.theme } })
           // Apply saved language to the document for correct browser rendering
           api.get<{ localeLanguage: string }>('/config/localization')
             .then(loc => { if (loc?.localeLanguage) document.documentElement.lang = loc.localeLanguage })
@@ -974,7 +992,7 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
 
   const groupedModules = CATEGORY_ORDER.map(cat => ({ cat, items:MODULE_REGISTRY.filter(m => m.category===cat && isModuleAvailable(m.key)) })).filter(g => g.items.length>0)
 
-  const activeTenantTheme = { ...sysConfig.theme, ...tenants.find(t => t.id === activeUser.tenantId)?.theme }
+  const activeTenantTheme = { ...DEFAULT_CONFIG.theme, ...sysConfig.theme,...tenants.find(t => t.id === activeUser.tenantId)?.theme }
   const sidebarLogoUrl   = activeTenantTheme.logoUrl
   const sidebarBrandName = activeTenantTheme.brandName || tenants.find(t => t.id === activeUser.tenantId)?.name || 'BOSS ERP'
   const sidebarLogoText  = activeTenantTheme.logoText  || (activeUser.tenantId === 1 ? 'BE' : sidebarBrandName.slice(0, 2).toUpperCase())

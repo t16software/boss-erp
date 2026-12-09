@@ -22,7 +22,7 @@ export default function LoginPage({ onLogin, onSignup }: Props) {
     setError('')
     setLoading(true)
     try {
-      const res = await api.post<{ token: string; user: { id: number; tenantId: number; name: string; email: string; role: string } }>(
+      const res = await api.post<{ token: string; user: { id: number; tenantId: number; name: string; email: string; role: string; mustChangePassword?: boolean } }>(
         '/auth/login',
         { email: email.trim().toLowerCase(), password },
       )
@@ -35,6 +35,7 @@ export default function LoginPage({ onLogin, onSignup }: Props) {
         tenantId:  res.user.tenantId,
         status:    'Active',
         lastLogin: new Date().toISOString().slice(0, 16),
+        mustChangePassword: res.user.mustChangePassword === true,
       }
       onLogin(appUser)
     } catch (err) {

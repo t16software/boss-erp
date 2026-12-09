@@ -14,7 +14,7 @@ import type { AppUser } from '../../types'
 
 type Props = {
   onBackToLogin: () => void
-  onLogin?: (user: AppUser) => void
+  onLogin?: (user: AppUser, tempPassword?: string) => void
 }
 
 type Step = 1 | 2 | 3 | 4
@@ -53,6 +53,7 @@ export default function OnboardPage({ onBackToLogin, onLogin }: Props) {
   })
   const [orgType, setOrgType]     = useState<string>(() => sessionStorage.getItem('ob_orgtype') ?? '')
   const [orgTypes, setOrgTypes]   = useState<OrgTypeConfig[]>([])
+  const [orgTypesLoaded, setOrgTypesLoaded] = useState(false)
   const [orgTypeEnabled, setOrgTypeEnabled] = useState(true) // from public /onboard/settings
   const [plans, setPlans]         = useState<Plan[]>([])
   const [loadingPlans, setLoadingPlans] = useState(true)
@@ -100,8 +101,13 @@ export default function OnboardPage({ onBackToLogin, onLogin }: Props) {
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState('')
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
-  const [countdown, setCountdown] = useState(30)
+  // After signup: the temporary login is shown for at least ACCESS_DELAY seconds before Continue unlocks
+  const ACCESS_DELAY = 10
+  const [countdown, setCountdown] = useState(ACCESS_DELAY)
   const countdownRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const [created, setCreated] = useState<{ token: string; user: AppUser; tempPassword: string } | null>(null)
+  const [copied, setCopied]   = useState(false)
+  useEffect(() => () => { if (countdownRef.current) clearInterval(countdownRef.current) }, [])
 
   // ── Auto-generate org code and resolve uniqueness against DB ─────────────
   const resolveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -152,7 +158,17 @@ export default function OnboardPage({ onBackToLogin, onLogin }: Props) {
       .then(r => r.ok ? r.json() as Promise<OrgTypeConfig[]> : Promise.resolve([]))
       .then(data => setOrgTypes(data))
       .catch(() => { /* fall back to empty */ })
+      .finally(() => setOrgTypesLoaded(true))
   }, [])
+
+  // No organisation types configured — skip that step instead of waiting on an empty list
+  const showOrgTypeStep = orgTypeEnabled && !(orgTypesLoaded && orgTypes.length === 0)
+  useEffect(() => {
+    if (step === 2 && !showOrgTypeStep) {
+      sessionStorage.setItem('ob_step', '3')
+      setStep(3)
+    }
+  }, [step, showOrgTypeStep])
 
   // ── Submit ────────────────────────────────────────────────────────────────
   const handleSubmit = async (e: FormEvent) => {
@@ -176,7 +192,7 @@ export default function OnboardPage({ onBackToLogin, onLogin }: Props) {
 
     setSubmitting(true)
     try {
-      const res = await api.post<{ token: string; user: { id: number; tenantId: number; name: string; email: string; role: string } }>(
+      const res = await api.post<{ token: string; tempPassword: string; user: { id: number; tenantId: number; name: string; email: string; role: string } }>(
         '/onboard',
         {
           orgName: orgName.trim(), orgCode: orgCode.toUpperCase(),
@@ -186,10 +202,11 @@ export default function OnboardPage({ onBackToLogin, onLogin }: Props) {
           planId: selectedPlan?.id ?? null,
         }
       )
-      // Store the token immediately so the user is logged in after signup
-      setToken(res.token)
-      if (onLogin) {
-        onLogin({
+      // Show the temporary login first; the session starts when the user continues
+      setCreated({
+        token: res.token,
+        tempPassword: res.tempPassword,
+        user: {
           id:        res.user.id,
           name:      res.user.name,
           email:     res.user.email,
@@ -197,24 +214,17 @@ export default function OnboardPage({ onBackToLogin, onLogin }: Props) {
           tenantId:  res.user.tenantId,
           status:    'Active',
           lastLogin: new Date().toISOString().slice(0, 16),
-        })
-        sessionStorage.removeItem('ob_step')
-        sessionStorage.removeItem('ob_plan')
-        sessionStorage.removeItem('ob_orgtype')
-        return
-      }
+          mustChangePassword: true,
+        },
+      })
       sessionStorage.removeItem('ob_step')
       sessionStorage.removeItem('ob_plan')
       sessionStorage.removeItem('ob_orgtype')
       setStep(4)
-      setCountdown(30)
+      setCountdown(ACCESS_DELAY)
       countdownRef.current = setInterval(() => {
         setCountdown(prev => {
-          if (prev <= 1) {
-            clearInterval(countdownRef.current!)
-            onBackToLogin()
-            return 0
-          }
+          if (prev <= 1) { clearInterval(countdownRef.current!); return 0 }
           return prev - 1
         })
       }, 1000)
@@ -222,6 +232,24 @@ export default function OnboardPage({ onBackToLogin, onLogin }: Props) {
       setSubmitError(err instanceof Error ? err.message : 'Signup failed. Please try again.')
     } finally {
       setSubmitting(false)
+    }
+  }
+
+  const copyPassword = () => {
+    if (!created) return
+    navigator.clipboard?.writeText(created.tempPassword)
+      .then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000) })
+      .catch(() => { /* clipboard blocked — the password is on screen */ })
+  }
+
+  // Start the (restricted) session — the app then asks for a new password
+  const continueToWorkspace = () => {
+    if (!created || countdown > 0) return
+    if (onLogin) {
+      setToken(created.token)
+      onLogin(created.user, created.tempPassword)
+    } else {
+      onBackToLogin()
     }
   }
 
@@ -344,7 +372,7 @@ export default function OnboardPage({ onBackToLogin, onLogin }: Props) {
                         onClick={() => {
                           setSelectedPlan(plan)
                           sessionStorage.setItem('ob_plan', JSON.stringify(plan))
-                          if (orgTypeEnabled) {
+                          if (showOrgTypeStep) {
                             sessionStorage.setItem('ob_step', '2')
                             setStep(2)
                           } else {
@@ -539,7 +567,7 @@ export default function OnboardPage({ onBackToLogin, onLogin }: Props) {
               </div>
             </div>
             <div className="ob-orgtype-grid">
-              {orgTypes.length === 0
+              {!orgTypesLoaded
                 ? <p className="ob-plans-sub">Loading organisation types…</p>
                 : orgTypes.map(t => (
                 <button
@@ -645,7 +673,7 @@ export default function OnboardPage({ onBackToLogin, onLogin }: Props) {
 
                 <div className="ob-form-actions">
                   <button type="button" className="ob-back-btn" onClick={() => {
-                    if (orgTypeEnabled) {
+                    if (showOrgTypeStep) {
                       sessionStorage.setItem('ob_step', '2')
                       setStep(2)
                     } else {
@@ -677,20 +705,37 @@ export default function OnboardPage({ onBackToLogin, onLogin }: Props) {
               Your organisation <strong>{orgName}</strong> has been created successfully.
               {selectedPlan && <> You're on the <strong>{selectedPlan.name}</strong> plan.</>}
             </p>
-            <p className="ob-success-email-notice">
-              📧 Check your inbox at <strong>{adminEmail}</strong> — we've sent your login password.
-            </p>
-            <p className="ob-success-redirect">
-              Redirecting to login in <strong>{countdown}</strong> second{countdown !== 1 ? 's' : ''}…
-            </p>
-            <div className="ob-redirect-bar-wrap">
-              <div
-                className="ob-redirect-bar"
-                style={{ width: `${(countdown / 30) * 100}%` }}
-              />
-            </div>
-            <button className="ob-go-login-btn" onClick={() => { clearInterval(countdownRef.current!); onBackToLogin() }}>
-              Go to Login now
+            {created && (
+              <div className="ob-cred-box">
+                <div className="ob-cred-title">Your temporary login</div>
+                <div className="ob-cred-row">
+                  <span className="ob-cred-label">Email</span>
+                  <span className="ob-cred-value">{created.user.email}</span>
+                </div>
+                <div className="ob-cred-row">
+                  <span className="ob-cred-label">Password</span>
+                  <span className="ob-cred-value ob-cred-pwd">{created.tempPassword}</span>
+                  <button type="button" className="ob-cred-copy" onClick={copyPassword}>
+                    {copied ? <><Check size={13} /> Copied</> : 'Copy'}
+                  </button>
+                </div>
+                <p className="ob-cred-note">
+                  Note it down — you'll set your own password next. It was also emailed to <strong>{created.user.email}</strong>.
+                </p>
+              </div>
+            )}
+            {countdown > 0 && (
+              <>
+                <p className="ob-success-redirect">
+                  Preparing your workspace… <strong>{countdown}</strong> second{countdown !== 1 ? 's' : ''}
+                </p>
+                <div className="ob-redirect-bar-wrap">
+                  <div className="ob-redirect-bar" style={{ width: `${((ACCESS_DELAY - countdown) / ACCESS_DELAY) * 100}%` }} />
+                </div>
+              </>
+            )}
+            <button className="ob-go-login-btn" onClick={continueToWorkspace} disabled={countdown > 0}>
+              {countdown > 0 ? `Continue in ${countdown}s` : <>Continue to your workspace <ArrowRight size={15} style={{ verticalAlign: '-3px' }} /></>}
             </button>
           </div>
         )}

@@ -1,12 +1,9 @@
 import { Router } from 'express'
 import bcrypt from 'bcryptjs'
-import jwt from 'jsonwebtoken'
 import { masterPool, poolForTenant } from '../db.js'
+import { signToken } from '../middleware/auth.js'
 
 const router = Router()
-const JWT_SECRET = process.env.JWT_SECRET
-if (!JWT_SECRET) throw new Error('JWT_SECRET environment variable is required')
-const JWT_EXPIRES = process.env.JWT_EXPIRES_IN ?? '8h'
 
 // ── Brute-force protection — 5 attempts per IP per 15 minutes (dev: 50 attempts) ─
 const MAX_ATTEMPTS = process.env.NODE_ENV === 'production' ? 5 : 50
@@ -66,7 +63,7 @@ router.post('/login', async (req, res) => {
   const db = dir[0] ? poolForTenant(dir[0].tenant_id) : masterPool
 
   const { rows } = await db.query(
-    'SELECT id, tenant_id, name, email, password_hash, role, status FROM app_users WHERE LOWER(email) = $1',
+    'SELECT id, tenant_id, name, email, password_hash, role, status, must_change_password FROM app_users WHERE LOWER(email) = $1',
     [email.toLowerCase()]
   ).catch(() => ({ rows: [] as Record<string, unknown>[] }))
 
@@ -85,16 +82,11 @@ router.post('/login', async (req, res) => {
   // update last_login
   await db.query('UPDATE app_users SET last_login = NOW() WHERE id = $1', [user.id])
 
-  const token = jwt.sign(
-    { userId: user.id, tenantId: user.tenant_id, name: user.name, role: user.role, email: user.email },
-    JWT_SECRET,
-    { expiresIn: JWT_EXPIRES } as jwt.SignOptions
-  )
-
-  res.json({
-    token,
-    user: { id: user.id, tenantId: user.tenant_id, name: user.name, email: user.email, role: user.role },
-  })
+  const sessionUser = {
+    id: user.id as number, tenantId: user.tenant_id as number, name: user.name as string,
+    email: user.email as string, role: user.role as string, mustChangePassword: user.must_change_password === true,
+  }
+  res.json({ token: signToken(sessionUser), user: sessionUser })
 })
 
 /** POST /api/auth/logout  (client just discards the token — here for audit log hook) */

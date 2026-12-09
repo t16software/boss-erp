@@ -192,6 +192,8 @@ export type AppUser = {
   tenantId: number
   status: 'Active' | 'Inactive'
   lastLogin?: string
+  /** Signed in with a generated password — must set their own before using the app */
+  mustChangePassword?: boolean
 }
 
 export type RoleDefinition = {

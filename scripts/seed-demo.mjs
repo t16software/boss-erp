@@ -90,12 +90,13 @@ const ob = await post('/onboard', {
   orgName: 'Demo Traders Pvt Ltd', orgCode: 'DEMO', currency: 'INR', timezone: 'Asia/Kolkata',
   adminName: 'Demo Admin', adminEmail: EMAIL, adminPhone: '+91 98400 12345', planId,
 })
-const T = ob.token, tid = ob.user.tenantId
+const tid = ob.user.tenantId
 console.log(`Demo tenant ${tid} created`)
 
-// Known password for the demo login
 const tdb = client(tenantDb(tid)); await tdb.connect()
-await tdb.query('UPDATE app_users SET password_hash = $1 WHERE email = $2', [await bcrypt.hash(PASSWORD, 12), EMAIL])
+// Known password for the demo login — no forced change, and a full session for the API calls below
+await tdb.query('UPDATE app_users SET password_hash = $1, must_change_password = FALSE WHERE email = $2', [await bcrypt.hash(PASSWORD, 12), EMAIL])
+const T = (await post('/auth/login', { email: EMAIL, password: PASSWORD })).token
 // Put the kept branding back (logo / theme on the organisation, brand kit + document designs in its settings)
 if (keptTheme || keptTemplates) {
   const m = client(); await m.connect()

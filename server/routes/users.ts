@@ -2,7 +2,7 @@ import { Router } from 'express'
 import bcrypt from 'bcryptjs'
 import { randomBytes } from 'crypto'
 import pool, { masterPool, poolForTenant, currentTenantId, PLATFORM_TENANT_ID } from '../db.js'
-import { authenticate, requireRole } from '../middleware/auth.js'
+import { authenticate, requireRole, signToken } from '../middleware/auth.js'
 import { toCamel } from '../lib/transform.js'
 import { sendPasswordResetEmail } from '../lib/mailer.js'
 import { limitUsers } from '../middleware/planLimits.js'
@@ -82,9 +82,14 @@ router.post('/me/password', async (req, res, next) => {
     if (!rows[0]) { res.status(404).json({ error: 'User not found' }); return }
     const valid = await bcrypt.compare(currentPassword, rows[0].password_hash as string)
     if (!valid) { res.status(400).json({ error: 'Current password is incorrect' }); return }
+    if (await bcrypt.compare(newPassword, rows[0].password_hash as string)) {
+      res.status(400).json({ error: 'Choose a password different from the current one' }); return
+    }
     const hash = await bcrypt.hash(newPassword, BCRYPT_ROUNDS)
-    await pool.query('UPDATE app_users SET password_hash = $1 WHERE id = $2', [hash, userId])
-    res.json({ ok: true })
+    await pool.query('UPDATE app_users SET password_hash = $1, must_change_password = FALSE WHERE id = $2', [hash, userId])
+    // Fresh, unrestricted session (replaces a temporary-password token)
+    const u = req.user!
+    res.json({ ok: true, token: signToken({ id: u.userId, tenantId: u.tenantId, name: u.name ?? u.email, role: u.role, email: u.email }) })
   } catch (err) { next(err) }
 })
 
@@ -108,7 +113,7 @@ router.post('/:id/reset-password', requireRole('Super Admin', 'Admin'), async (r
 
     const newPassword = generatePassword()
     const hash = await bcrypt.hash(newPassword, BCRYPT_ROUNDS)
-    await pool.query('UPDATE app_users SET password_hash = $1 WHERE id = $2', [hash, user.id])
+    await pool.query('UPDATE app_users SET password_hash = $1, must_change_password = TRUE WHERE id = $2', [hash, user.id])
 
     sendPasswordResetEmail({
       to: user.email as string,
