@@ -10615,16 +10615,20 @@ button.tpl-size:hover:not(:disabled) { background: var(--bp-tint, #f4f6ff); colo
 @keyframes sbskel { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }
 
 /* ── Full-page loader while the app prepares (menus, installed extensions, data) ── */
-.app-boot { position: fixed; inset: 0; display: grid; place-items: center; background: var(--bg, #f6f7fb); z-index: 9999; }
-.app-boot-card { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 24px; animation: app-boot-in .25s ease-out; }
-.app-boot-logo { max-height: 56px; max-width: 220px; object-fit: contain; }
-.app-boot-mark { width: 56px; height: 56px; border-radius: 14px; display: grid; place-items: center; background: var(--bp); color: #fff; font-weight: 700; font-size: 20px; letter-spacing: .5px; }
-.app-boot-name { font-size: 17px; font-weight: 600; color: var(--text-primary, #1f2937); }
-.app-boot-bar { width: 220px; height: 4px; border-radius: 4px; background: var(--bp-light, #e5e7eb); overflow: hidden; }
-.app-boot-bar > span { display: block; height: 100%; background: var(--bp); border-radius: 4px; transition: width .4s ease; }
+.app-boot { position: fixed; inset: 0; display: grid; place-items: center; background: var(--bg, #f6f7fb); z-index: 9999; transition: opacity .22s ease; }
+.app-boot.is-leaving { opacity: 0; pointer-events: none; }
+.app-boot-card { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 24px; }
+.app-boot-spinner { width: 76px; height: 76px; display: block; filter: drop-shadow(0 8px 18px rgba(30,27,110,0.28)); }
+.app-boot-spinner .ab-ring { transform-origin: 50px 50px; transform-box: view-box; }
+.ab-ring-outer { animation: ab-spin 1.4s linear infinite; }
+.ab-ring-mid   { animation: ab-spin 2.2s linear infinite reverse; }
+.ab-ring-inner { animation: ab-spin 3.2s linear infinite; }
+.app-boot-spinner .ab-core-glow { transform-origin: 50px 50px; transform-box: view-box; animation: ab-glow 1.4s ease-in-out infinite; }
+@keyframes ab-spin { to { transform: rotate(360deg); } }
+@keyframes ab-glow { 0%, 100% { opacity: 0.35; transform: scale(0.9); } 50% { opacity: 1; transform: scale(1.15); } }
 .app-boot-text { font-size: 13px; color: var(--text-muted, #6b7280); }
-@keyframes app-boot-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .app-boot-card { animation: none; } .app-boot-bar > span { transition: none; } }
+/* Reduced motion: keep one slow turn so it still reads as loading */
+@media (prefers-reduced-motion: reduce) { .ab-ring-mid, .ab-ring-inner, .app-boot-spinner .ab-core-glow { animation: none; } .ab-ring-outer { animation-duration: 3s; } }
 
 /* ── Brand area with an uploaded logo: the logo alone, centred (square or landscape) ── */
 .topbar-brand.has-logo { justify-content: center; position: relative; }

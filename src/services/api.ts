@@ -6,6 +6,22 @@
 const BASE      = import.meta.env.VITE_API_BASE_URL ?? '/api'
 const TOKEN_KEY = 'freerp_jwt'
 
+// ─── API activity ──────────────────────────────────────────────────────────────
+// How many API calls are in flight right now (through `api` or a page's own fetch). The start-up
+// loader waits for this to reach zero, so the first page appears with its content already loaded.
+let inFlight = 0
+/** Number of API requests currently in flight */
+export const apiInFlight = () => inFlight
+if (typeof window !== 'undefined' && typeof window.fetch === 'function') {
+  const nativeFetch = window.fetch.bind(window)
+  window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    if (!url.includes('/api/')) return nativeFetch(input, init)
+    inFlight++
+    return nativeFetch(input, init).finally(() => { inFlight-- })
+  }
+}
+
 export const getToken   = (): string   => localStorage.getItem(TOKEN_KEY) ?? ''
 export const setToken   = (t: string)  => localStorage.setItem(TOKEN_KEY, t)
 export const clearToken = ()           => localStorage.removeItem(TOKEN_KEY)

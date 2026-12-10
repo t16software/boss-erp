@@ -53,7 +53,7 @@ import {
 import type { ModuleKey, ModuleManifest, CoaAccount, LedgerEntry, Branch, AppUser, Tenant, Document, DocFolder, DocLinkedModule, Notification, SystemConfig, SalesOrder, Vendor, VendorGroupDef, Customer, CustomerGroupDef, Product, ProductCategory, PurchaseFlowData, SalesFlowData, InventoryData, PosOrder, PosConfig, PosCashSession, PosCounter, ExtensionConfig, Plan, RoleRecord } from './types'
 import { ROLE_PERMISSIONS, can } from './services/rbac'
 import { DEFAULT_CONFIG, DEFAULT_VENDOR_GROUPS, DEFAULT_CUSTOMER_GROUPS } from './services/store'
-import { api, getToken, clearToken, decodeJwt } from './services/api'
+import { api, apiInFlight, getToken, clearToken, decodeJwt } from './services/api'
 import { loadCustomTranslations } from './i18n'
 import { applyLanguage, applyTheme, effectiveTheme, readLook, saveLook } from './services/lookCache'
 import LoginPage    from './modules/auth/LoginPage'
@@ -441,7 +441,7 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
   const flagsLiveRef = useRef(false)
   // A very slow server never keeps the app behind the loader: after a while open it with what we have
   const [bootTimedOut, setBootTimedOut] = useState(false)
-  useEffect(() => { const id = window.setTimeout(() => setBootTimedOut(true), 12000); return () => window.clearTimeout(id) }, [])
+  useEffect(() => { const id = window.setTimeout(() => setBootTimedOut(true), 15000); return () => window.clearTimeout(id) }, [])
   useEffect(() => {
     let alive = true
     void Promise.allSettled([
@@ -992,9 +992,38 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
   const moduleAccess = menuLoaded || !menuCache ? liveModuleAccess : { ...liveModuleAccess, ...menuCache.access }
   const menuFlags = menuLoaded || !menuCache ? enabledModules : { ...enabledModules, ...menuCache.flags }
   const menuReady = menuLoaded || bootTimedOut
-  /** First open: wait for the menus and the main data, so the first page drawn is complete */
-  const [booted, setBooted] = useState(false)
-  useEffect(() => { if (!booted && ((menuLoaded && !dataLoading) || bootTimedOut)) setBooted(true) }, [booted, menuLoaded, dataLoading, bootTimedOut])
+  /**
+   * First open: the loader stays until the page underneath is completely ready — menus and main
+   * data loaded, the page's own requests finished, no placeholders, fonts and images in. Checked
+   * for a short quiet spell so a page that starts a second request right after the first isn't
+   * shown half-done. A slow server never keeps it up longer than the time limit.
+   */
+  const [bootPhase, setBootPhase] = useState<'loading' | 'leaving' | 'done'>('loading')
+  useEffect(() => {
+    if (bootPhase !== 'loading') return
+    if (bootTimedOut) { setBootPhase('leaving'); return }
+    if (!menuLoaded || dataLoading) return
+    let quietSince = 0
+    const id = window.setInterval(() => {
+      const shell = document.querySelector('.app-shell')
+      const busy = !shell
+        || apiInFlight() > 0
+        || !!shell.querySelector('.ske-root, [aria-busy="true"]')
+        || document.fonts?.status === 'loading'
+        || [...shell.querySelectorAll<HTMLImageElement>('img')].some(i => !i.complete && i.loading !== 'lazy')
+      const now = performance.now()
+      if (busy) { quietSince = 0; return }
+      if (!quietSince) quietSince = now
+      if (now - quietSince >= 300) setBootPhase('leaving')
+    }, 80)
+    return () => window.clearInterval(id)
+  }, [bootPhase, menuLoaded, dataLoading, bootTimedOut])
+  // Fade the loader out, then remove it
+  useEffect(() => {
+    if (bootPhase !== 'leaving') return
+    const id = window.setTimeout(() => setBootPhase('done'), 240)
+    return () => window.clearTimeout(id)
+  }, [bootPhase])
   useEffect(() => {
     if (!menuLoaded) return
     try { localStorage.setItem(menuCacheKey, JSON.stringify({ access: liveModuleAccess, flags: enabledModules, ext: extensionConfigs })) } catch { /* private mode */ }
@@ -1182,20 +1211,43 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
     dataLoading,
   } as const
 
-  if (!booted) return (
-    <div className="app-boot" role="status" aria-live="polite">
+  const bootLoader = (
+    <div className={`app-boot${bootPhase === 'leaving' ? ' is-leaving' : ''}`} role="status" aria-live="polite" aria-hidden={bootPhase === 'leaving'}>
       <div className="app-boot-card">
-        {sidebarLogoUrl
-          ? <img className="app-boot-logo" src={sidebarLogoUrl} alt={sidebarBrandName}/>
-          : <div className="app-boot-mark">{sidebarLogoText}</div>}
-        <div className="app-boot-name">{sidebarBrandName}</div>
-        <div className="app-boot-bar"><span style={{ width: menuLoaded ? (dataLoading ? '70%' : '100%') : '30%' }}/></div>
-        <div className="app-boot-text">{menuLoaded ? 'Loading your data…' : 'Preparing your workspace…'}</div>
+        {/* Animated loader drawn in the app icon's style (favicon): blue disc, spinning ring segments, glowing core */}
+        <svg className="app-boot-spinner" viewBox="0 0 100 100" aria-hidden="true">
+          <defs>
+            <radialGradient id="abDisc" cx="50%" cy="45%" r="60%">
+              <stop offset="0%" stopColor="#2563eb"/><stop offset="60%" stopColor="#1e40af"/><stop offset="100%" stopColor="#1e1b6e"/>
+            </radialGradient>
+            <linearGradient id="abArc" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#7dd3fc"/><stop offset="100%" stopColor="#38bdf8" stopOpacity="0.35"/>
+            </linearGradient>
+          </defs>
+          <circle cx="50" cy="50" r="48" fill="url(#abDisc)"/>
+          <g className="ab-ring ab-ring-outer">
+            <circle cx="50" cy="50" r="40" fill="none" stroke="url(#abArc)" strokeWidth="3.2" strokeLinecap="round" strokeDasharray="44 19"/>
+          </g>
+          <g className="ab-ring ab-ring-mid">
+            <circle cx="50" cy="50" r="30" fill="none" stroke="#60a5fa" strokeOpacity="0.85" strokeWidth="2.6" strokeLinecap="round" strokeDasharray="22 12 8 12"/>
+          </g>
+          <g className="ab-ring ab-ring-inner">
+            <circle cx="50" cy="50" r="21" fill="none" stroke="#93c5fd" strokeOpacity="0.55" strokeWidth="1.6" strokeDasharray="6 6"/>
+          </g>
+          <circle className="ab-core-glow" cx="50" cy="50" r="13" fill="#38bdf8" fillOpacity="0.35"/>
+          <circle cx="50" cy="50" r="10" fill="none" stroke="#fff" strokeWidth="3.4"/>
+        </svg>
+        <div className="app-boot-text">Loading…</div>
       </div>
     </div>
   )
+  // Until the menus are known nothing else is drawn (a page could otherwise redirect while the
+  // installed extensions are still unknown); then the page loads underneath the loader
+  // The loader is always the second child of the same fragment, so it is ONE element for the whole
+  // start-up (menus → data → page) — never re-created, so its animation never restarts or jumps
+  if (!menuReady) return <>{null}{bootLoader}</>
 
-  return (
+  return (<>
     <ShellContext.Provider value={shellContextValue}>
     <div className={`app-shell${sidebarHidden ? ' sidebar-hidden' : ''}${isSidebarCollapsed ? ' sidebar-collapsed' : ''}${effectiveModule === 'pos' || pathKey === 'pos' ? ' pos-mode' : ''}${effectiveModule === 'documents' ? ' drive-mode' : ''}${effectiveModule === 'extensions' ? ' extensions-mode' : ''}${workspaceMode && SIDEBAR_TAB_MODULES.includes(effectiveModule) ? ' workspace-mode' : ''}${uiPrefs.showSummary ? '' : ' hide-summaries'}`}>
       <div className={isSidebarOpen ? 'sidebar-overlay show' : 'sidebar-overlay'} onClick={() => setIsSidebarOpen(false)} />
@@ -1874,7 +1926,8 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
       </Suspense>
     </div>
     </ShellContext.Provider>
-  )
+    {bootPhase !== 'done' && bootLoader}
+  </>)
 }
 
 export default App
