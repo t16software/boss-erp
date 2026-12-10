@@ -45,9 +45,21 @@ export async function ensureTenantDatabase(
   const name = tenantDbName(tenantId)
   let created = false
   if (!(await tenantDatabaseExists(tenantId))) {
-    await masterPool.query(`CREATE DATABASE ${quoteIdent(name)}`)
-    created = true
-    log(`Created database ${name}`)
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await masterPool.query(`CREATE DATABASE ${quoteIdent(name)}`)
+        created = true
+        log(`Created database ${name}`)
+        break
+      } catch (err) {
+        const code = (err as { code?: string }).code
+        // Created at the same moment by another server / the migrate job — use it
+        if (code === '42P04') break
+        // Another database is being created from the template right now (two sign-ups at once) — retry
+        if (code === '55006' && attempt < 5) { await new Promise(r => setTimeout(r, 400 * attempt)); continue }
+        throw err
+      }
+    }
   }
   const client = await poolForTenant(tenantId).connect()
   try {

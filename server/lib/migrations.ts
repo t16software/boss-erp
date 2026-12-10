@@ -38,40 +38,68 @@ async function loadMigration(file: string) {
   return import(pathToFileURL(path.join(MIGRATIONS_DIR, file)).href)
 }
 
+/**
+ * One runner per database at a time: two servers starting together (rolling deploy, replicas)
+ * would otherwise both apply the same migration. Advisory locks are per database.
+ */
+const LOCK_SQL   = `SELECT pg_advisory_lock(hashtext('boss:migrations'))`
+const UNLOCK_SQL = `SELECT pg_advisory_unlock(hashtext('boss:migrations'))`
+
+/**
+ * How long a migration may wait for a table lock. While the app is serving traffic, an ALTER
+ * waiting behind a long query would make every new query on that table queue behind it —
+ * better to fail fast (the deploy retries) than to stall the live site.
+ */
+const LOCK_TIMEOUT = /^\d+(ms|s|min)?$/.test(process.env.MIGRATION_LOCK_TIMEOUT ?? '') ? process.env.MIGRATION_LOCK_TIMEOUT! : '30s'
+
+async function withMigrationLock<T>(client: PoolClient, fn: () => Promise<T>): Promise<T> {
+  await client.query(LOCK_SQL)
+  try { return await fn() } finally { await client.query(UNLOCK_SQL).catch(() => {}) }
+}
+
 /** Apply all pending migrations. Returns the filenames applied. */
 export async function migrateUp(client: PoolClient, log: (msg: string) => void = () => {}): Promise<string[]> {
-  await ensureMigrationsTable(client)
-  const { rows } = await client.query<{ filename: string }>('SELECT filename FROM _migrations ORDER BY id')
-  const applied = new Set(rows.map(r => baseName(r.filename)))
-  const pending = getMigrationFiles().filter(f => !applied.has(baseName(f)))
-  if (pending.length === 0) return []
+  return withMigrationLock(client, async () => {
+    await ensureMigrationsTable(client)
+    // Read what is applied only after taking the lock — another runner may have just finished
+    const { rows } = await client.query<{ filename: string }>('SELECT filename FROM _migrations ORDER BY id')
+    const applied = new Set(rows.map(r => baseName(r.filename)))
+    const pending = getMigrationFiles().filter(f => !applied.has(baseName(f)))
+    if (pending.length === 0) return []
 
-  const { rows: b } = await client.query<{ max: number | null }>('SELECT MAX(batch) AS max FROM _migrations')
-  const batch = (b[0].max ?? 0) + 1
-  log(`Running batch ${batch} — ${pending.length} migration(s):`)
+    const { rows: b } = await client.query<{ max: number | null }>('SELECT MAX(batch) AS max FROM _migrations')
+    const batch = (b[0].max ?? 0) + 1
+    log(`Running batch ${batch} — ${pending.length} migration(s):`)
 
-  for (const file of pending) {
-    const mod = await loadMigration(file)
-    if (typeof mod.up !== 'function') {
-      throw new Error(`Migration ${file} must export an "up" function`)
+    for (const file of pending) {
+      const mod = await loadMigration(file)
+      if (typeof mod.up !== 'function') {
+        throw new Error(`Migration ${file} must export an "up" function`)
+      }
+      const started = Date.now()
+      await client.query('BEGIN')
+      try {
+        await client.query(`SET LOCAL lock_timeout = '${LOCK_TIMEOUT}'`)
+        await mod.up(client)
+        await client.query('INSERT INTO _migrations (filename, batch) VALUES ($1, $2)', [file, batch])
+        await client.query('COMMIT')
+        log(`  ✓ ${file} (${Date.now() - started} ms)`)
+      } catch (err) {
+        await client.query('ROLLBACK')
+        log(`  ✗ ${file} — rolled back, nothing from this migration was applied`)
+        throw err
+      }
     }
-    await client.query('BEGIN')
-    try {
-      await mod.up(client)
-      await client.query('INSERT INTO _migrations (filename, batch) VALUES ($1, $2)', [file, batch])
-      await client.query('COMMIT')
-      log(`  ✓ ${file}`)
-    } catch (err) {
-      await client.query('ROLLBACK')
-      log(`  ✗ ${file}`)
-      throw err
-    }
-  }
-  return pending
+    return pending
+  })
 }
 
 /** Roll back the most recent batch. Returns the filenames rolled back. */
 export async function migrateDown(client: PoolClient, log: (msg: string) => void = () => {}): Promise<string[]> {
+  return withMigrationLock(client, () => rollbackLastBatch(client, log))
+}
+
+async function rollbackLastBatch(client: PoolClient, log: (msg: string) => void): Promise<string[]> {
   await ensureMigrationsTable(client)
   const { rows: b } = await client.query<{ max: number | null }>('SELECT MAX(batch) AS max FROM _migrations')
   const lastBatch = b[0].max ?? 0

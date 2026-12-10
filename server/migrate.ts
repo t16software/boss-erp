@@ -26,12 +26,28 @@ async function runUp() {
     client.release()
   }
 
-  for (const id of await listTenantIds()) {
+  // One organisation's failure must not leave the others un-migrated: carry on, then report and
+  // exit non-zero so the deploy stops (the failed migration was rolled back — that DB is unchanged)
+  const failed: { id: number; error: string }[] = []
+  const ids = await listTenantIds()
+  for (const id of ids) {
     console.log(`\n[tenant ${id}] ${tenantDbName(id)}`)
-    // Creates the DB if missing, migrates it and syncs the tenant row
-    await ensureTenantDatabase(id, log)
+    try {
+      // Creates the DB if missing, migrates it and syncs the tenant row
+      let any = false
+      await ensureTenantDatabase(id, msg => { any = true; log(msg) })
+      if (!any) console.log('  ✓ up to date')
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err)
+      console.error(`  ✗ ${error}`)
+      failed.push({ id, error })
+    }
   }
-  console.log('\nMigration complete.\n')
+  if (failed.length) {
+    throw new Error(`${failed.length} of ${ids.length} organisation database(s) failed: ` +
+      failed.map(f => `tenant ${f.id} (${f.error})`).join('; '))
+  }
+  console.log(`\nMigration complete — master + ${ids.length} organisation database(s).\n`)
 }
 
 async function runDown() {
@@ -58,6 +74,12 @@ async function runDown() {
 }
 
 const isRollback = process.argv.includes('--rollback')
+
+// Rolling back drops tables / columns and the data in them — never by accident in production
+if (isRollback && process.env.NODE_ENV === 'production' && process.env.MIGRATE_ROLLBACK_CONFIRM !== 'yes') {
+  console.error('\n[MIGRATION] Refusing to roll back in production: it deletes data. Take a backup, then re-run with MIGRATE_ROLLBACK_CONFIRM=yes.\n')
+  process.exit(1)
+}
 
 ;(isRollback ? runDown() : runUp())
   .then(() => process.exit(0))
