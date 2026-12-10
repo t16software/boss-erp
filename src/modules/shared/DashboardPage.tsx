@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import {
-  TrendingUp, TrendingDown, Receipt, ShoppingCart, ArrowDownLeft, ArrowUpRight,
+  Receipt, ShoppingCart, ArrowDownLeft, ArrowUpRight,
   AlertTriangle, AlertCircle, PackageX, FileClock, CheckCircle2, ChevronRight,
   Users, Truck, Package, Boxes, ShoppingBag, IndianRupee,
 } from 'lucide-react'
@@ -14,6 +14,8 @@ import type {
   InventoryData, Customer, Vendor, CoaAccount, LedgerEntry, PosOrder,
 } from '../../types'
 import './DashboardPage.css'
+import { Delta, Sparkline, StatCard, Card, LegendDot, StatusPill } from './dashboardParts'
+import { num, fmt, fmtN, fmtShort, pctChange, rupeeTooltip } from './dashboardFormat'
 
 interface Props {
   salesOrders:       SalesOrder[]
@@ -34,16 +36,6 @@ const C_SALES    = '#4f46e5'
 const C_PURCHASE = '#f59e0b'
 const C_GST      = '#10b981'
 
-const num  = (v: unknown) => Number(v) || 0
-const fmt  = (v: unknown) => num(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-const fmtN = (v: unknown) => num(v).toLocaleString('en-IN')
-/** Compact rupee for headline numbers: ₹1.2L, ₹3.4Cr */
-function fmtShort(v: number) {
-  const a = Math.abs(v), sign = v < 0 ? '-' : ''
-  if (a >= 1e7) return `${sign}₹${(a / 1e7).toFixed(2)}Cr`
-  if (a >= 1e5) return `${sign}₹${(a / 1e5).toFixed(2)}L`
-  return `${sign}₹${fmt(a)}`
-}
 const isoDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
 // ─── Period filter ─────────────────────────────────────────────────────────────
@@ -79,89 +71,6 @@ const inRange = (date: string, r: Range) => {
   return d >= r.from && d <= r.to
 }
 
-function pctChange(cur: number, prev: number): number | null {
-  if (prev === 0) return cur === 0 ? 0 : null
-  return ((cur - prev) / Math.abs(prev)) * 100
-}
-
-// ─── Small building blocks ─────────────────────────────────────────────────────
-function Delta({ value, label, invert = false }: { value: number | null; label: string; invert?: boolean }) {
-  if (value === null) return <span className="db-delta neutral">New vs {label}</span>
-  const up = value >= 0
-  const good = invert ? !up : up
-  return (
-    <span className={`db-delta ${value === 0 ? 'neutral' : good ? 'good' : 'bad'}`}>
-      {up ? <TrendingUp size={12}/> : <TrendingDown size={12}/>}
-      {Math.abs(value).toFixed(1)}% <span className="db-delta-label">vs {label}</span>
-    </span>
-  )
-}
-
-function Sparkline({ data, color, id }: { data: number[]; color: string; id: string }) {
-  const series = data.map((v, i) => ({ i, v }))
-  return (
-    <div className="db-spark" aria-hidden>
-      <ResponsiveContainer width="100%" height={36}>
-        <AreaChart data={series} margin={{ top: 2, right: 0, left: 0, bottom: 0 }}>
-          <defs>
-            <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%"   stopColor={color} stopOpacity={0.25}/>
-              <stop offset="100%" stopColor={color} stopOpacity={0}/>
-            </linearGradient>
-          </defs>
-          <Area type="monotone" dataKey="v" stroke={color} strokeWidth={1.6} fill={`url(#${id})`} dot={false} isAnimationActive={false}/>
-        </AreaChart>
-      </ResponsiveContainer>
-    </div>
-  )
-}
-
-interface StatCardProps {
-  icon: React.ReactNode
-  tone: 'indigo' | 'amber' | 'green' | 'violet' | 'rose'
-  label: string
-  value: string
-  sub: React.ReactNode
-  delta?: React.ReactNode
-  spark?: React.ReactNode
-}
-/** Summary card — display only */
-function StatCard({ icon, tone, label, value, sub, delta, spark }: StatCardProps) {
-  return (
-    <div className={`db-stat tone-${tone}`}>
-      <div className="db-stat-head">
-        <span className="db-stat-icon">{icon}</span>
-        <span className="db-stat-label">{label}</span>
-      </div>
-      <div className="db-stat-value">{value}</div>
-      <div className="db-stat-foot">
-        <div className="db-stat-meta">
-          {delta}
-          <span className="db-stat-sub">{sub}</span>
-        </div>
-        {spark}
-      </div>
-    </div>
-  )
-}
-
-function Card({ title, subtitle, action, children, className = '' }: {
-  title: string; subtitle?: string; action?: React.ReactNode; children: React.ReactNode; className?: string
-}) {
-  return (
-    <section className={`db-card ${className}`}>
-      <header className="db-card-head">
-        <div>
-          <h3 className="db-card-title">{title}</h3>
-          {subtitle && <p className="db-card-sub">{subtitle}</p>}
-        </div>
-        {action}
-      </header>
-      {children}
-    </section>
-  )
-}
-
 function GlanceItem({ tone, icon, label, onClick, children }: {
   tone: string; icon: React.ReactNode; label: string; onClick: () => void; children: React.ReactNode
 }) {
@@ -176,18 +85,6 @@ function GlanceItem({ tone, icon, label, onClick, children }: {
   )
 }
 
-function LegendDot({ color, label }: { color: string; label: string }) {
-  return <span className="db-legend-item"><span className="db-legend-dot" style={{ background: color }}/>{label}</span>
-}
-
-const STATUS_TONE: Record<string, string> = {
-  Paid: 'green', Overdue: 'red', Posted: 'indigo', Draft: 'gray', Cancelled: 'gray',
-}
-function StatusPill({ status }: { status: string }) {
-  return <span className={`db-pill ${STATUS_TONE[status] ?? 'gray'}`}>{status}</span>
-}
-
-const rupeeTooltip = (v: unknown) => [`₹${typeof v === 'number' ? v.toLocaleString('en-IN') : v}`, undefined] as [string, undefined]
 
 // ─── Page ──────────────────────────────────────────────────────────────────────
 export default function DashboardPage({

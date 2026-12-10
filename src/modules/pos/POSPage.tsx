@@ -3,13 +3,21 @@ import JsBarcode from 'jsbarcode'
 import {
   Search, X, Plus, Minus, Trash2, CreditCard, Banknote, Smartphone,
   User, Clock, CheckCircle2, Receipt, ShoppingBag, Tag, Printer,
-  BarChart2, Percent, FileText, TrendingUp, Barcode,
+  BarChart2, Percent, FileText, Barcode,
   Settings, Save, Split, IndianRupee, LayoutDashboard,
   Maximize2, Minimize2, Monitor, Eye, Keyboard, Monitor as CounterIcon,
 } from 'lucide-react'
 import { useShell } from '../../contexts/ShellContext'
 import type { Product, ProductCategory, Customer, PosOrder, PosCartItem, PosPaymentMethod, PosConfig, PosCashSession, PosCounter } from '../../types'
 import { localToday } from '../../services/dates'
+import PosDashboard from './PosDashboard'
+
+/** Local calendar day of an order (dates are stored as UTC timestamps) */
+const localDay = (iso: string) => {
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? iso.slice(0, 10)
+    : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
 import { api } from '../../services/api'
 
 type Props = {
@@ -594,29 +602,9 @@ export default function POSPage({
   }, [tenantOrders, histSearch, histStatusFilter])
 
   const todayStr       = localToday()
-  const todayOrders    = useMemo(() => tenantOrders.filter(o => o.status === 'Paid' && o.date.startsWith(todayStr)), [tenantOrders, todayStr])
+  const todayOrders    = useMemo(() => tenantOrders.filter(o => o.status === 'Paid' && localDay(o.date) === todayStr), [tenantOrders, todayStr])
   const todaySales     = todayOrders.reduce((s, o) => s + o.grandTotal, 0)
-  const todayItems     = todayOrders.reduce((s, o) => s + (o.items ?? []).reduce((c, i) => c + i.qty, 0), 0)
-  const todayAvgTicket = todayOrders.length > 0 ? todaySales / todayOrders.length : 0
 
-  const payBreakdown = useMemo(() => {
-    const methods: PosPaymentMethod[] = ['Cash', 'Card', 'UPI', 'Credit']
-    return methods.map(m => ({
-      method: m,
-      count: todayOrders.filter(o => o.paymentMethod === m).length,
-      total: todayOrders.filter(o => o.paymentMethod === m).reduce((s, o) => s + o.grandTotal, 0),
-    })).filter(b => b.count > 0)
-  }, [todayOrders])
-
-  const topProducts = useMemo(() => {
-    const map: Record<number, { name: string; qty: number; revenue: number }> = {}
-    todayOrders.forEach(o => (o.items ?? []).forEach(it => {
-      if (!map[it.productId]) map[it.productId] = { name: it.productName, qty: 0, revenue: 0 }
-      map[it.productId].qty     += it.qty
-      map[it.productId].revenue += it.total
-    }))
-    return Object.values(map).sort((a, b) => b.revenue - a.revenue).slice(0, 5)
-  }, [todayOrders])
 
   return (
     <div className="pos-shell">
@@ -1063,82 +1051,7 @@ export default function POSPage({
       {/* ════════ DASHBOARD ═══════════════════════════════════════════════ */}
       {view === 'dashboard' && (
         <div className="pos-dashboard">
-          <div className="pos-dash-section-title">Today's Shift Summary</div>
-          <div className="pos-dash-kpis">
-            <div className="pos-dash-kpi">
-              <div className="pos-dash-kpi-icon" style={{ background:'#dcfce7', color:'#16a34a' }}><TrendingUp size={20}/></div>
-              <div className="pos-dash-kpi-body"><div className="pos-dash-kpi-val">{fmtCurrency(todaySales)}</div><div className="pos-dash-kpi-label">Total Revenue</div></div>
-            </div>
-            <div className="pos-dash-kpi">
-              <div className="pos-dash-kpi-icon" style={{ background:'#dbeafe', color:'#2563eb' }}><Receipt size={20}/></div>
-              <div className="pos-dash-kpi-body"><div className="pos-dash-kpi-val">{todayOrders.length}</div><div className="pos-dash-kpi-label">Transactions</div></div>
-            </div>
-            <div className="pos-dash-kpi">
-              <div className="pos-dash-kpi-icon" style={{ background:'#fef9c3', color:'#ca8a04' }}><ShoppingBag size={20}/></div>
-              <div className="pos-dash-kpi-body"><div className="pos-dash-kpi-val">{todayItems}</div><div className="pos-dash-kpi-label">Items Sold</div></div>
-            </div>
-            <div className="pos-dash-kpi">
-              <div className="pos-dash-kpi-icon" style={{ background:'#ede9fe', color:'#7c3aed' }}><Tag size={20}/></div>
-              <div className="pos-dash-kpi-body"><div className="pos-dash-kpi-val">{fmtCurrency(todayAvgTicket)}</div><div className="pos-dash-kpi-label">Avg Ticket</div></div>
-            </div>
-          </div>
-
-          <div className="pos-dash-row">
-            <div className="pos-dash-card">
-              <div className="pos-dash-card-title">Payment Methods</div>
-              {payBreakdown.length === 0 ? <div className="pos-dash-empty">No transactions today</div> : (
-                <div className="pos-dash-pay-list">
-                  {payBreakdown.map(b => (
-                    <div key={b.method} className="pos-dash-pay-row">
-                      <span className="pos-pay-method-badge">{b.method}</span>
-                      <div className="pos-dash-pay-bar-wrap">
-                        <div className="pos-dash-pay-bar" style={{ width:`${(b.total/todaySales)*100}%` }}/>
-                      </div>
-                      <span className="pos-dash-pay-pct">{Math.round((b.total/todaySales)*100)}%</span>
-                      <span className="pos-dash-pay-amt">{fmtCurrency(b.total)}</span>
-                      <span className="pos-dash-pay-count">{b.count} orders</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-            <div className="pos-dash-card">
-              <div className="pos-dash-card-title">Top Products Today</div>
-              {topProducts.length === 0 ? <div className="pos-dash-empty">No sales today</div> : (
-                <table className="pos-dash-top-table">
-                  <thead><tr><th>#</th><th>Product</th><th className="pos-th-right">Qty</th><th className="pos-th-right">Revenue</th></tr></thead>
-                  <tbody>
-                    {topProducts.map((p, i) => (
-                      <tr key={p.name}>
-                        <td className="pos-dash-rank">{i+1}</td>
-                        <td>{p.name}</td>
-                        <td className="pos-td-right">{p.qty}</td>
-                        <td className="pos-td-right pos-hist-total">{fmtCurrency(p.revenue)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-            </div>
-          </div>
-
-          <div className="pos-dash-card pos-dash-recent-card">
-            <div className="pos-dash-card-title">Recent Orders</div>
-            {todayOrders.length === 0 ? <div className="pos-dash-empty">No orders today</div> : (
-              <div className="pos-dash-recent-list">
-                {todayOrders.slice(0, 8).map(o => (
-                  <div key={o.id} className="pos-dash-recent-row" onClick={() => setReceiptOrder(o)}>
-                    <span className="pos-hist-orderno">{o.orderNo}</span>
-                    <span className="pos-dash-recent-cust">{o.customerName}</span>
-                    <span className="pos-pay-method-badge">{o.paymentMethod}</span>
-                    <span className="pos-hist-total">{fmtCurrency(o.grandTotal)}</span>
-                    <span className={`pos-status-badge pos-status-${o.status.toLowerCase()}`}>{o.status}</span>
-                    <button className="pos-print-btn" onClick={e => { e.stopPropagation(); setReceiptOrder(o) }}><Printer size={12}/></button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+          <PosDashboard orders={tenantOrders} counterName={selectedCounter?.name} onOpenOrder={setReceiptOrder}/>
         </div>
       )}
 
