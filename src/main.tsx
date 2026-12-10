@@ -3,12 +3,16 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import './index.css'
 import './i18n'
+import { bootLook } from './services/lookCache'
 import App from './App.tsx'
 import { ErrorBoundary } from './modules/shared/ErrorBoundary'
 import { installErrorReporting } from './services/errorReporter'
 
 // Browser errors go to the platform error log (Super Admin → Error Log)
 installErrorReporting()
+
+// The signed-in organisation's theme, language and wording — before anything is drawn
+bootLook()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

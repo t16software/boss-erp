@@ -9,6 +9,11 @@ export type SalesTab    = 'proposal' | 'packing-list' | 'delivery' | 'invoice' |
 export type CustomerTab = 'customers' | 'groups'
 export type VendorTab = 'vendors' | 'groups'
 export type CrmTab = 'pipeline' | 'leads' | 'contacts' | 'activities' | 'capture' | 'reports'
+export type FleetTab = 'live' | 'vehicles' | 'drivers' | 'trips' | 'service' | 'expenses' | 'alerts' | 'reports'
+export type ChatTab = 'setup' | 'knowledge' | 'conversations'
+export type WaTab = 'inbox' | 'campaigns' | 'templates' | 'notifications' | 'settings'
+export type EcomTab = 'channels' | 'orders' | 'links' | 'log'
+export type TravelTab = 'bookings' | 'tariffs' | 'packages' | 'bus' | 'availability' | 'coupons'
 export type WarehouseTab = 'locations' | 'zones' | 'aisles' | 'racks' | 'bins'
 export type ProductTab  = 'products' | 'category'
 export type InventoryTab = 'stocks' | 'movements' | 'adjustments' | 'valuation'
@@ -35,6 +40,8 @@ export type ShellContextValue = {
   effectiveModule: ModuleKey
   effectiveModuleDef: ModuleManifest
   moduleAccess: Record<ModuleKey, boolean>
+  /** False only on a first visit before the menu data arrives — the sidebar shows a skeleton */
+  menuReady:    boolean
   enabledModules: Record<ModuleKey, boolean>
   onModuleChange: (key: ModuleKey) => void
   groupedModules: { cat: ModuleManifest['category']; items: ModuleManifest[] }[]
@@ -46,6 +53,11 @@ export type ShellContextValue = {
   customerTab:  CustomerTab
   vendorTab:    VendorTab
   crmTab:       CrmTab
+  fleetTab:     FleetTab
+  travelTab:    TravelTab
+  ecomTab:      EcomTab
+  chatTab:      ChatTab
+  waTab:        WaTab
   warehouseTab: WarehouseTab
   productTab:   ProductTab
   inventoryTab: InventoryTab
@@ -59,6 +71,11 @@ export type ShellContextValue = {
   onCustomerTabChange:  (tab: CustomerTab)   => void
   onVendorTabChange:    (tab: VendorTab)     => void
   onCrmTabChange:       (tab: CrmTab)        => void
+  onFleetTabChange:     (tab: FleetTab)      => void
+  onTravelTabChange:    (tab: TravelTab)     => void
+  onEcomTabChange:      (tab: EcomTab)       => void
+  onChatTabChange:      (tab: ChatTab)       => void
+  onWaTabChange:        (tab: WaTab)         => void
   onWarehouseTabChange: (tab: WarehouseTab)  => void
   onProductTabChange:   (tab: ProductTab)    => void
   onInventoryTabChange: (tab: InventoryTab)  => void
@@ -97,6 +114,11 @@ export type ShellContextValue = {
 }
 
 const ShellContext = createContext<ShellContextValue | null>(null)
+
+/** Shell context when available (null outside the app shell, e.g. stand-alone pages) */
+export function useShellMaybe(): ShellContextValue | null {
+  return useContext(ShellContext)
+}
 
 export function useShell(): ShellContextValue {
   const ctx = useContext(ShellContext)

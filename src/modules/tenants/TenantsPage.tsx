@@ -1,16 +1,21 @@
 import { useState, useMemo, useEffect } from 'react'
-import { Plus, Search, ChevronLeft, ChevronRight, X, Building2, Settings2, PauseCircle, BarChart2, Maximize2, Minimize2, ArrowLeft } from 'lucide-react'
+import { Plus, Search, ChevronLeft, ChevronRight, X, Building2, Settings2, PauseCircle, BarChart2, Maximize2, Minimize2, ArrowLeft, Pencil, Check, Globe } from 'lucide-react'
 import type { ModuleKey, Tenant } from '../../types'
 import * as TenantService from '../../services/tenant.service'
 import TenantConfigPage, { type ModuleItem } from './TenantConfigPage'
+import { loadHostBranding } from '../../services/branding'
+import { api } from '../../services/api'
 
 const TIMEZONES = ['Asia/Kolkata', 'America/New_York', 'Europe/London', 'Asia/Dubai', 'Asia/Singapore', 'America/Los_Angeles', 'Europe/Berlin', 'Asia/Tokyo']
 const CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'AED', 'SGD', 'JPY', 'CAD', 'AUD']
 
 type FormDraft = Omit<Tenant, 'id' | 'createdAt' | 'moduleOverrides'>
 const EMPTY_FORM: FormDraft = {
-  code: '', name: '', currency: 'INR', timezone: 'Asia/Kolkata', gstNo: '', status: 'Active',
+  code: '', name: '', currency: 'INR', timezone: 'Asia/Kolkata', gstNo: '', status: 'Active', subdomain: '',
 }
+/** Subdomain suggested from the code: ACME CORP → acme-corp */
+const suggestSub = (code: string) => code.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40)
+const SUB_RE = /^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/
 
 type Props = {
   tenants: Tenant[]
@@ -38,12 +43,39 @@ export default function TenantsPage({ tenants, onUpdate, canWrite, onError, onSu
   const [formFullPage, setFormFullPage] = useState(false)
 
   useEffect(() => { setPage(1) }, [search, statusFilter])
+  // Base domain for showing sign-in addresses (acme.<base>); localhost until APP_BASE_DOMAIN is set
+  const [baseDomain, setBaseDomain] = useState('localhost')
+  useEffect(() => { loadHostBranding().then(b => setBaseDomain(b.baseDomain ?? 'localhost')) }, [])
+  const addressUrl = (sub: string) => baseDomain === 'localhost'
+    ? `${window.location.protocol}//${sub}.localhost${window.location.port ? ':' + window.location.port : ''}`
+    : `https://${sub}.${baseDomain}`
+
+  // Inline edit of an organisation's sign-in address (subdomain) — checked and saved by the server
+  const [subEdit, setSubEdit] = useState<{ id: number; value: string } | null>(null)
+  const [subSaving, setSubSaving] = useState(false)
+  const saveSubdomain = async (t: Tenant) => {
+    if (!subEdit) return
+    const sub = subEdit.value.trim()
+    if (sub === (t.subdomain ?? '')) { setSubEdit(null); return }
+    if (!sub && !window.confirm(`Remove ${t.name}'s own address? Its people will sign in on the main page instead.`)) return
+    setSubSaving(true)
+    try {
+      const saved = await api.put<Tenant>(`/tenants/${t.id}`, { subdomain: sub || null })
+      onUpdate(tenants.map(x => x.id === t.id ? { ...x, subdomain: saved.subdomain ?? null } : x))
+      onSuccess(saved.subdomain ? `${t.name} now signs in at ${saved.subdomain}.${baseDomain}` : `Removed ${t.name}'s own address`)
+      setSubEdit(null)
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'Could not change the subdomain')
+    } finally {
+      setSubSaving(false)
+    }
+  }
 
   const filtered = useMemo(() => {
     const q = search.toLowerCase()
     return TenantService.listTenants(tenants).filter(t =>
       (statusFilter === 'All' || t.status === statusFilter) &&
-      (q === '' || t.code.toLowerCase().includes(q) || t.name.toLowerCase().includes(q) || t.gstNo.toLowerCase().includes(q))
+      (q === '' || t.code.toLowerCase().includes(q) || t.name.toLowerCase().includes(q) || t.gstNo.toLowerCase().includes(q) || (t.subdomain ?? '').includes(q))
     ).sort((a, b) => a.name.localeCompare(b.name))
   }, [tenants, search, statusFilter])
 
@@ -59,7 +91,11 @@ export default function TenantsPage({ tenants, onUpdate, canWrite, onError, onSu
   const closeForm = () => { setShowForm(false); setFormFullPage(false) }
 
   const handleSave = () => {
-    const result = TenantService.addTenant(tenants, form)
+    // Empty = the server makes one from the code
+    const sub = (form.subdomain ?? '').trim()
+    if (sub && !SUB_RE.test(sub)) { onError('Subdomain must be 3–40 letters, numbers or hyphens, and cannot start or end with a hyphen.'); return }
+    if (sub && tenants.some(t => (t.subdomain ?? '').toLowerCase() === sub)) { onError(`Subdomain "${sub}" is already used by another organisation.`); return }
+    const result = TenantService.addTenant(tenants, { ...form, subdomain: sub || null })
     if (!result.ok) { onError(result.error); return }
     onUpdate(result.data)
     onSuccess(`Tenant "${form.name}" added`)
@@ -139,7 +175,7 @@ export default function TenantsPage({ tenants, onUpdate, canWrite, onError, onSu
           <Search size={14} className="coa-search-icon" />
           <input
             className="coa-search"
-            placeholder="Search code, name, GST…"
+            placeholder="Search code, name, GST, subdomain..."
             value={search}
             onChange={e => setSearch(e.target.value)}
           />
@@ -169,6 +205,7 @@ export default function TenantsPage({ tenants, onUpdate, canWrite, onError, onSu
               <th>Company Name</th>
               <th>Currency</th>
               <th>Timezone</th>
+              <th>Sign-in address</th>
               <th>GST No.</th>
               <th>Status</th>
               <th>Created</th>
@@ -178,16 +215,44 @@ export default function TenantsPage({ tenants, onUpdate, canWrite, onError, onSu
           <tbody>
             {paged.length === 0 ? (
               <tr>
-                <td colSpan={8} className="coa-empty-row">
+                <td colSpan={9} className="coa-empty-row">
                   <Building2 size={28} style={{ opacity: 0.3, marginBottom: 6 }} /><br />No tenants found.
                 </td>
               </tr>
             ) : paged.map(t => (
               <tr key={t.id}>
                 <td><span className="coa-code">{t.code}</span></td>
-                <td style={{ fontWeight: 500 }}>{t.name}</td>
+                <td style={{ fontWeight: 500 }}>
+                  {t.name}
+                </td>
                 <td>{t.currency}</td>
                 <td style={{ fontSize: '0.77rem', color: '#475569' }}>{t.timezone}</td>
+                <td className="tn-addr">
+                  {t.id === 1 ? (
+                    <span className="tn-addr-main"><Globe size={12}/> Main domain</span>
+                  ) : subEdit?.id === t.id ? (
+                    <div className="tn-addr-edit">
+                      <div className="tn-addr-input">
+                        <input autoFocus value={subEdit.value} maxLength={40} placeholder="subdomain" aria-label={`Subdomain for ${t.name}`}
+                          onChange={e => setSubEdit({ id: t.id, value: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '') })}
+                          onKeyDown={e => { if (e.key === 'Enter') void saveSubdomain(t); if (e.key === 'Escape') setSubEdit(null) }} />
+                        <span>.{baseDomain}</span>
+                      </div>
+                      <button type="button" className="tn-addr-btn tn-addr-btn--ok" disabled={subSaving} onClick={() => void saveSubdomain(t)} title="Save"><Check size={13}/></button>
+                      <button type="button" className="tn-addr-btn" disabled={subSaving} onClick={() => setSubEdit(null)} title="Cancel"><X size={13}/></button>
+                    </div>
+                  ) : (
+                    <div className="tn-addr-view">
+                      {t.subdomain
+                        ? <a href={addressUrl(t.subdomain)} target="_blank" rel="noreferrer">{t.subdomain}.{baseDomain}</a>
+                        : <span className="tn-addr-none">Not set</span>}
+                      {canWrite && (
+                        <button type="button" className="tn-addr-btn" title="Change sign-in address"
+                          onClick={() => setSubEdit({ id: t.id, value: t.subdomain ?? '' })}><Pencil size={12}/></button>
+                      )}
+                    </div>
+                  )}
+                </td>
                 <td style={{ fontFamily: 'monospace', fontSize: '0.78rem' }}>{t.gstNo || '—'}</td>
                 <td>
                   <span className={`badge ${t.status === 'Active' ? 'badge-ok' : 'badge-off'}`}>{t.status}</span>
@@ -247,9 +312,21 @@ export default function TenantsPage({ tenants, onUpdate, canWrite, onError, onSu
                 <input
                   className="coa-input"
                   value={form.code}
-                  onChange={e => set('code', e.target.value.toUpperCase())}
+                  onChange={e => {
+                    const code = e.target.value.toUpperCase()
+                    // Keep the suggested subdomain in step with the code until it is edited by hand
+                    setForm(p => ({ ...p, code, subdomain: !p.subdomain || p.subdomain === suggestSub(p.code) ? suggestSub(code) : p.subdomain }))
+                  }}
                   placeholder="e.g. ACME"
                 />
+              </label>
+              <label className="coa-label">
+                Sign-in address (subdomain)
+                <input className="coa-input" value={form.subdomain ?? ''} maxLength={40} placeholder="e.g. acme"
+                  onChange={e => set('subdomain', e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))} />
+                <small style={{ color: '#64748b', fontWeight: 400 }}>
+                  {form.subdomain ? <>Signs in at <b>{form.subdomain}.{baseDomain}</b></> : 'Leave empty to make one from the code'}
+                </small>
               </label>
               <label className="coa-label">
                 Company Name <span className="req">*</span>

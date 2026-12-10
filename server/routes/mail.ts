@@ -15,6 +15,8 @@ import { authenticate, requireRole } from '../middleware/auth.js'
 import { toCamel } from '../lib/transform.js'
 import { RuleError } from '../lib/sales-rules.js'
 import { EMAIL_RE, loadEmail, isMailReady, makeTransport, mailFrom, mailErrorMessage } from '../lib/orgMailer.js'
+import { platformMailStatus, sendPlatformTestEmail } from '../lib/mailer.js'
+import { htmlToPdf } from '../lib/pdf.js'
 
 const router = Router()
 router.use(authenticate)
@@ -34,6 +36,22 @@ function addresses(v: unknown, label: string, required: boolean): string[] {
   if (bad) throw new RuleError(`"${bad}" is not a valid email address.`)
   return unique
 }
+
+// ── Platform email (server SMTP_* settings: welcome and password-reset emails) — Super Admin only ──
+router.get('/platform-status', requireRole('Super Admin'), (_req, res) => {
+  res.json(platformMailStatus())
+})
+
+router.post('/platform-test', requireRole('Super Admin'), async (req, res) => {
+  const [to] = addresses((req.body as { to?: unknown }).to, 'recipient', true)
+  try {
+    await sendPlatformTestEmail(to)
+    res.json({ message: `Test email sent to ${to}` })
+  } catch (err) {
+    const e = err as { status?: number }
+    res.status(e.status ?? 502).json({ error: e.status === 400 ? (err as Error).message : mailErrorMessage(err) })
+  }
+})
 
 router.get('/status', async (req, res) => {
   const s = await loadEmail(req.user!.tenantId)
@@ -64,18 +82,32 @@ router.post('/send', SENDERS, async (req, res) => {
   if (message.length > 5000) throw new RuleError('Message is too long (5000 characters max).')
 
   const att = b.attachment as { filename?: unknown; html?: unknown } | undefined
-  let attachment: { filename: string; content: string; contentType: string } | undefined
+  let attachmentHtml: { filename: string; html: string } | undefined
   if (att) {
     const filename = String(att.filename ?? '').trim()
     const html = String(att.html ?? '')
     if (!/^[\w .()&-]{1,100}\.html$/.test(filename)) throw new RuleError('Attachment name is not valid.')
     if (!html.startsWith('<!DOCTYPE html>')) throw new RuleError('Attachment must be an HTML document.')
     if (Buffer.byteLength(html) > MAX_ATTACHMENT) throw new RuleError('The document is too large to email (6 MB max) — try smaller logo / seal images.')
-    attachment = { filename, content: html, contentType: 'text/html; charset=utf-8' }
+    attachmentHtml = { filename, html }
   }
 
   const s = await loadEmail(tenantId)
   if (!isMailReady(s)) throw new RuleError('Email is not set up yet — an Admin can set it up in Business Control → Email.')
+
+  // The document goes out as a PDF (exactly the printed A4 sheet). HTML only if PDFs can't be made here.
+  let attachment: { filename: string; content: Buffer | string; contentType: string } | undefined
+  let pdfWarning = ''
+  if (attachmentHtml) {
+    try {
+      attachment = { filename: attachmentHtml.filename.replace(/\.html$/, '.pdf'), content: await htmlToPdf(attachmentHtml.html), contentType: 'application/pdf' }
+    } catch (err) {
+      console.error('[mail] PDF conversion failed, sending HTML instead:', (err as Error).message)
+      attachment = { filename: attachmentHtml.filename, content: attachmentHtml.html, contentType: 'text/html; charset=utf-8' }
+      pdfWarning = ' — attached as a web page because PDFs could not be made on the server'
+    }
+  }
+  const isPdf = attachment?.contentType === 'application/pdf'
 
   // Branded, mail-client-safe body (inline styles only)
   const { rows: cfg } = await pool.query(`SELECT doc_templates->'brand'->>'primaryColor' AS colour FROM system_config WHERE tenant_id = $1`, [tenantId])
@@ -87,7 +119,7 @@ router.post('/send', SENDERS, async (req, res) => {
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:10px;overflow:hidden;border:1px solid #e2e8f0">
     <tr><td style="background:${colour};padding:16px 24px;color:#ffffff;font-size:17px;font-weight:700">${esc(org)}</td></tr>
     <tr><td style="padding:22px 24px;font-size:14px">${paragraphs}
-      ${attachment ? `<p style="margin:16px 0 0;padding:10px 12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;font-size:13px;color:#475569">📎 <b>${esc(attachment.filename)}</b> — open it in your browser to view or print.</p>` : ''}
+      ${attachment ? `<p style="margin:16px 0 0;padding:10px 12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;font-size:13px;color:#475569">📎 <b>${esc(attachment.filename)}</b> — ${isPdf ? 'PDF attached' : 'open it in your browser to view or print'}.</p>` : ''}
     </td></tr>
     <tr><td style="padding:12px 24px;border-top:1px solid #e2e8f0;font-size:11px;color:#94a3b8">Sent by ${esc(org)} using BOSS ERP</td></tr>
   </table></body></html>`
@@ -109,7 +141,7 @@ router.post('/send', SENDERS, async (req, res) => {
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
     [tenantId, docType, docNo, to.join(', '), cc.join(', '), subject, status, error, req.user!.userId ?? null])
   if (status === 'Failed') { res.status(400).json({ error }); return }
-  res.json({ ok: true, message: `Sent to ${to.join(', ')}${cc.length ? ` (cc ${cc.join(', ')})` : ''}` })
+  res.json({ ok: true, message: `Sent to ${to.join(', ')}${cc.length ? ` (cc ${cc.join(', ')})` : ''}${pdfWarning}` })
 })
 
 export default router

@@ -4,6 +4,7 @@ import { masterPool as pool, poolForTenant } from '../db.js'
 import { authenticate, requireRole } from '../middleware/auth.js'
 import { toCamel, toSnake } from '../lib/transform.js'
 import { ensureTenantDatabase, syncTenantRow } from '../lib/tenant-db.js'
+import { checkSubdomain, uniqueSubdomain } from '../lib/subdomain.js'
 
 const router = Router()
 router.use(authenticate)
@@ -232,6 +233,14 @@ router.post('/', requireRole('Super Admin'), async (req, res, next) => {
     delete body.id
     delete body.created_at      // let DB use DEFAULT NOW()
     delete body.module_overrides // not a tenants column
+    // Own sign-in address: the one given (validated), or one made from the code (ACME → acme)
+    if (body.subdomain) {
+      const s = checkSubdomain(body.subdomain)
+      if (!s.ok) { res.status(400).json({ error: s.error }); return }
+      body.subdomain = s.value
+    } else {
+      body.subdomain = await uniqueSubdomain(String(body.code ?? ''))
+    }
     const keys = Object.keys(body)
     const values = Object.values(body)
     const cols = keys.join(', ')
@@ -242,7 +251,13 @@ router.post('/', requireRole('Super Admin'), async (req, res, next) => {
     )
     await ensureTenantDatabase(rows[0].id as number)
     res.status(201).json(toCamel(rows[0]))
-  } catch (err) { next(err) }
+  } catch (err) {
+    const e = err as { code?: string; constraint?: string }
+    if (e.code === '23505' && e.constraint === 'idx_tenants_subdomain') {
+      res.status(400).json({ error: 'That subdomain is already used by another organisation.' }); return
+    }
+    next(err)
+  }
 })
 
 /** PUT /api/tenants/:id — Super Admin only */
@@ -252,6 +267,15 @@ router.put('/:id', requireRole('Super Admin'), async (req, res, next) => {
     delete body.id
     delete body.created_at      // immutable after creation
     delete body.module_overrides // not a tenants column
+    // Own address (acme.<base>): validated; empty removes it. The platform lives on the main domain.
+    if ('subdomain' in body) {
+      if (Number(req.params.id) === 1 || body.subdomain === '' || body.subdomain === null) body.subdomain = null
+      else {
+        const s = checkSubdomain(body.subdomain)
+        if (!s.ok) { res.status(400).json({ error: s.error }); return }
+        body.subdomain = s.value
+      }
+    }
     const keys = Object.keys(body)
     const values = Object.values(body)
     const sets = keys.map((k, i) => `${k} = $${i + 1}`).join(', ')
@@ -262,7 +286,13 @@ router.put('/:id', requireRole('Super Admin'), async (req, res, next) => {
     if (!rows[0]) { res.status(404).json({ error: 'Not found' }); return }
     await syncTenantRow(rows[0].id as number)
     res.json(toCamel(rows[0]))
-  } catch (err) { next(err) }
+  } catch (err) {
+    const e = err as { code?: string; constraint?: string }
+    if (e.code === '23505' && e.constraint === 'idx_tenants_subdomain') {
+      res.status(400).json({ error: 'That subdomain is already used by another organisation.' }); return
+    }
+    next(err)
+  }
 })
 
 /** DELETE /api/tenants/:id — Super Admin only */

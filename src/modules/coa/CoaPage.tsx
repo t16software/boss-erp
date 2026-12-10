@@ -3,15 +3,10 @@ import { Plus, Search, Download, Upload, ChevronLeft, ChevronRight, Pencil, X, B
 import type { CoaAccount, CoaAccountType, CoaNormalBalance } from '../../types'
 import * as CoaService from '../../services/coa.service'
 import { api } from '../../services/api'
+import { accountsTabs } from '../shared/accountsTabs'
 
 const COA_TYPES: CoaAccountType[] = ['Asset', 'Liability', 'Equity', 'Income', 'Expense']
 
-const ACCOUNTS_TABS = [
-  { key: 'coa',     label: 'Chart of Accounts',    mod: 'coa',     tab: undefined as string | undefined },
-  { key: 'journal', label: 'Journal Entries',       mod: 'ledgers', tab: 'journal' },
-  { key: 'gl',      label: 'General Ledger',        mod: 'ledgers', tab: 'gl' },
-  { key: 'soa',     label: 'Statement of Accounts', mod: 'ledgers', tab: 'soa' },
-]
 
 const TYPE_GROUPS: Record<CoaAccountType, string[]> = {
   Asset:     ['Cash & Bank', 'Receivables', 'Inventory', 'Other Current', 'Fixed Assets'],
@@ -55,9 +50,11 @@ type Props = {
   onError: (msg: string) => void
   onSuccess?: (msg: string) => void
   onModuleChange?: (mod: string, tab?: string) => void
+  /** Accounting Vouchers extension installed — adds its tab to the Accounts strip */
+  showVouchers?: boolean
 }
 
-export default function CoaPage({ accounts, onUpdate, canWrite, tenantId, onError, onSuccess, onModuleChange }: Props) {
+export default function CoaPage({ accounts, onUpdate, canWrite, tenantId, onError, onSuccess, onModuleChange, showVouchers }: Props) {
   const [installing, setInstalling] = useState(false)
   const [search, setSearch]         = useState('')
   const [typeFilter, setTypeFilter] = useState<CoaAccountType | 'All'>('All')
@@ -203,7 +200,7 @@ export default function CoaPage({ accounts, onUpdate, canWrite, tenantId, onErro
       <div className="coa-page">
         {onModuleChange && (
           <div className="coa-tab-nav" style={{ marginBottom: '1rem', alignItems: 'center' }}>
-            {ACCOUNTS_TABS.map(t => (
+            {accountsTabs(showVouchers).map(t => (
               <button key={t.key} className={`coa-tab-btn${t.key === 'coa' ? ' active' : ''}`}
                 onClick={() => onModuleChange(t.mod, t.tab)}>
                 {t.label}
@@ -290,7 +287,7 @@ export default function CoaPage({ accounts, onUpdate, canWrite, tenantId, onErro
     <div className="coa-page">
       {onModuleChange && (
         <div className="coa-tab-nav" style={{ marginBottom: '1rem', alignItems: 'center' }}>
-          {ACCOUNTS_TABS.map(t => (
+          {accountsTabs(showVouchers).map(t => (
             <button key={t.key} className={`coa-tab-btn${t.key === 'coa' ? ' active' : ''}`}
               onClick={() => onModuleChange(t.mod, t.tab)}>
               {t.label}

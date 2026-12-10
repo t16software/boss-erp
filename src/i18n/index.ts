@@ -31,11 +31,19 @@ i18n
 
 const API_BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:5000/api'
 
+/** Apply an organisation's custom wording for one language over the built-in text */
+export function applyCustomTranslations(lang: string, custom: Record<string, unknown> | null | undefined) {
+  if (!BUILT_IN[lang] || !custom || typeof custom !== 'object' || Object.keys(custom).length === 0) return
+  // deep-merge: custom overrides built-in at the namespace level
+  i18n.addResourceBundle(lang, 'translation', deepMerge(BUILT_IN[lang] as Record<string, unknown>, custom), true, true)
+}
+
 /**
- * Fetch custom translations for all languages from the API and merge them
- * (custom values override built-in values).  Called once after login.
+ * Fetch custom translations for all languages from the API and apply them (custom values
+ * override built-in values). Returns them per language so they can be remembered for reloads.
  */
-export async function loadCustomTranslations(token: string): Promise<void> {
+export async function loadCustomTranslations(token: string): Promise<Record<string, Record<string, unknown>>> {
+  const out: Record<string, Record<string, unknown>> = {}
   await Promise.all(
     Object.keys(BUILT_IN).map(async lang => {
       try {
@@ -44,14 +52,11 @@ export async function loadCustomTranslations(token: string): Promise<void> {
         })
         if (!res.ok) return
         const custom = await res.json() as Record<string, unknown>
-        if (custom && typeof custom === 'object' && Object.keys(custom).length > 0) {
-          // deep-merge: custom overrides built-in at the namespace level
-          const merged = deepMerge(BUILT_IN[lang] as Record<string, unknown>, custom)
-          i18n.addResourceBundle(lang, 'translation', merged, true, true)
-        }
+        if (custom && typeof custom === 'object') { out[lang] = custom; applyCustomTranslations(lang, custom) }
       } catch { /* network error — fall back to built-in */ }
     })
   )
+  return out
 }
 
 function deepMerge(base: Record<string, unknown>, override: Record<string, unknown>): Record<string, unknown> {

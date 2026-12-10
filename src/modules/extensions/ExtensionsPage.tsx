@@ -53,8 +53,8 @@ const ALL_EXTENSIONS: Extension[] = [
   },
   {
     key: 'vehicle',
-    name: 'Vehicle Management',
-    description: 'Track fleet vehicles, service schedules, fuel logs, driver assignments, and trips.',
+    name: 'Fleet & Vehicle Tracking',
+    description: 'Live GPS map of your fleet (driver phones or GPS trackers), vehicles with document expiry alerts, drivers, and trips with route maps and distance.',
     category: 'Operations',
     price: '349/mo',
     status: 'available',
@@ -117,10 +117,10 @@ const ALL_EXTENSIONS: Extension[] = [
   {
     key: 'ecommerce',
     name: 'E-Commerce Integration',
-    description: 'Sync orders and inventory with Shopify, WooCommerce, Amazon, and Flipkart.',
+    description: 'Shopify, WooCommerce, Amazon and Flipkart orders become sales invoices automatically; stock and prices are sent to your stores; cancellations and refunds become credit notes.',
     category: 'Sales',
     price: '599/mo',
-    status: 'coming-soon',
+    status: 'available',
     icon: '🛒',
     color: '#f97316',
     rating: 4.0,
@@ -177,7 +177,7 @@ const ALL_EXTENSIONS: Extension[] = [
   {
     key: 'whatsapp',
     name: 'WhatsApp Business',
-    description: 'Send invoices, payment reminders, and order updates via WhatsApp with two-way messaging.',
+    description: 'Connect your WhatsApp Business number (official Cloud API): shared inbox, send invoices and documents as PDF, automatic invoice / payment / reminder / dispatch / booking messages, broadcast campaigns and template approval — with the AI Chatbot answering first if installed.',
     category: 'Sales',
     price: '299/mo',
     status: 'available',
@@ -273,14 +273,27 @@ const ALL_EXTENSIONS: Extension[] = [
   {
     key: 'chatbot',
     name: 'AI Chatbot',
-    description: 'Deploy an AI-powered chatbot on your website and WhatsApp to handle FAQs, leads, and bookings 24/7.',
+    description: 'A Claude-powered assistant on your website and WhatsApp that answers from your FAQs, pages, products and tour packages, captures leads and takes booking enquiries 24/7 — plus an in-app assistant that answers questions about your own data.',
     category: 'Support',
     price: '799/mo',
-    status: 'coming-soon',
+    status: 'available',
     icon: '🤖',
     color: '#6366f1',
     rating: 4.2,
     downloads: '5K+',
+  },
+  {
+    key: 'travel',
+    name: 'Tours & Travel',
+    description: 'Cab bookings priced by your plans (local, outstation, transfer, daily), tour packages with day-by-day itineraries, and bus routes with seat booking. Works with Fleet & Vehicle Tracking to assign cabs and buses.',
+    category: 'Operations',
+    price: '599/mo',
+    status: 'available',
+    icon: '🧳',
+    color: '#0d9488',
+    rating: 4.6,
+    downloads: 'New',
+    featured: true,
   },
   {
     key: 'accounting-vouchers',
@@ -322,8 +335,9 @@ interface Props {
   onSuccess?: (msg: string) => void;
   /** Keys externally managed (e.g. module-linked extensions controlled by App.tsx) */
   syncInstalled?: Set<string>;
-  onInstall?: (key: string) => void;
-  onUninstall?: (key: string) => void;
+  /** Resolves false when the server refused (the page then shows no success message) */
+  onInstall?: (key: string) => void | Promise<boolean>;
+  onUninstall?: (key: string) => void | Promise<boolean>;
   onClose?: () => void; // kept for API compat
   /** Makes hidden extensions visible to Super Admin */
   adminMode?: boolean;
@@ -418,12 +432,12 @@ export default function ExtensionsPage({ onSuccess, syncInstalled, onInstall, on
   const availableExts  = filtered.filter(e => getStatus(e) === 'available')
   const comingSoonExts = filtered.filter(e => getStatus(e) === 'coming-soon')
 
-  function handleEnable(ext: Extension) {
-    if (onInstall) onInstall(ext.key); else setLocalInstalled(prev => new Set([...prev, ext.key]))
+  async function handleEnable(ext: Extension) {
+    if (onInstall) { if (await onInstall(ext.key) === false) return } else setLocalInstalled(prev => new Set([...prev, ext.key]))
     onSuccess?.(`${ext.name} has been enabled.`)
   }
-  function handleDisable(ext: Extension) {
-    if (onUninstall) onUninstall(ext.key); else setLocalInstalled(prev => { const n = new Set(prev); n.delete(ext.key); return n })
+  async function handleDisable(ext: Extension) {
+    if (onUninstall) { if (await onUninstall(ext.key) === false) return } else setLocalInstalled(prev => { const n = new Set(prev); n.delete(ext.key); return n })
     onSuccess?.(`${ext.name} has been disabled.`)
   }
 

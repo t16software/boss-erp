@@ -1,5 +1,5 @@
 import { Router } from 'express'
-import pool from '../db.js'
+import pool, { masterPool, PLATFORM_TENANT_ID } from '../db.js'
 import { authenticate, requireRole } from '../middleware/auth.js'
 import { toCamel } from '../lib/transform.js'
 
@@ -23,6 +23,13 @@ router.post('/installs', requireRole('Super Admin', 'Admin'), async (req, res) =
   const tenantId = req.user!.tenantId
   const { key } = req.body as { key: string }
   if (!key?.trim()) { res.status(400).json({ error: 'Extension key is required' }); return }
+  // The platform marketplace decides what organisations may install (hidden / coming soon → no)
+  if (req.user!.role !== 'Super Admin') {
+    const cfg = await platformConfig(key.trim())
+    if (cfg && (cfg.visible === false || cfg.status_override === 'coming-soon')) {
+      res.status(400).json({ error: 'This extension is not available to install yet' }); return
+    }
+  }
   const { rows } = await pool.query(
     `INSERT INTO extension_installs (tenant_id, key)
      VALUES ($1, $2)
@@ -44,26 +51,36 @@ router.delete('/installs/:key', requireRole('Super Admin', 'Admin'), async (req,
 })
 
 // ─── Extension Configs (Super Admin overrides) ───────────────────────────────
+// One marketplace for the whole platform: kept in the master DB under the platform organisation,
+// so every organisation sees the visibility / status / price the Super Admin set.
+
+async function platformConfig(key: string) {
+  const { rows } = await masterPool.query(
+    'SELECT visible, status_override FROM extension_configs WHERE tenant_id = $1 AND key = $2',
+    [PLATFORM_TENANT_ID, key]
+  )
+  return rows[0] as { visible: boolean; status_override: string } | undefined
+}
 
 /** GET /api/extensions/configs */
 router.get('/configs', async (req, res) => {
-  const tenantId = req.user!.tenantId
-  const { rows } = await pool.query(
+  const { rows } = await masterPool.query(
     'SELECT * FROM extension_configs WHERE tenant_id = $1 ORDER BY key',
-    [tenantId]
+    [PLATFORM_TENANT_ID]
   )
-  res.json(rows.map(toCamel))
+  // Pricing notes are for the Super Admin only
+  res.json(rows.map(toCamel).map(r => req.user!.role === 'Super Admin' ? r : { ...r, notes: '' }))
 })
 
 /** PUT /api/extensions/configs/:key — upsert config for one extension */
 router.put('/configs/:key', requireRole('Super Admin'), async (req, res) => {
-  const tenantId = req.user!.tenantId
+  const tenantId = PLATFORM_TENANT_ID
   const { key } = req.params
   const b = req.body as {
     visible?: boolean; statusOverride?: string; priceOverride?: string
     billingCycle?: string; trialDays?: number; notes?: string
   }
-  const { rows } = await pool.query(
+  const { rows } = await masterPool.query(
     `INSERT INTO extension_configs
        (tenant_id, key, visible, status_override, price_override, billing_cycle, trial_days, notes)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8)

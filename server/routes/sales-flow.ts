@@ -617,6 +617,18 @@ export async function cancelPosInvoice(client: PoolClient, tenantId: number, pos
   const { rows } = await client.query(
     `SELECT * FROM sales_invoices WHERE tenant_id = $1 AND pos_order_id = $2 AND deleted_at IS NULL AND status <> 'Cancelled' FOR UPDATE`,
     [tenantId, posOrderId])
+  await cancelInvoiceRows(client, tenantId, rows)
+}
+
+/** Cancel one invoice by id (e-commerce order cancelled): stock back, sale + receipt reversed. False when already cancelled. */
+export async function cancelSalesInvoice(client: PoolClient, tenantId: number, sinvId: number): Promise<boolean> {
+  const { rows } = await client.query(
+    `SELECT * FROM sales_invoices WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL AND status <> 'Cancelled' FOR UPDATE`, [tenantId, sinvId])
+  await cancelInvoiceRows(client, tenantId, rows)
+  return rows.length > 0
+}
+
+async function cancelInvoiceRows(client: PoolClient, tenantId: number, rows: { id: number; sinv_no: string; status: string; date: unknown; branch_code: unknown; grand_total: unknown; total_tax: unknown; items: unknown; dv_id: unknown; gst_type: unknown }[]) {
   for (const inv of rows) {
     if (inv.status === 'Paid') await applyInvoiceEffects(client, tenantId, inv.sinv_no, 'Paid', 'Posted', { ...inv, branchCode: inv.branch_code, grandTotal: inv.grand_total, totalTax: inv.total_tax, dvId: inv.dv_id, gstType: inv.gst_type })
     await client.query(`UPDATE sales_invoices SET status = 'Cancelled' WHERE id = $1`, [inv.id])
@@ -824,21 +836,20 @@ router.get('/credit-notes/:id', async (req: Request, res: Response, next) => {
   } catch (err) { next(err) }
 })
 
-router.post('/credit-notes', async (req: Request, res: Response, next) => {
-  const tenantId = req.user!.tenantId
-  const b = req.body as Record<string, unknown>
+/**
+ * Create a credit note inside the caller's transaction and apply its ledger / refund effects.
+ * Used by POST /credit-notes and by e-commerce refunds (lib/ecom/sync.ts).
+ */
+export async function insertCreditNote(client: PoolClient, tenantId: number, b: Record<string, unknown>) {
   const status = String(b.status ?? 'Draft')
   const amount = Number(b.amount ?? b.grandTotal ?? b.grand_total ?? 0)
-  const client = await pool.connect()
-  try {
-    if (!['Draft', ...CN_BOOKED].includes(status)) throw new RuleError(`A new credit note can't start as ${status}.`)
-    if (!(b.customerId ?? b.partyId ?? b.customer_id)) throw new RuleError('Customer is required.')
-    if (!(amount > 0)) throw new RuleError('Credit note amount must be more than zero.')
-    const date = assertDate('Credit note date', b.date)
-    const totalTax = Number(b.totalTax ?? b.total_tax ?? 0)
-    if (!(totalTax >= 0 && totalTax <= amount)) throw new RuleError('Credit note tax must be between zero and the credit amount.')
-    await client.query('BEGIN')
-    const sinvId = b.sinvId ?? b.sinv_id ?? null
+  if (!['Draft', ...CN_BOOKED].includes(status)) throw new RuleError(`A new credit note can't start as ${status}.`)
+  if (!(b.customerId ?? b.partyId ?? b.customer_id)) throw new RuleError('Customer is required.')
+  if (!(amount > 0)) throw new RuleError('Credit note amount must be more than zero.')
+  const date = assertDate('Credit note date', b.date)
+  const totalTax = Number(b.totalTax ?? b.total_tax ?? 0)
+  if (!(totalTax >= 0 && totalTax <= amount)) throw new RuleError('Credit note tax must be between zero and the credit amount.')
+  const sinvId = b.sinvId ?? b.sinv_id ?? null
     await assertCnWithinInvoice(client, tenantId, sinvId, amount, null, b.customerId ?? b.partyId ?? b.customer_id)
     const cnNo = await nextDocNo(client, 'credit_notes', 'cn_no', tenantId, b.cnNo ?? b.docNo ?? b.cn_no, 'CN-')
     const row = { date, branchCode: b.branchCode ?? b.branch_code ?? '', amount, totalTax, gstType: b.gstType ?? b.gst_type ?? '' }
@@ -860,6 +871,15 @@ router.post('/credit-notes', async (req: Request, res: Response, next) => {
     )
     const cnId = rows[0].id as number
     await applyCnEffects(client, tenantId, cnNo, null, status, row)
+  return { id: cnId, cnNo }
+}
+
+router.post('/credit-notes', async (req: Request, res: Response, next) => {
+  const tenantId = req.user!.tenantId
+  const client = await pool.connect()
+  try {
+    await client.query('BEGIN')
+    const { id: cnId } = await insertCreditNote(client, tenantId, req.body as Record<string, unknown>)
     await client.query('COMMIT')
     res.status(201).json(await fetchCn(tenantId, cnId))
   } catch (err) {

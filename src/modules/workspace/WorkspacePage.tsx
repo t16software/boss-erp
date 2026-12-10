@@ -6,7 +6,8 @@ import { MODULE_ACCENTS, SCENE_CAPTIONS } from './workspaceTheme'
 import { BC_ITEMS, BC_MODULES, useBusinessControl } from '../shared/businessControl'
 
 const HIDDEN_KEYS: ModuleKey[] = [
-  'ledgers', 'purchase-flow', 'sales-flow', 'notifications',
+  // Ledgers and Vouchers open from the Accounts tile (focused sidebar), not tiles of their own
+  'ledgers', 'accounting-vouchers', 'purchase-flow', 'sales-flow', 'notifications',
   'config', 'workspace', 'website', 'tenants', 'support',
 ]
 

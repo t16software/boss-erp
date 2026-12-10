@@ -6,6 +6,7 @@ import * as TenantService from '../../services/tenant.service'
 import ExtensionsPage from '../extensions/ExtensionsPage'
 import { THEME_PRESETS } from '../../services/themes'
 import { api } from '../../services/api'
+import { readLogo, LOGO_SHAPE_HINT } from '../../services/logo'
 
 type Props = {
   config: SystemConfig
@@ -53,6 +54,7 @@ export default function ConfigPage({ config, onChange, featureFlags, onToggleFla
   const tenantTheme = selectedTenant?.theme ?? config.theme
   const [tenantCustomPrimary, setTenantCustomPrimary] = useState(tenantTheme.primaryColor)
   const [tenantCustomAccent,  setTenantCustomAccent]  = useState(tenantTheme.accentColor)
+  const [logoError, setLogoError] = useState('')
   const [tenantBrandMode, setTenantBrandMode] = useState<'icon' | 'full'>(tenantTheme.logoUrl ? 'full' : 'icon')
   const [tenantLogoText,  setTenantLogoText]  = useState(tenantTheme.logoText  ?? '')
   const [tenantBrandName, setTenantBrandName] = useState(tenantTheme.brandName ?? '')
@@ -409,23 +411,24 @@ export default function ConfigPage({ config, onChange, featureFlags, onToggleFla
                     </div>
                   )}
                   <label className="cfg-logo-upload-btn">
-                    <input type="file" accept="image/*" style={{ display: 'none' }}
+                    <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" style={{ display: 'none' }}
                       onChange={e => {
                         const file = e.target.files?.[0]
-                        if (!file) return
-                        const reader = new FileReader()
-                        reader.onload = ev => {
-                          const url = ev.target?.result as string
-                          const updated: AppTheme = { ...tenantTheme, logoUrl: url }
-                          onTenantsChange(TenantService.updateTenantTheme(tenants, selectedTenant.id, updated))
-                        }
-                        reader.readAsDataURL(file)
                         e.target.value = ''
+                        if (!file) return
+                        setLogoError('')
+                        readLogo(file)
+                          .then(url => {
+                            const updated: AppTheme = { ...tenantTheme, logoUrl: url }
+                            onTenantsChange(TenantService.updateTenantTheme(tenants, selectedTenant.id, updated))
+                          })
+                          .catch((err: unknown) => setLogoError(err instanceof Error ? err.message : 'Could not use that image'))
                       }}
                     />
                     {tenantTheme.logoUrl ? <><RefreshCw size={13}/> Replace Logo</> : <><Upload size={13}/> Upload Logo</>}
                   </label>
-                  <p className="cfg-logo-hint">PNG, SVG or JPG · Transparent background recommended</p>
+                  <p className="cfg-logo-hint">{LOGO_SHAPE_HINT} · Transparent background recommended</p>
+                  {logoError && <p className="cfg-logo-hint" style={{ color: '#dc2626' }} role="alert">{logoError}</p>}
                 </div>
               )}
             </div>

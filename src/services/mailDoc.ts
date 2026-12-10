@@ -1,8 +1,8 @@
 /**
- * Turn a document on screen (invoice sheet, letter, …) into a self-contained HTML file for an email
- * attachment: the element's markup + only the CSS rules it uses, so it opens in any browser and
- * prints exactly like the app's A4 sheet. Form fields (Quick Invoice) become plain text and
- * screen-only controls are dropped.
+ * Turn a document on screen (invoice sheet, letter, …) into a self-contained HTML page for an email
+ * attachment: the element's markup + only the CSS rules it uses, with images embedded. The server
+ * turns it into a PDF (server/lib/pdf.ts) that looks exactly like the app's printed A4 sheet.
+ * Form fields (Quick Invoice) become plain text and screen-only controls are dropped.
  */
 import { api } from './api'
 
@@ -21,6 +21,25 @@ function freezeFields(src: HTMLElement, clone: HTMLElement) {
     span.textContent = text
     if (f instanceof HTMLTextAreaElement) span.style.whiteSpace = 'pre-line'
     node.replaceWith(span)
+  })
+}
+
+/**
+ * Embed images that are linked by URL (e.g. /brand/…) as data: URLs, using the copy the browser
+ * already loaded. The server turns the attachment into a PDF without fetching anything, so a
+ * linked image would otherwise come out blank. Images from other sites that refuse this stay as is.
+ */
+function inlineImages(src: HTMLElement, clone: HTMLElement) {
+  const from = src.querySelectorAll('img'), to = clone.querySelectorAll('img')
+  to.forEach((node, i) => {
+    const img = from[i]
+    if (!img || img.src.startsWith('data:') || !img.complete || !img.naturalWidth) return
+    try {
+      const c = document.createElement('canvas')
+      c.width = img.naturalWidth; c.height = img.naturalHeight
+      c.getContext('2d')!.drawImage(img, 0, 0)
+      node.setAttribute('src', c.toDataURL('image/png'))
+    } catch { /* image from another site that doesn't allow it — keep the link */ }
   })
 }
 
@@ -58,6 +77,7 @@ function usedCss(root: HTMLElement): string {
 export function documentHtml(el: HTMLElement, title: string): string {
   const clone = el.cloneNode(true) as HTMLElement
   freezeFields(el, clone)
+  inlineImages(el, clone)
   clone.querySelectorAll(SCREEN_ONLY).forEach(n => n.remove())
   clone.querySelectorAll<HTMLElement>('.qi-print').forEach(n => { n.style.display = n.closest('.qi-items') ? 'block' : 'inline' })
 

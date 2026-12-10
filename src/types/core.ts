@@ -40,6 +40,9 @@ export type Permission =
   | 'crm:read'        | 'crm:write'
   | 'hrm:read'         | 'hrm:write'
   | 'vehicle:read'     | 'vehicle:write'
+  | 'travel:read'      | 'travel:write'
+  | 'ecommerce:read'   | 'ecommerce:write'
+  | 'chatbot:read'     | 'chatbot:write'
   | 'assets:read'      | 'assets:write'
   | 'projects:read'    | 'projects:write'
   | 'payroll:read'     | 'payroll:write'
@@ -104,6 +107,10 @@ export type ModuleKey =
   | 'website'
   | 'gst'
   | 'templates'
+  | 'accounting-vouchers'
+  | 'travel'
+  | 'ecommerce'
+  | 'chatbot'
 
 export type ModuleCategory =
   | 'Core' | 'Sales' | 'Procurement' | 'Inventory' | 'Warehouse' | 'Finance'
@@ -177,6 +184,8 @@ export type Tenant = {
   website?: string
   tagline?: string
   planId?: number | null
+  /** Own sign-in address: <subdomain>.<base domain> */
+  subdomain?: string | null
   status: 'Active' | 'Suspended'
   createdAt: string
   theme?: AppTheme

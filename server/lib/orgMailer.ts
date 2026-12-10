@@ -39,7 +39,7 @@ export const mailFrom = (s: EmailSettings) => (s.fromName ? `"${s.fromName.repla
 export function mailErrorMessage(err: unknown): string {
   const e = err as { message?: string; code?: string }
   const hint = e.code === 'EDNS' || /ENOTFOUND/.test(e.message ?? '') ? ' — the SMTP host name was not found; check it for typos.'
-             : e.code === 'EAUTH' ? ' — check the username and password (Gmail needs an App Password).'
+             : e.code === 'EAUTH' ? ' — check the username (the full email address) and password. Gmail needs an App Password; in a .env file, quote a password that contains # or spaces.'
              : e.code === 'ECONNECTION' || e.code === 'ETIMEDOUT' || e.code === 'ESOCKET' ? ' — check the host and port, and that the server allows outgoing mail.'
              : e.code === 'EENVELOPE' ? ' — a recipient address was refused by the mail server.'
              : ''

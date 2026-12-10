@@ -2,6 +2,7 @@ import { Router } from 'express'
 import bcrypt from 'bcryptjs'
 import { masterPool, poolForTenant } from '../db.js'
 import { signToken } from '../middleware/auth.js'
+import { tenantForHost } from '../lib/subdomain.js'
 
 const router = Router()
 
@@ -45,7 +46,7 @@ router.post('/login', async (req, res) => {
     return
   }
 
-  const { email, password } = req.body as { email?: string; password?: string }
+  const { email, password, host } = req.body as { email?: string; password?: string; host?: string }
   if (!email || !password) {
     res.status(400).json({ error: 'email and password are required' })
     return
@@ -76,6 +77,22 @@ router.post('/login', async (req, res) => {
   const valid = await bcrypt.compare(password, user.password_hash as string)
   if (!valid) {
     res.status(401).json({ error: 'Invalid credentials' })
+    return
+  }
+
+  // On an organisation's own address (acme.<base>) only its people can sign in.
+  // Checked after the password, so the address can't be used to find out who has an account.
+  const hostTenant = await tenantForHost(host)
+  if (hostTenant === 'unknown') {
+    res.status(404).json({ error: 'No organisation uses this address. Check the link you were given.' })
+    return
+  }
+  if (hostTenant && hostTenant.id !== user.tenant_id) {
+    res.status(403).json({ error: `This account isn't part of ${hostTenant.name}. Sign in at your own organisation's address.` })
+    return
+  }
+  if (hostTenant && hostTenant.status !== 'Active') {
+    res.status(403).json({ error: `${hostTenant.name}'s account is suspended. Contact support.` })
     return
   }
 

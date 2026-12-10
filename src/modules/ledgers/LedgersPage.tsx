@@ -2,6 +2,7 @@
 import { Plus, ChevronLeft, ChevronRight, X, Scale, ChevronDown, FileDown, Upload, Search, CalendarDays, BarChart2, BookOpen } from 'lucide-react'
 import type { LedgerEntry, CoaAccount, Branch, SystemConfig } from '../../types'
 import { api } from '../../services/api'
+import { accountsTabs } from '../shared/accountsTabs'
 
 type Tab = 'journal' | 'gl' | 'soa'
 type CoaType = 'Asset' | 'Liability' | 'Equity' | 'Income' | 'Expense'
@@ -30,6 +31,8 @@ type Props = {
   onSuccess?: (msg: string) => void
   tab: Tab
   onModuleChange?: (mod: string, tab?: string) => void
+  /** Accounting Vouchers extension installed — adds its tab to the Accounts strip */
+  showVouchers?: boolean
 }
 
 /** Local calendar date (toISOString would give yesterday's date before 5:30 am IST) */
@@ -43,12 +46,6 @@ const EMPTY_FORM: VoucherForm = { voucherNo: '', date: localToday(), branchCode:
 
 const COA_TYPES: CoaType[] = ['Asset', 'Liability', 'Equity', 'Income', 'Expense']
 
-const ACCOUNTS_TABS = [
-  { key: 'coa',     label: 'Chart of Accounts',    mod: 'coa',     tab: undefined as string | undefined },
-  { key: 'journal', label: 'Journal Entries',       mod: 'ledgers', tab: 'journal' },
-  { key: 'gl',      label: 'General Ledger',        mod: 'ledgers', tab: 'gl' },
-  { key: 'soa',     label: 'Statement of Accounts', mod: 'ledgers', tab: 'soa' },
-]
 
 const TYPE_COLOR: Record<string, string> = {
   Asset:     '#0ea5e9',
@@ -117,7 +114,7 @@ function isUnusualBalance(balance: number, _isDebitNormal: boolean): boolean {
 }
 
 export default function LedgersPage({
-  entries, onPosted, coaList, branches, sysConfig, onSysConfigChange, canWrite, onError, onSuccess, tab, onModuleChange,
+  entries, onPosted, coaList, branches, sysConfig, onSysConfigChange, canWrite, onError, onSuccess, tab, onModuleChange, showVouchers,
 }: Props) {
   const today = localToday()
 
@@ -458,7 +455,7 @@ export default function LedgersPage({
 
       {onModuleChange && (
         <div className="coa-tab-nav" style={{ marginBottom: '1rem', alignItems: 'center' }}>
-          {ACCOUNTS_TABS.map(t => (
+          {accountsTabs(showVouchers).map(t => (
             <button key={t.key} className={`coa-tab-btn${t.key === tab ? ' active' : ''}`}
               onClick={() => onModuleChange(t.mod, t.tab)}>
               {t.label}

@@ -5,6 +5,7 @@ import {
   LayoutDashboard,
   BookOpen,
   BookText,
+  ReceiptText,
   GitBranch,
   Settings,
   TrendingUp, AlertOctagon,
@@ -29,6 +30,8 @@ import {
   Handshake,
   UserCog,
   Car,
+  Plane,
+  Bot,
   Landmark,
   KanbanSquare,
   Wallet,
@@ -52,6 +55,7 @@ import { ROLE_PERMISSIONS, can } from './services/rbac'
 import { DEFAULT_CONFIG, DEFAULT_VENDOR_GROUPS, DEFAULT_CUSTOMER_GROUPS } from './services/store'
 import { api, getToken, clearToken, decodeJwt } from './services/api'
 import { loadCustomTranslations } from './i18n'
+import { applyLanguage, applyTheme, effectiveTheme, readLook, saveLook } from './services/lookCache'
 import LoginPage    from './modules/auth/LoginPage'
 import OnboardPage  from './modules/auth/OnboardPage'
 import SetPasswordPage from './modules/auth/SetPasswordPage'
@@ -92,6 +96,11 @@ const ErrorLogsPage    = React.lazy(() => import('./modules/admin/ErrorLogsPage'
 const CrmPage          = React.lazy(() => import('./modules/crm/CrmPage'))
 const HrmPage          = React.lazy(() => import('./modules/hrm/HrmPage'))
 const VehiclePage      = React.lazy(() => import('./modules/vehicle/VehiclePage'))
+const DriverTrackPage  = React.lazy(() => import('./modules/vehicle/DriverTrackPage'))
+const TravelPage       = React.lazy(() => import('./modules/travel/TravelPage'))
+const EcommercePage    = React.lazy(() => import('./modules/ecommerce/EcommercePage'))
+const ChatbotPage      = React.lazy(() => import('./modules/chatbot/ChatbotPage'))
+const AssistantPanel   = React.lazy(() => import('./modules/chatbot/AssistantPanel'))
 const AssetsPage       = React.lazy(() => import('./modules/assets/AssetsPage'))
 const ProjectsPage     = React.lazy(() => import('./modules/projects/ProjectsPage'))
 const PayrollPage      = React.lazy(() => import('./modules/payroll/PayrollPage'))
@@ -105,6 +114,7 @@ const SupportPage      = React.lazy(() => import('./modules/support/SupportPage'
 const DepartmentsPage  = React.lazy(() => import('./modules/org/DepartmentsPage'))
 const LocalizationPage = React.lazy(() => import('./modules/config/LocalizationPage'))
 const EmailPage        = React.lazy(() => import('./modules/config/EmailPage'))
+const VouchersPage     = React.lazy(() => import('./modules/vouchers/VouchersPage'))
 const TemplatesPage    = React.lazy(() => import('./modules/config/TemplatesPage'))
 const TemplateEditorStandalone = React.lazy(() =>
   import('./modules/config/TemplatesPage').then(m => ({ default: m.TemplateEditorStandalone }))
@@ -134,7 +144,7 @@ import type { Toast } from './modules/shared/ToastStack'
 import { PlanLimitModal } from './modules/shared/PlanLimitModal'
 import { PageSkeleton, skeletonVariant } from './modules/shared/PageSkeleton'
 import { ShellContext } from './contexts/ShellContext'
-import type { LedgersTab, PurchaseTab, SalesTab, CustomerTab, VendorTab, CrmTab, WarehouseTab, ProductTab, InventoryTab, ReportTab, GstTab, SettingsTab } from './contexts/ShellContext'
+import type { LedgersTab, PurchaseTab, SalesTab, CustomerTab, VendorTab, CrmTab, FleetTab, TravelTab, EcomTab, ChatTab, WaTab, WarehouseTab, ProductTab, InventoryTab, ReportTab, GstTab, SettingsTab } from './contexts/ShellContext'
 import { AppSidebar } from './modules/shared/AppSidebar'
 import { AppTopbar }  from './modules/shared/AppTopbar'
 
@@ -163,7 +173,10 @@ const MODULE_REGISTRY: ModuleManifest[] = [
   { key:'recruitment',  label:'Recruitment',   title:'Recruitment',               icon:<Briefcase size={18}/>,       category:'HR',            requiredPermission:'recruitment:read' },
   { key:'payroll',      label:'Payroll',       title:'Payroll',                   icon:<Wallet size={18}/>,          category:'HR',            requiredPermission:'payroll:read' },
   // -- Operations -----------------------------------------------------------
-  { key:'vehicle',      label:'Vehicle',       title:'Fleet Management',          icon:<Car size={18}/>,             category:'Operations',    requiredPermission:'vehicle:read' },
+  { key:'travel',       label:'Tours & Travel', title:'Tours & Travel',            icon:<Plane size={18}/>,           category:'Operations',    requiredPermission:'travel:read' },
+  { key:'ecommerce',    label:'E-Commerce',     title:'E-Commerce Integration',    icon:<ShoppingCart size={18}/>,    category:'Sales',         requiredPermission:'ecommerce:read' },
+  { key:'chatbot',      label:'AI Chatbot',     title:'AI Chatbot',                icon:<Bot size={18}/>,             category:'Support',       requiredPermission:'chatbot:read' },
+  { key:'vehicle',      label:'Fleet',         title:'Fleet & Vehicle Tracking',        icon:<Car size={18}/>,             category:'Operations',    requiredPermission:'vehicle:read' },
   { key:'assets',       label:'Assets',        title:'Asset Management',          icon:<Landmark size={18}/>,        category:'Operations',    requiredPermission:'assets:read' },
   { key:'projects',     label:'Projects',      title:'Project Management',        icon:<KanbanSquare size={18}/>,    category:'Operations',    requiredPermission:'projects:read' },
   { key:'maintenance',  label:'Maintenance',   title:'Maintenance',               icon:<Wrench size={18}/>,          category:'Operations',    requiredPermission:'maintenance:read' },
@@ -175,6 +188,7 @@ const MODULE_REGISTRY: ModuleManifest[] = [
   // -- Finance ---------------------------------------------------------------
   { key:'coa',          label:'COA',           title:'Accounts Management',      icon:<BookOpen size={18}/>,        category:'Finance',       requiredPermission:'coa:read' },
   { key:'ledgers',      label:'Ledgers',       title:'Ledger Maintenance',      icon:<BookText size={18}/>,        category:'Finance',       requiredPermission:'ledger:read' },
+  { key:'accounting-vouchers', label:'Vouchers', title:'Accounting Vouchers',     icon:<ReceiptText size={18}/>,     category:'Finance',       requiredPermission:'ledger:read' },
   { key:'documents',    label:'Documents',     title:'Document Storage',        icon:<FolderOpen size={18}/>,      category:'Finance',       requiredPermission:'documents:read' },
   { key:'gst',          label:'GST',           title:'GST Management',          icon:<BadgePercent size={18}/>,    category:'Finance',       requiredPermission:'gst:read' },
   // -- Reports ----------------------------------------------------------------
@@ -206,7 +220,7 @@ const LOCKED_MODULE_KEYS: readonly ModuleKey[] = ['dashboard', 'settings']
 
 /** Modules whose sections are all listed in the Workspace-mode sidebar (their tab strip is hidden there) */
 const SIDEBAR_TAB_MODULES: readonly ModuleKey[] = [
-  'coa', 'ledgers', 'customers', 'vendors', 'crm', 'purchases', 'sales', 'products', 'inventory', 'warehouse', 'reports', 'gst', 'pos',
+  'coa', 'ledgers', 'accounting-vouchers', 'customers', 'vendors', 'crm', 'vehicle', 'travel', 'ecommerce', 'chatbot', 'whatsapp', 'purchases', 'sales', 'products', 'inventory', 'warehouse', 'reports', 'gst', 'pos',
   'branch', 'departments', 'users', 'roles', 'localization', 'email', 'templates', 'settings',
 ]
 
@@ -228,6 +242,10 @@ const DEFAULT_ENABLED: Record<ModuleKey, boolean> = {
   'plan-upgrade-logs': true,
   'error-logs': true,
   gst: true,
+  'accounting-vouchers': false,   // extension — on when installed
+  travel: false,                  // extension — on when installed
+  ecommerce: false,               // extension — on when installed
+  chatbot: false,                 // extension — on when installed
 }
 
 function App() {
@@ -271,6 +289,16 @@ function App() {
     api.post('/auth/logout', {}).catch(() => {})
     clearToken()
     setLoggedInUser(null)
+  }
+
+  // Driver's tracking page (Fleet extension) — opened from a private link, no sign-in needed
+  const trackMatch = location.pathname.match(/^\/track\/([A-Za-z0-9_-]{16,40})\/?$/)
+  if (trackMatch) {
+    return (
+      <React.Suspense fallback={<div style={{ padding: 24, color: '#64748b' }}>Loading…</div>}>
+        <DriverTrackPage trackKey={trackMatch[1]}/>
+      </React.Suspense>
+    )
   }
 
   if (!loggedInUser) {
@@ -364,6 +392,11 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
   const [customerTab, setCustomerTab] = useState<CustomerTab>('customers')
   const [vendorTab, setVendorTab] = useState<VendorTab>('vendors')
   const [crmTab, setCrmTab] = useState<CrmTab>('pipeline')
+  const [fleetTab, setFleetTab] = useState<FleetTab>('live')
+  const [travelTab, setTravelTab] = useState<TravelTab>('bookings')
+  const [ecomTab, setEcomTab] = useState<EcomTab>('channels')
+  const [chatTab, setChatTab] = useState<ChatTab>('setup')
+  const [waTab, setWaTab] = useState<WaTab>('inbox')
   const [warehouseTab, setWarehouseTab] = useState<WarehouseTab>('locations')
   const [productTab, setProductTab]   = useState<ProductTab>('products')
   const [inventoryTab, setInventoryTab] = useState<InventoryTab>('stocks')
@@ -373,7 +406,10 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
   const [openFlyoutKey, setOpenFlyoutKey] = useState<string | null>(null)
   const [flyoutTop, setFlyoutTop] = useState(0)
   const [flyoutFlipped, setFlyoutFlipped] = useState(false)
-  const [extensionConfigs, setExtensionConfigs] = useState<Record<string, ExtensionConfig>>({})
+  const [extensionConfigs, setExtensionConfigs] = useState<Record<string, ExtensionConfig>>(() => {
+    // Marketplace settings remembered with the menu (see MenuCache below), so the Extensions page is right at once
+    try { return (JSON.parse(localStorage.getItem(`boss_menu_${activeUser.tenantId}_${activeUser.id}_${activeUser.role}`) ?? 'null') as { ext?: Record<string, ExtensionConfig> } | null)?.ext ?? {} } catch { return {} }
+  })
   const [planList, setPlanList] = useState<Plan[]>([])
   const flyoutCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -393,47 +429,81 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
   }
   const [enabledModules, setEnabledModules] = useState<Record<ModuleKey, boolean>>(DEFAULT_ENABLED)
 
-  // Keep localStorage as offline fallback (write only; API is source of truth on load)
+  // ── Menus: the few things that decide the sidebar load first, on their own ──────
+  const menuCacheKey = `boss_menu_${activeUser.tenantId}_${activeUser.id}_${activeUser.role}`
+  /** Last menu this user saw here: access per module, which extensions are installed, marketplace settings */
+  type MenuCache = { access: Partial<Record<ModuleKey, boolean>>; flags: Partial<Record<ModuleKey, boolean>>; ext?: Record<string, ExtensionConfig> }
+  const [menuCache] = useState<MenuCache | null>(() => {
+    try { const r = localStorage.getItem(menuCacheKey); const c = r ? JSON.parse(r) as MenuCache : null; return c?.access && c.flags ? c : null } catch { return null }
+  })
+  const [menuLoaded, setMenuLoaded] = useState(false)
+  /** The early fetch got the installed extensions — the big data load then leaves them alone */
+  const flagsLiveRef = useRef(false)
+  // A very slow server never keeps the app behind the loader: after a while open it with what we have
+  const [bootTimedOut, setBootTimedOut] = useState(false)
+  useEffect(() => { const id = window.setTimeout(() => setBootTimedOut(true), 12000); return () => window.clearTimeout(id) }, [])
   useEffect(() => {
-    try { localStorage.setItem(ENABLED_MODULES_KEY, JSON.stringify(enabledModules)) } catch { /* ignore */ }
-  }, [enabledModules])
+    let alive = true
+    void Promise.allSettled([
+      api.get<{ key: string; enabled: boolean }[]>('/config/flags'),
+      api.get<RoleRecord[]>('/roles'),
+      api.get<Tenant[]>('/tenants'),
+      api.get<ExtensionConfig[]>('/extensions/configs'),
+    ]).then(([flags, roles, tns, extCfgs]) => {
+      if (!alive) return
+      if (flags.status === 'fulfilled') {
+        const merged = { ...DEFAULT_ENABLED }
+        for (const f of flags.value) if (f.key in merged) (merged as Record<string, boolean>)[f.key] = f.enabled
+        flagsLiveRef.current = true
+        setEnabledModules(merged)
+      }
+      if (roles.status === 'fulfilled') setRoleRecords(roles.value)
+      if (tns.status === 'fulfilled') setTenants(tns.value)
+      if (extCfgs.status === 'fulfilled') setExtensionConfigs(Object.fromEntries(extCfgs.value.map(c => [c.key, c])))
+      setMenuLoaded(true)
+    })
+    return () => { alive = false }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // Installed extensions shared with this organisation's other open tabs (install in one → all update).
+  // Written only after the real list has loaded, never the built-in defaults.
+  const enabledKey = `${ENABLED_MODULES_KEY}_${activeUser.tenantId}`
+  useEffect(() => {
+    if (!menuLoaded) return
+    try { localStorage.setItem(enabledKey, JSON.stringify(enabledModules)) } catch { /* ignore */ }
+  }, [menuLoaded, enabledModules, enabledKey])
 
   useEffect(() => {
     const handler = (e: StorageEvent) => {
-      if (e.key === ENABLED_MODULES_KEY && e.newValue) {
+      if (e.key === enabledKey && e.newValue) {
         try { setEnabledModules({ ...DEFAULT_ENABLED, ...JSON.parse(e.newValue) as Record<ModuleKey, boolean> }) } catch { /* ignore */ }
       }
     }
     window.addEventListener('storage', handler)
     return () => window.removeEventListener('storage', handler)
-  }, [])
+  }, [enabledKey])
 
   const [coaList,   setCoaList]   = useState<CoaAccount[]>([])
   const [ledgers,   setLedgers]   = useState<LedgerEntry[]>([])
   const [branches,  setBranches]  = useState<Branch[]>([])
   const [users,     setUsers]     = useState<AppUser[]>([])
-  const [tenants,   setTenants]   = useState<Tenant[]>([])
+  // Start from the look remembered for this organisation (see services/lookCache.ts)
+  const [initialLook] = useState(() => readLook(activeUser.tenantId))
+  const [tenants,   setTenants]   = useState<Tenant[]>(() => (initialLook?.tenant ? [initialLook.tenant as Tenant] : []))
   const [documents, setDocuments] = useState<Document[]>([])
   const [folders,   setFolders]   = useState<DocFolder[]>([])
   const [notifications, setNotifications] = useState<Notification[]>([])
-  const [sysConfig, setSysConfig] = useState<SystemConfig>(DEFAULT_CONFIG)
+  const [sysConfig, setSysConfig] = useState<SystemConfig>(() =>
+    initialLook?.config ? { ...DEFAULT_CONFIG, ...initialLook.config, theme: { ...DEFAULT_CONFIG.theme, ...initialLook.config.theme } } : DEFAULT_CONFIG)
   // One GSTIN for the whole app: Business Control → Company Profile (used by POS receipts, GSTR-1, e-way bills)
   const companyGstin = tenants.find(t => t.id === activeUser.tenantId)?.gstNo || undefined
   const gstConfig = useMemo(() => ({ ...sysConfig, gstin: companyGstin }), [sysConfig, companyGstin])
 
   useEffect(() => {
-    // Prefer the active user's tenant theme, fall back to sysConfig theme
-    // Tenant branding may be partial (e.g. only a logo) — fill gaps from the system theme
-    const t = { ...DEFAULT_CONFIG.theme, ...sysConfig.theme, ...tenants.find(x => x.id === activeUser.tenantId)?.theme }
-    const r = document.documentElement.style
-    r.setProperty('--bp',       t.primaryColor)
-    r.setProperty('--bp-dark',  t.darkColor)
-    r.setProperty('--ba',       t.accentColor)
-    r.setProperty('--bp-light', t.lightTint)
-    r.setProperty('--bp-mid',   t.midTint)
-    r.setProperty('--bp-tint',  t.tintBg)
-    r.setProperty('--bp-hover', t.darkColor)
-  }, [sysConfig.theme, tenants, activeUser.tenantId])
+    // Organisation branding may be partial (e.g. only a logo) — gaps come from the settings theme
+    applyTheme(effectiveTheme(sysConfig, tenants.find(x => x.id === activeUser.tenantId)))
+  }, [sysConfig, tenants, activeUser.tenantId])
   const [vendors,      setVendors]      = useState<Vendor[]>([])
   const [vendorGroups, setVendorGroups] = useState<VendorGroupDef[]>(DEFAULT_VENDOR_GROUPS)
   const [customers, setCustomers] = useState<Customer[]>([])
@@ -560,15 +630,15 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
           _configLoadRef.current = true      // loaded from the server — don't write it straight back
           // A new organisation has no saved theme (null) — keep the default theme instead
           setSysConfig({ ...apiConfig.value, theme: { ...DEFAULT_CONFIG.theme, ...apiConfig.value.theme } })
-          // Apply saved language to the document for correct browser rendering
+          // The organisation's language (and right-to-left for Arabic) — remembered for the next load
           api.get<{ localeLanguage: string }>('/config/localization')
-            .then(loc => { if (loc?.localeLanguage) document.documentElement.lang = loc.localeLanguage })
+            .then(loc => { if (loc?.localeLanguage) { applyLanguage(loc.localeLanguage); saveLook(activeUser.tenantId, { language: loc.localeLanguage }) } })
             .catch(() => {})
         }
 
-        // Load custom translation overrides for this tenant
+        // Custom wording for this organisation — applied now and remembered for the next load
         const token = getToken()
-        if (token) loadCustomTranslations(token).catch(() => {})
+        if (token) loadCustomTranslations(token).then(tr => saveLook(activeUser.tenantId, { translations: tr })).catch(() => {})
 
         // Purchase Flow
         const pfLoaded: Partial<PurchaseFlowData> = {}
@@ -630,8 +700,9 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
         }
         if (apiPosSessions.status === 'fulfilled') setPosCashSessions(coerceSessions(apiPosSessions.value))
 
-        // Feature flags — merge DB flags over defaults
-        if (apiFlags.status === 'fulfilled') {
+        // Feature flags — only if the early menu fetch couldn't get them (otherwise an install made
+        // while this was loading would be undone by this older copy)
+        if (flagsLiveRef.current) { /* already live */ } else if (apiFlags.status === 'fulfilled') {
           const merged = { ...DEFAULT_ENABLED }
           for (const f of apiFlags.value) {
             if (f.key in merged) (merged as Record<string, boolean>)[f.key] = f.enabled
@@ -640,13 +711,13 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
         } else {
           // Fallback: try localStorage
           try {
-            const stored = localStorage.getItem(ENABLED_MODULES_KEY)
+            const stored = localStorage.getItem(enabledKey)
             if (stored) setEnabledModules({ ...DEFAULT_ENABLED, ...JSON.parse(stored) as Record<ModuleKey, boolean> })
           } catch { /* ignore */ }
         }
 
         // Roles
-        if (apiRoles.status === 'fulfilled') setRoleRecords(apiRoles.value)
+        if (apiRoles.status === 'fulfilled' && !flagsLiveRef.current) setRoleRecords(apiRoles.value)
 
         // Plans
         if (apiPlans.status === 'fulfilled') setPlanList(apiPlans.value)
@@ -860,6 +931,13 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
     }
   }
 
+  // Remember the organisation's settings and branding for the next load (display settings only)
+  useEffect(() => {
+    if (dataLoading) return
+    const t = tenants.find(x => x.id === activeUser.tenantId)
+    saveLook(activeUser.tenantId, { config: sysConfig, ...(t ? { tenant: { id: t.id, name: t.name, theme: t.theme, gstNo: t.gstNo, moduleOverrides: t.moduleOverrides } } : {}) })
+  }, [dataLoading, sysConfig, tenants, activeUser.tenantId])
+
   // Save organisation settings when they change — but not the value just loaded from the server,
   // and only for roles allowed to change them (others, e.g. switching the FY, only affect their own view)
   const _configLoadRef = useRef(true)
@@ -895,7 +973,7 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
   }
   const dismissToast = (id: number) => setToasts(p => p.filter(t => t.id !== id))
 
-  const moduleAccess = useMemo(() => {
+  const liveModuleAccess = useMemo(() => {
     const tenantOverrides = activeUser.role === 'Super Admin'
       ? ({} as Partial<Record<ModuleKey, boolean>>)
       : (tenants.find(t => t.id === activeUser.tenantId)?.moduleOverrides ?? {})
@@ -907,6 +985,20 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
       return acc
     }, {} as Record<ModuleKey, boolean>)
   }, [enabledModules, userPermissions, tenants, activeUser.role, activeUser.tenantId])
+
+  // The app opens behind a full-page loader until the menu data (installed extensions, roles,
+  // organisation overrides, marketplace settings) has loaded — so nothing shows and then hides.
+  // Only if the server is too slow (loader timed out) do we fall back to the menus remembered here.
+  const moduleAccess = menuLoaded || !menuCache ? liveModuleAccess : { ...liveModuleAccess, ...menuCache.access }
+  const menuFlags = menuLoaded || !menuCache ? enabledModules : { ...enabledModules, ...menuCache.flags }
+  const menuReady = menuLoaded || bootTimedOut
+  /** First open: wait for the menus and the main data, so the first page drawn is complete */
+  const [booted, setBooted] = useState(false)
+  useEffect(() => { if (!booted && ((menuLoaded && !dataLoading) || bootTimedOut)) setBooted(true) }, [booted, menuLoaded, dataLoading, bootTimedOut])
+  useEffect(() => {
+    if (!menuLoaded) return
+    try { localStorage.setItem(menuCacheKey, JSON.stringify({ access: liveModuleAccess, flags: enabledModules, ext: extensionConfigs })) } catch { /* private mode */ }
+  }, [menuLoaded, liveModuleAccess, enabledModules, extensionConfigs, menuCacheKey])
 
   const effectiveModule = SHELL_ROUTES.includes(activeModule) || moduleAccess[activeModule] ? activeModule : 'dashboard'
   const effectiveModuleDef = MODULE_REGISTRY.find(m => m.key === effectiveModule) ?? MODULE_REGISTRY[0]
@@ -938,6 +1030,11 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
       if (key === 'customers') setCustomerTab('customers')
       if (key === 'vendors')   setVendorTab('vendors')
       if (key === 'crm')       setCrmTab('pipeline')
+      if (key === 'vehicle')   setFleetTab('live')
+      if (key === 'travel')    setTravelTab('bookings')
+      if (key === 'ecommerce') setEcomTab('channels')
+      if (key === 'chatbot')   setChatTab('setup')
+      if (key === 'whatsapp')  setWaTab('inbox')
       if (key === 'warehouse') setWarehouseTab('locations')
       if (key === 'products')  setProductTab('products')
       if (key === 'inventory') setInventoryTab('stocks')
@@ -971,29 +1068,46 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
     }
   }
 
-  const handleExtInstall = (key: string) => {
+  const handleExtInstall = async (key: string): Promise<boolean> => {
     const updates: Partial<Record<ModuleKey, boolean>> = { [key]: true }
     if (key === 'documents') updates.notifications = true
-    setEnabledModules(p => ({ ...p, ...updates }))
-    Object.keys(updates).forEach(k => api.put(`/config/flags/${k}`, { enabled: true }).catch(console.error))
-    api.post('/extensions/installs', { key }).catch(console.error)
+    try {
+      await api.post('/extensions/installs', { key })
+      await Promise.all(Object.keys(updates).map(k => api.put(`/config/flags/${k}`, { enabled: true })))
+      setEnabledModules(p => ({ ...p, ...updates }))
+      return true
+    } catch (e) {
+      addToast('error', e instanceof Error ? e.message : 'Could not install the extension')
+      return false
+    }
   }
 
-  const handleExtUninstall = (key: string) => {
-    setEnabledModules(p => ({ ...p, [key]: false }))
-    api.put(`/config/flags/${key}`, { enabled: false }).catch(console.error)
-    api.delete(`/extensions/installs/${key}`).catch(console.error)
+  const handleExtUninstall = async (key: string): Promise<boolean> => {
+    try {
+      await api.put(`/config/flags/${key}`, { enabled: false })
+      setEnabledModules(p => ({ ...p, [key]: false }))
+      api.delete(`/extensions/installs/${key}`).catch(() => {})   // audit trail only
+      return true
+    } catch (e) {
+      addToast('error', e instanceof Error ? e.message : 'Could not uninstall the extension')
+      return false
+    }
   }
 
   const handleExtConfigChange = (key: string, cfg: ExtensionConfig) => {
+    const before = extensionConfigs[key]
     setExtensionConfigs(p => ({ ...p, [key]: cfg }))
-    api.put(`/extensions/configs/${key}`, cfg).catch(console.error)
+    api.put(`/extensions/configs/${key}`, cfg).catch((e: unknown) => {
+      setExtensionConfigs(p => { const n = { ...p }; if (before) n[key] = before; else delete n[key]; return n })
+      addToast('error', e instanceof Error ? e.message : 'Could not save the extension settings')
+    })
   }
 
   const groupedModules = CATEGORY_ORDER.map(cat => ({ cat, items:MODULE_REGISTRY.filter(m => m.category===cat && isModuleAvailable(m.key)) })).filter(g => g.items.length>0)
 
   const activeTenantTheme = { ...DEFAULT_CONFIG.theme, ...sysConfig.theme,...tenants.find(t => t.id === activeUser.tenantId)?.theme }
-  const sidebarLogoUrl   = activeTenantTheme.logoUrl
+  // The platform organisation shows the BOSS wordmark unless it uploaded its own logo
+  const sidebarLogoUrl   = activeTenantTheme.logoUrl || (activeUser.tenantId === 1 ? '/brand/boss-wordmark.png' : undefined)
   const sidebarBrandName = activeTenantTheme.brandName || tenants.find(t => t.id === activeUser.tenantId)?.name || 'BOSS ERP'
   const sidebarLogoText  = activeTenantTheme.logoText  || (activeUser.tenantId === 1 ? 'BE' : sidebarBrandName.slice(0, 2).toUpperCase())
 
@@ -1007,7 +1121,8 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
     setUiPref,
     effectiveModule,
     moduleAccess,
-    enabledModules,
+    menuReady,
+    enabledModules: menuFlags,
     onModuleChange: handleModuleChange,
     ledgerTab,
     purchaseTab,
@@ -1015,6 +1130,11 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
     customerTab,
     vendorTab,
     crmTab,
+    fleetTab,
+    travelTab,
+    ecomTab,
+    chatTab,
+    waTab,
     warehouseTab,
     productTab,
     inventoryTab,
@@ -1028,6 +1148,11 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
     onCustomerTabChange:  setCustomerTab,
     onVendorTabChange:    setVendorTab,
     onCrmTabChange:       setCrmTab,
+    onFleetTabChange:     setFleetTab,
+    onTravelTabChange:    setTravelTab,
+    onEcomTabChange:      setEcomTab,
+    onChatTabChange:      setChatTab,
+    onWaTabChange:        setWaTab,
     onWarehouseTabChange: setWarehouseTab,
     onProductTabChange:   setProductTab,
     onInventoryTabChange: setInventoryTab,
@@ -1057,6 +1182,19 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
     dataLoading,
   } as const
 
+  if (!booted) return (
+    <div className="app-boot" role="status" aria-live="polite">
+      <div className="app-boot-card">
+        {sidebarLogoUrl
+          ? <img className="app-boot-logo" src={sidebarLogoUrl} alt={sidebarBrandName}/>
+          : <div className="app-boot-mark">{sidebarLogoText}</div>}
+        <div className="app-boot-name">{sidebarBrandName}</div>
+        <div className="app-boot-bar"><span style={{ width: menuLoaded ? (dataLoading ? '70%' : '100%') : '30%' }}/></div>
+        <div className="app-boot-text">{menuLoaded ? 'Loading your data…' : 'Preparing your workspace…'}</div>
+      </div>
+    </div>
+  )
+
   return (
     <ShellContext.Provider value={shellContextValue}>
     <div className={`app-shell${sidebarHidden ? ' sidebar-hidden' : ''}${isSidebarCollapsed ? ' sidebar-collapsed' : ''}${effectiveModule === 'pos' || pathKey === 'pos' ? ' pos-mode' : ''}${effectiveModule === 'documents' ? ' drive-mode' : ''}${effectiveModule === 'extensions' ? ' extensions-mode' : ''}${workspaceMode && SIDEBAR_TAB_MODULES.includes(effectiveModule) ? ' workspace-mode' : ''}${uiPrefs.showSummary ? '' : ' hide-summaries'}`}>
@@ -1068,7 +1206,7 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
 
       <main className="page-content">
           <Suspense fallback={<PageSkeleton variant={skeletonVariant(effectiveModule)} />}>
-          {dataLoading || sidebarMoving ? <PageSkeleton variant={skeletonVariant(effectiveModule)} /> : <>
+          {(dataLoading && !(effectiveModule === 'extensions' && menuReady)) || sidebarMoving ? <PageSkeleton variant={skeletonVariant(effectiveModule)} /> : <>
           {/* A module this user / organisation can't use (switched off, no permission, not available) → dashboard */}
           {/* Keyed by path: every page change replays the enter animation */}
           <div className="page-anim" key={location.pathname}>
@@ -1101,6 +1239,7 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
                   onError={msg => addToast('error', msg)}
                   onSuccess={msg => addToast('success', msg)}
                   onModuleChange={(mod, tab) => { handleModuleChange(mod as ModuleKey); if (tab) setLedgerTab(tab as LedgersTab) }}
+                  showVouchers={!!moduleAccess['accounting-vouchers']}
                 />
           )}/>
 
@@ -1120,6 +1259,7 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
                   onSuccess={msg => addToast('success', msg)}
                   tab={ledgerTab}
                   onModuleChange={(mod, tab) => { handleModuleChange(mod as ModuleKey); if (tab) setLedgerTab(tab as LedgersTab) }}
+                  showVouchers={!!moduleAccess['accounting-vouchers']}
                 />
           )}/>
 
@@ -1364,6 +1504,7 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
 
           <Route path="/email" element={(
             <EmailPage
+              isSuperAdmin={activeUser.role === 'Super Admin'}
               canWrite={userCan('email:manage')}
               onError={msg => addToast('error', msg)}
               onSuccess={msg => addToast('success', msg)}
@@ -1446,6 +1587,21 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
             />
           )}/>
 
+          <Route path="/accounting-vouchers" element={(
+            !userCan('ledger:read')
+              ? <div className="module-card"><p className="notice">No permission to view vouchers.</p></div>
+              : <VouchersPage
+                  canWrite={userCan('ledger:write')}
+                  coaList={coaList}
+                  tenantId={activeUser.tenantId}
+                  companyName={tenants.find(t => t.id === activeUser.tenantId)?.name ?? ''}
+                  onPosted={() => api.get<LedgerEntry[]>('/ledger').then(setLedgers).catch(() => {})}
+                  onModuleChange={(mod, tab) => { handleModuleChange(mod as ModuleKey); if (tab) setLedgerTab(tab as LedgersTab) }}
+                  onError={msg => addToast('error', msg)}
+                  onSuccess={msg => addToast('success', msg)}
+                />
+          )}/>
+
           <Route path="/reports" element={(
             !userCan('reports:read')
               ? <div className="module-card"><p className="notice">Reports permission required.</p></div>
@@ -1471,12 +1627,12 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
             <ExtensionsPage
               activeUser={activeUser}
               onSuccess={msg => addToast('success', msg)}
-              syncInstalled={new Set((['documents', 'pos', 'crm', 'hrm', 'vehicle', 'assets', 'projects', 'payroll', 'helpdesk', 'whatsapp', 'budget', 'recruitment', 'maintenance', 'surveys'] as ModuleKey[]).filter(k => enabledModules[k]))}
+              syncInstalled={new Set((['documents', 'pos', 'crm', 'accounting-vouchers', 'travel', 'ecommerce', 'chatbot', 'hrm', 'vehicle', 'assets', 'projects', 'payroll', 'helpdesk', 'whatsapp', 'budget', 'recruitment', 'maintenance', 'surveys'] as ModuleKey[]).filter(k => menuFlags[k]))}
               onInstall={userCan('ext:install') ? handleExtInstall : undefined}
               onUninstall={userCan('ext:install') ? handleExtUninstall : undefined}
               onClose={() => navigate(-1)}
               adminMode={userCan('ext:manage')}
-              extensionConfigs={userCan('ext:manage') ? extensionConfigs : undefined}
+              extensionConfigs={extensionConfigs}
               onExtConfigChange={userCan('ext:manage') ? handleExtConfigChange : undefined}
             />
           )}/>
@@ -1539,7 +1695,32 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
           <Route path="/vehicle" element={(
             !userCan('vehicle:read')
               ? <div className="module-card"><p className="notice">Fleet Management access required.</p></div>
-              : <VehiclePage canWrite={userCan('vehicle:write')} tenantId={activeUser.tenantId} onSuccess={msg => addToast('success', msg)} onError={msg => addToast('error', msg)} />
+              : <VehiclePage canWrite={userCan('vehicle:write')} tenantId={activeUser.tenantId} activeTab={fleetTab} onTabChange={setFleetTab} onSuccess={msg => addToast('success', msg)} onError={msg => addToast('error', msg)} />
+          )}/>
+
+          <Route path="/chatbot" element={(
+            !userCan('chatbot:read')
+              ? <div className="module-card"><p className="notice">AI Chatbot access required.</p></div>
+              : <ChatbotPage canAdmin={['Super Admin', 'Admin'].includes(activeUser.role)} canReply={userCan('chatbot:write')} travelOn={!!moduleAccess['travel']}
+                  activeTab={chatTab} onTabChange={setChatTab}
+                  onSuccess={msg => addToast('success', msg)} onError={msg => addToast('error', msg)} />
+          )}/>
+
+          <Route path="/ecommerce" element={(
+            !userCan('ecommerce:read')
+              ? <div className="module-card"><p className="notice">E-Commerce access required.</p></div>
+              : <EcommercePage canWrite={userCan('ecommerce:write')} canAdmin={['Super Admin', 'Admin'].includes(activeUser.role)}
+                  activeTab={ecomTab} onTabChange={setEcomTab}
+                  onSuccess={msg => addToast('success', msg)} onError={msg => addToast('error', msg)} />
+          )}/>
+
+          <Route path="/travel" element={(
+            !userCan('travel:read')
+              ? <div className="module-card"><p className="notice">Tours &amp; Travel access required.</p></div>
+              : <TravelPage canWrite={userCan('travel:write')} fleetOn={!!moduleAccess['vehicle']}
+                  companyName={tenants.find(t => t.id === activeUser.tenantId)?.name ?? ''}
+                  activeTab={travelTab} onTabChange={setTravelTab}
+                  onSuccess={msg => addToast('success', msg)} onError={msg => addToast('error', msg)} />
           )}/>
 
           <Route path="/assets" element={(
@@ -1569,7 +1750,7 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
           <Route path="/whatsapp" element={(
             !userCan('whatsapp:read')
               ? <div className="module-card"><p className="notice">WhatsApp Messaging access required.</p></div>
-              : <WhatsappPage canWrite={userCan('whatsapp:write')} tenantId={activeUser.tenantId} onSuccess={msg => addToast('success', msg)} onError={msg => addToast('error', msg)} />
+              : <WhatsappPage canWrite={userCan('whatsapp:write')} canAdmin={['Super Admin', 'Admin'].includes(activeUser.role)} activeTab={waTab} onTabChange={setWaTab} onSuccess={msg => addToast('success', msg)} onError={msg => addToast('error', msg)} />
           )}/>
 
           <Route path="/budget" element={(
@@ -1633,6 +1814,10 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
       </div>
       <GlobalTooltip enabled={uiPrefs.showTooltips}/>
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
+      {/* In-app AI assistant (AI Chatbot extension) — every signed-in user of an organisation that has it */}
+      {moduleAccess['chatbot'] && effectiveModule !== 'pos' && (
+        <Suspense fallback={null}><AssistantPanel userName={activeUser.name}/></Suspense>
+      )}
 
       {planLimitMsg && (
         <PlanLimitModal

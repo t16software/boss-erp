@@ -8,9 +8,12 @@ import InvoiceDefaultsTab from './InvoiceDefaultsTab'
 import { BusinessControlTabs, BC_ITEMS } from '../shared/businessControl'
 import { useShell } from '../../contexts/ShellContext'
 import CompanyProfileSection from './CompanyProfileSection'
+import SignInAddressSection from './SignInAddressSection'
 import type { SystemConfig, AccountingMethod, AppUser, Tenant, AppTheme, Plan } from '../../types'
 import { THEME_PRESETS } from '../../services/themes'
 import { api } from '../../services/api'
+import { fiscalYearOptions } from '../../services/fiscalYear'
+import { readLogo, LOGO_SHAPE_HINT } from '../../services/logo'
 
 type PayMethod = 'upi' | 'card' | 'netbanking'
 
@@ -37,54 +40,11 @@ type Props = {
   onUpgrade: () => void
 }
 
-const LOGO_MAX_BYTES = 500 * 1024
-const LOGO_MAX_PX    = 512
-
-/**
- * Read an uploaded logo as a data URL. Raster images larger than 512 px are scaled
- * down (keeping transparency) so the stored logo stays small; SVG is kept as-is.
- */
-function readLogo(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    if (!/^image\/(png|jpeg|webp|svg\+xml)$/.test(file.type)) {
-      reject(new Error('Please choose a PNG, JPG, WebP or SVG image.')); return
-    }
-    const reader = new FileReader()
-    reader.onerror = () => reject(new Error('Could not read the file.'))
-    reader.onload = () => {
-      const dataUrl = reader.result as string
-      if (file.type === 'image/svg+xml') {
-        if (file.size > LOGO_MAX_BYTES) reject(new Error('Logo must be under 500 KB.'))
-        else resolve(dataUrl)
-        return
-      }
-      const img = new Image()
-      img.onerror = () => reject(new Error('That file is not a valid image.'))
-      img.onload = () => {
-        const scale = Math.min(1, LOGO_MAX_PX / Math.max(img.width, img.height))
-        if (scale === 1 && file.size <= LOGO_MAX_BYTES) { resolve(dataUrl); return }
-        const canvas = document.createElement('canvas')
-        canvas.width  = Math.max(1, Math.round(img.width * scale))
-        canvas.height = Math.max(1, Math.round(img.height * scale))
-        canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height)
-        const out = canvas.toDataURL('image/png')
-        if (out.length > LOGO_MAX_BYTES * 1.37) reject(new Error('Logo is too detailed — please use a smaller image (under 500 KB).'))
-        else resolve(out)
-      }
-      img.src = dataUrl
-    }
-    reader.readAsDataURL(file)
-  })
-}
 
 const CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'AED', 'SGD', 'JPY', 'AUD']
 
 const ACCOUNTING_METHODS: AccountingMethod[] = ['Accrual', 'Cash']
 
-const FISCAL_YEARS = Array.from({ length: 5 }, (_, i) => {
-  const y = 2024 + i
-  return `${y}-${String(y + 1).slice(-2)}`
-})
 
 
 const SECTION_SUB: Record<string, string> = {
@@ -209,13 +169,23 @@ export default function SettingsPage({ config, onChange, activeUser, onSuccess, 
 
         {/* ── Company Profile ──────────────────────────────────────── */}
         {activeTab === 'company' && (
-          <CompanyProfileSection
-            tenant={tenants.find(t => t.id === activeUser.tenantId)}
-            canEdit={activeUser.role === 'Admin' || activeUser.role === 'Super Admin'}
-            onSaved={onTenantUpdated}
-            onSuccess={onSuccess}
-            onError={onError}
-          />
+          <>
+            <CompanyProfileSection
+              tenant={tenants.find(t => t.id === activeUser.tenantId)}
+              canEdit={activeUser.role === 'Admin' || activeUser.role === 'Super Admin'}
+              onSaved={onTenantUpdated}
+              onSuccess={onSuccess}
+              onError={onError}
+            />
+            <SignInAddressSection
+              tenants={tenants}
+              activeTenantId={activeUser.tenantId}
+              isSuperAdmin={activeUser.role === 'Super Admin'}
+              onSaved={onTenantUpdated}
+              onSuccess={onSuccess}
+              onError={onError}
+            />
+          </>
         )}
 
         {/* ── Finance & Tax ───────────────────────────────────────── */}
@@ -229,7 +199,7 @@ export default function SettingsPage({ config, onChange, activeUser, onSuccess, 
               <label className="settings-field">
                 <span>Fiscal Year</span>
                 <select value={draft.fiscalYear} onChange={e => set('fiscalYear', e.target.value)}>
-                  {FISCAL_YEARS.map(fy => <option key={fy} value={fy}>{fy}</option>)}
+                  {fiscalYearOptions(draft.fiscalYear).map(fy => <option key={fy} value={fy}>{fy}</option>)}
                 </select>
               </label>
               <label className="settings-field">
@@ -326,8 +296,8 @@ export default function SettingsPage({ config, onChange, activeUser, onSuccess, 
                       </button>
                     )}
                     <p className="settings-logo-hint">
-                      PNG, JPG, WebP or SVG · up to 500 KB · a transparent background works best.
-                      Without a logo, your initials and brand name are shown.
+                      {LOGO_SHAPE_HINT} · a transparent background works best.
+                      The logo is shown on its own, centred. Without a logo, your initials and brand name are shown.
                     </p>
                   </div>
                 </div>

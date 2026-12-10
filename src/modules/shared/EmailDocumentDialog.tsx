@@ -2,10 +2,13 @@
  * "Email" dialog for any printable document: To / CC / Subject / Message, the document attached as
  * a self-contained HTML file, sent through the organisation's SMTP (Business Control → Email).
  * Shows a set-up prompt when email isn't configured, and the document's earlier sends.
+ * With the WhatsApp Business extension installed, a second tab sends the same PDF on WhatsApp.
  */
 import { useEffect, useState } from 'react'
-import { Mail, Paperclip, Send, X, CheckCircle2, AlertTriangle, Clock } from 'lucide-react'
+import { Mail, Paperclip, Send, X, CheckCircle2, AlertTriangle, Clock, MessageCircle } from 'lucide-react'
 import { attachmentName, mailLog, mailStatus, partyEmail, sendMail, type MailLogRow, type MailStatus } from '../../services/mailDoc'
+import { useShellMaybe } from '../../contexts/ShellContext'
+import WhatsAppDocPanel from '../whatsapp/WhatsAppDocPanel'
 
 export type EmailDocumentProps = {
   /** e.g. 'Tax Invoice', 'Purchase Order' — used in the subject and file name */
@@ -49,6 +52,8 @@ export default function EmailDocumentDialog({ title, docType, docNo, to: toProp,
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose, sending])
 
+  const waOn = !!useShellMaybe()?.moduleAccess?.whatsapp
+  const [channel, setChannel] = useState<'email' | 'whatsapp'>('email')
   const filename = attachmentName(docLabel)
   const send = async () => {
     if (sending) return
@@ -71,12 +76,21 @@ export default function EmailDocumentDialog({ title, docType, docNo, to: toProp,
 
   return (
     <div className="coa-modal-overlay mail-overlay" onMouseDown={e => { if (e.target === e.currentTarget && !sending) onClose() }}>
-      <div className="coa-modal mail-modal" role="dialog" aria-modal="true" aria-label={`Email ${docLabel}`}>
+      <div className="coa-modal mail-modal" role="dialog" aria-modal="true" aria-label={`${channel === 'whatsapp' ? 'WhatsApp' : 'Email'} ${docLabel}`}>
         <div className="coa-modal-header">
-          <h4 className="coa-form-title"><Mail size={16}/> Email {docLabel}</h4>
+          <h4 className="coa-form-title">{channel === 'whatsapp' ? <MessageCircle size={16}/> : <Mail size={16}/>} {channel === 'whatsapp' ? 'Send' : 'Email'} {docLabel}</h4>
           <button type="button" className="coa-modal-close" onClick={onClose} disabled={sending} aria-label="Close"><X size={15}/></button>
         </div>
+        {waOn && (
+          <div className="mail-channels" role="tablist">
+            <button type="button" role="tab" aria-selected={channel === 'email'} className={channel === 'email' ? 'on' : ''} onClick={() => setChannel('email')} disabled={sending}><Mail size={13}/> Email</button>
+            <button type="button" role="tab" aria-selected={channel === 'whatsapp'} className={channel === 'whatsapp' ? 'on wa' : 'wa'} onClick={() => setChannel('whatsapp')} disabled={sending}><MessageCircle size={13}/> WhatsApp</button>
+          </div>
+        )}
 
+        {channel === 'whatsapp' ? (
+          <WhatsAppDocPanel title={title} docNo={docNo} party={party} companyName={companyName} summary={summary} getAttachmentHtml={getAttachmentHtml} onClose={onClose} onSent={onSent}/>
+        ) : <>
         <div className="coa-modal-body mail-body">
           {status && !status.ready ? (
             <div className="mail-setup">
@@ -104,7 +118,7 @@ export default function EmailDocumentDialog({ title, docType, docNo, to: toProp,
               <label className="mail-field">Message
                 <textarea rows={7} value={message} onChange={e => setMessage(e.target.value)} maxLength={5000} disabled={sending}/>
               </label>
-              <div className="mail-attachment"><Paperclip size={13}/> {filename}<span>opens in any browser · prints as A4</span></div>
+              <div className="mail-attachment"><Paperclip size={13}/> {filename.replace(/\.html$/, '.pdf')}<span>PDF · A4, exactly as printed</span></div>
               {error && <div className="mail-error">{error}</div>}
               {history.length > 0 && (
                 <div className="mail-history">
@@ -130,6 +144,7 @@ export default function EmailDocumentDialog({ title, docType, docNo, to: toProp,
             </button>
           </div>
         )}
+        </>}
       </div>
     </div>
   )

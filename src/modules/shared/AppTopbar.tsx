@@ -29,6 +29,7 @@ import {
 import { useTranslation } from 'react-i18next'
 import { useShell } from '../../contexts/ShellContext'
 import type { can } from '../../services/rbac'
+import { fiscalYearOptions } from '../../services/fiscalYear'
 
 export function AppTopbar() {
   const {
@@ -58,7 +59,6 @@ export function AppTopbar() {
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [showQuickAccess, setShowQuickAccess] = useState(false)
   const [showWebsite, setShowWebsite] = useState(false)
-  const [wideLogo, setWideLogo] = useState(false)
   const userCan = (p: Parameters<typeof can>[1]) => userPermissions.includes(p)
   // Platform Super Admin: open errors across all organisations (badge on the Error Log button)
   const canSeeErrors = userCan('saas:admin')
@@ -87,13 +87,12 @@ export function AppTopbar() {
   return (
     <>
     <header className="topbar">
-      <div className="topbar-brand">
+      <div className={`topbar-brand${logoUrl ? ' has-logo' : ''}`}>
+        {/* With a logo: the logo alone, centred. Without one: initials + organisation name */}
         {logoUrl
-          ? <img src={logoUrl} className="topbar-logo-img" alt={brandName}
-              onLoad={e => setWideLogo(e.currentTarget.naturalWidth / Math.max(1, e.currentTarget.naturalHeight) >= 1.8)} />
+          ? <img src={logoUrl} className="topbar-logo-img" alt={brandName} title={brandName} />
           : <span className="sidebar-logo">{logoText.slice(0, 2)}</span>}
-        {/* A wide wordmark logo already carries the name */}
-        <span className="topbar-brand-name">{logoUrl && wideLogo ? '' : brandName}</span>
+        {!logoUrl && <span className="topbar-brand-name">{brandName}</span>}
         {/* Mobile menu button — on desktop the collapse toggle lives at the bottom of the sidebar */}
         <button
           className="sidebar-collapse-btn topbar-menu-btn"
@@ -247,11 +246,7 @@ export function AppTopbar() {
               value={sysConfig.fiscalYear}
               onChange={e => onFiscalYearChange(e.target.value)}
             >
-              {[-2, -1, 0, 1, 2].map(d => {
-                const yr = parseInt(sysConfig.fiscalYear.slice(0, 4), 10) + d
-                const fy = `${yr}-${String(yr + 1).slice(-2)}`
-                return <option key={fy} value={fy}>{fy}</option>
-              })}
+              {fiscalYearOptions(sysConfig.fiscalYear).map(fy => <option key={fy} value={fy}>{fy}</option>)}
             </select>
           ) : (
             <span className="topbar-fy-value">{sysConfig.fiscalYear}</span>

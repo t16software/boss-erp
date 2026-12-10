@@ -9,6 +9,7 @@ import {
 } from 'lucide-react'
 import type { Plan, OrgTypeConfig } from '../../types'
 import { api, setToken } from '../../services/api'
+import { fetchLook } from '../../services/lookCache'
 
 import type { AppUser } from '../../types'
 
@@ -105,7 +106,7 @@ export default function OnboardPage({ onBackToLogin, onLogin }: Props) {
   const ACCESS_DELAY = 10
   const [countdown, setCountdown] = useState(ACCESS_DELAY)
   const countdownRef = useRef<ReturnType<typeof setInterval> | null>(null)
-  const [created, setCreated] = useState<{ token: string; user: AppUser; tempPassword: string } | null>(null)
+  const [created, setCreated] = useState<{ token: string; user: AppUser; tempPassword: string; workspaceUrl: string | null } | null>(null)
   const [copied, setCopied]   = useState(false)
   useEffect(() => () => { if (countdownRef.current) clearInterval(countdownRef.current) }, [])
 
@@ -192,7 +193,7 @@ export default function OnboardPage({ onBackToLogin, onLogin }: Props) {
 
     setSubmitting(true)
     try {
-      const res = await api.post<{ token: string; tempPassword: string; user: { id: number; tenantId: number; name: string; email: string; role: string } }>(
+      const res = await api.post<{ token: string; tempPassword: string; workspaceUrl: string | null; user: { id: number; tenantId: number; name: string; email: string; role: string } }>(
         '/onboard',
         {
           orgName: orgName.trim(), orgCode: orgCode.toUpperCase(),
@@ -206,6 +207,7 @@ export default function OnboardPage({ onBackToLogin, onLogin }: Props) {
       setCreated({
         token: res.token,
         tempPassword: res.tempPassword,
+        workspaceUrl: res.workspaceUrl ?? null,
         user: {
           id:        res.user.id,
           name:      res.user.name,
@@ -243,10 +245,11 @@ export default function OnboardPage({ onBackToLogin, onLogin }: Props) {
   }
 
   // Start the (restricted) session — the app then asks for a new password
-  const continueToWorkspace = () => {
+  const continueToWorkspace = async () => {
     if (!created || countdown > 0) return
     if (onLogin) {
       setToken(created.token)
+      await fetchLook(created.user.tenantId).catch(() => {})
       onLogin(created.user, created.tempPassword)
     } else {
       onBackToLogin()
@@ -261,11 +264,7 @@ export default function OnboardPage({ onBackToLogin, onLogin }: Props) {
         <div className="lp-left-noise" />
         <div className="lp-left-top">
           <div className="lp-brand">
-            <div className="lp-brand-icon">B</div>
-            <div className="lp-brand-text">
-              <span className="lp-brand-name">BOSS ERP</span>
-              <span className="lp-brand-tagline">Business OS Suite</span>
-            </div>
+            <img src="/brand/boss-logo.png" className="lp-brand-logo" alt="BOSS — Business OS Suite" />
           </div>
         </div>
         <div className="lp-left-body">
@@ -719,6 +718,12 @@ export default function OnboardPage({ onBackToLogin, onLogin }: Props) {
                     {copied ? <><Check size={13} /> Copied</> : 'Copy'}
                   </button>
                 </div>
+                {created.workspaceUrl && (
+                  <div className="ob-cred-row">
+                    <span className="ob-cred-label">Sign in at</span>
+                    <a className="ob-cred-value" href={created.workspaceUrl} target="_blank" rel="noreferrer">{created.workspaceUrl.replace(/^https?:\/\//, '')}</a>
+                  </div>
+                )}
                 <p className="ob-cred-note">
                   Note it down — you'll set your own password next. It was also emailed to <strong>{created.user.email}</strong>.
                 </p>

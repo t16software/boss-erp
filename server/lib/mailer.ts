@@ -24,10 +24,46 @@ function createTransporter() {
       user: process.env.SMTP_USER,
       pass: process.env.SMTP_PASS,
     },
+    connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 20_000,
   })
 }
 
 const FROM = process.env.SMTP_FROM ?? 'BOSS ERP <noreply@freerp.app>'
+
+/** What the platform mailer is set to (never the password) — for the Super Admin's Email screen */
+export function platformMailStatus() {
+  return {
+    configured: !!process.env.SMTP_HOST,
+    host:   process.env.SMTP_HOST ?? '',
+    port:   parseInt(process.env.SMTP_PORT ?? '587', 10),
+    secure: process.env.SMTP_SECURE === 'true',
+    user:   process.env.SMTP_USER ?? '',
+    hasPassword: !!process.env.SMTP_PASS,
+    from:   FROM,
+  }
+}
+
+/** Connect with the server's SMTP settings and send a short test message. Throws the mail server's error. */
+export async function sendPlatformTestEmail(to: string) {
+  const transporter = createTransporter()
+  if (!transporter) throw Object.assign(new Error('SMTP_HOST is not set on the server — add the SMTP_* settings to .env and restart the server.'), { status: 400 })
+  await transporter.verify()      // login first: a clear error for a wrong host, port or password
+  const s = platformMailStatus()
+  await transporter.sendMail({
+    from: FROM, to,
+    subject: 'BOSS ERP — platform email test',
+    html: `
+      <div style="font-family:sans-serif;max-width:520px;margin:auto">
+        <h2 style="color:#1e1b6e">Platform email works</h2>
+        <p>This test came from your BOSS ERP server. Sign-up welcome emails and password resets will be sent the same way.</p>
+        <table style="font-size:0.9em;color:#374151">
+          <tr><td style="padding:2px 12px 2px 0">Server</td><td>${s.host}:${s.port}${s.secure ? ' (TLS)' : ' (STARTTLS)'}</td></tr>
+          <tr><td style="padding:2px 12px 2px 0">From</td><td>${FROM.replace(/</g, '&lt;')}</td></tr>
+          <tr><td style="padding:2px 12px 2px 0">Sent</td><td>${new Date().toISOString()}</td></tr>
+        </table>
+      </div>`,
+  })
+}
 
 export async function sendWelcomeEmail(opts: {
   to: string
@@ -39,7 +75,7 @@ export async function sendWelcomeEmail(opts: {
 
   const html = `
     <div style="font-family:sans-serif;max-width:480px;margin:0 auto">
-      <h2 style="color:#025864">Welcome to BOSS ERP, ${adminName}!</h2>
+      <h2 style="color:#1e1b6e">Welcome to BOSS ERP, ${adminName}!</h2>
       <p>Your organisation <strong>${orgName}</strong> has been created successfully.</p>
       <p>Here are your login credentials:</p>
       <table style="border-collapse:collapse;width:100%;margin:1rem 0">
@@ -88,7 +124,7 @@ export async function sendPasswordResetEmail(opts: {
 
   const html = `
     <div style="font-family:sans-serif;max-width:480px;margin:0 auto">
-      <h2 style="color:#025864">Password Reset — BOSS ERP</h2>
+      <h2 style="color:#1e1b6e">Password Reset — BOSS ERP</h2>
       <p>Hi <strong>${name}</strong>,</p>
       <p>Your password has been reset by an administrator. Use the credentials below to log in:</p>
       <table style="border-collapse:collapse;width:100%;margin:1rem 0">

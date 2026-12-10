@@ -6,11 +6,11 @@
  */
 export const UNAVAILABLE_MODULES: readonly string[] = [
   'hrm', 'recruitment', 'payroll',
-  'vehicle', 'assets', 'projects', 'maintenance', 'budget',
-  'helpdesk', 'whatsapp', 'surveys',
+  'assets', 'projects', 'maintenance', 'budget',
+  'helpdesk', 'surveys',
 ]
 
 /** Marketplace listings that have no feature behind them yet — shown as "Coming soon" */
-export const UNBUILT_EXTENSIONS: readonly string[] = ['accounting-vouchers', 'direct-invoices']
+export const UNBUILT_EXTENSIONS: readonly string[] = ['direct-invoices']
 
 export const isModuleAvailable = (key: string) => !UNAVAILABLE_MODULES.includes(key)

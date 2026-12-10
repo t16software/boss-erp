@@ -1,9 +1,11 @@
-import { useState } from 'react'
-import type { FormEvent } from 'react'
-import { Eye, EyeOff, ArrowRight, Mail, Lock, ShieldCheck, Zap, BarChart3, Layers } from 'lucide-react'
+import { useState, useEffect } from 'react'
+import type { FormEvent, CSSProperties } from 'react'
+import { Eye, EyeOff, ArrowRight, Mail, Lock, ShieldCheck, Receipt, BookOpenCheck, Warehouse, AlertTriangle } from 'lucide-react'
 import type { AppUser } from '../../types'
 import { api, setToken } from '../../services/api'
+import { fetchLook } from '../../services/lookCache'
 import { DEMO_CREDENTIALS, USERS } from '../../services/store'
+import { loadHostBranding, platformUrl, type HostBranding } from '../../services/branding'
 
 type Props = {
   onLogin:  (user: AppUser) => void
@@ -16,15 +18,26 @@ export default function LoginPage({ onLogin, onSignup }: Props) {
   const [error, setError]       = useState('')
   const [loading, setLoading]   = useState(false)
   const [showPwd, setShowPwd]   = useState(false)
+  // Which organisation this address belongs to (acme.<domain>) — its logo, name and colour
+  const [brand, setBrand]       = useState<HostBranding | null>(null)
+  useEffect(() => {
+    loadHostBranding().then(b => {
+      setBrand(b)
+      if (b.tenant) document.title = `${b.tenant.name} — Sign in`
+    })
+  }, [])
+  const org = brand?.tenant ?? null
+  const blocked = !!brand?.unknown || !!org?.suspended
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
+    if (blocked) return
     setError('')
     setLoading(true)
     try {
       const res = await api.post<{ token: string; user: { id: number; tenantId: number; name: string; email: string; role: string; mustChangePassword?: boolean } }>(
         '/auth/login',
-        { email: email.trim().toLowerCase(), password },
+        { email: email.trim().toLowerCase(), password, host: window.location.host },
       )
       setToken(res.token)
       const appUser: AppUser = {
@@ -37,6 +50,8 @@ export default function LoginPage({ onLogin, onSignup }: Props) {
         lastLogin: new Date().toISOString().slice(0, 16),
         mustChangePassword: res.user.mustChangePassword === true,
       }
+      // Theme, language and custom wording first, so the app opens already customised
+      await fetchLook(res.user.tenantId).catch(() => {})
       onLogin(appUser)
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Login failed.'
@@ -61,73 +76,56 @@ export default function LoginPage({ onLogin, onSignup }: Props) {
   }
 
   return (
-    <div className="lp-shell">
+    <div className="lp-shell lp-shell--brand">
 
-      {/* ── Left branding panel ── */}
-      <div className="lp-left">
-        <div className="lp-left-noise" />
+      {/* ── Left brand panel: light, so the full-colour logo stands out ── */}
+      <div className="lpx-left">
+        <div className="lpx-rings" aria-hidden="true"><span /><span /><span /><span /></div>
+        <div className="lpx-glow" aria-hidden="true" />
 
-        <div className="lp-left-top">
-          <div className="lp-brand">
-            <div className="lp-brand-icon">B</div>
-            <div className="lp-brand-text">
-              <span className="lp-brand-name">BOSS ERP</span>
-              <span className="lp-brand-tagline">Business OS Suite</span>
-            </div>
-          </div>
+        <div className="lpx-top">
+          <img src="/brand/boss-logo.png" className="lpx-logo" alt="BOSS — Business OS Suite" />
         </div>
 
-        <div className="lp-left-body">
-          <div className="lp-hero-badge">Business <span className="lp-badge-highlight">OS</span> Suite</div>
-          <h1 className="lp-hero-title">
-            Run your whole<br />
-            <span className="lp-hero-accent">business smarter</span>
+        <div className="lpx-body">
+          <h1 className="lpx-title">
+            Your business,<br />
+            on <span className="lpx-accent">one operating system.</span>
           </h1>
-          <p className="lp-hero-sub">
-            One platform to run your entire business — finance, sales, inventory, HR and more.
+          <p className="lpx-sub">
+            Accounts, sales, inventory, POS, CRM and payroll — connected in one place
+            and ready for GST from the first invoice.
           </p>
 
-          <div className="lp-feature-list">
-            <div className="lp-feature-item">
-              <span className="lp-feature-icon"><ShieldCheck size={15} /></span>
-              <div>
-                <div className="lp-feature-title">Role-based access control</div>
-                <div className="lp-feature-desc">Fine-grained permissions per module</div>
-              </div>
+          <div className="lpx-cards">
+            <div className="lpx-card">
+              <span className="lpx-card-icon"><Receipt size={17} /></span>
+              <div className="lpx-card-title">GST-ready billing</div>
+              <div className="lpx-card-desc">Tax invoices, e-way bills and GSTR-1 from the same entries</div>
             </div>
-            <div className="lp-feature-item">
-              <span className="lp-feature-icon"><Layers size={15} /></span>
-              <div>
-                <div className="lp-feature-title">Automated workflows</div>
-                <div className="lp-feature-desc">Purchase, sales & inventory flows</div>
-              </div>
+            <div className="lpx-card">
+              <span className="lpx-card-icon"><BookOpenCheck size={17} /></span>
+              <div className="lpx-card-title">Books that keep themselves</div>
+              <div className="lpx-card-desc">Every sale and purchase posts to the ledger automatically</div>
             </div>
-            <div className="lp-feature-item">
-              <span className="lp-feature-icon"><BarChart3 size={15} /></span>
-              <div>
-                <div className="lp-feature-title">Real-time financial reports</div>
-                <div className="lp-feature-desc">Live dashboards and ledger insights</div>
-              </div>
+            <div className="lpx-card">
+              <span className="lpx-card-icon"><Warehouse size={17} /></span>
+              <div className="lpx-card-title">Stock across branches</div>
+              <div className="lpx-card-desc">Branches, warehouses and stock counts in one view</div>
             </div>
-            <div className="lp-feature-item">
-              <span className="lp-feature-icon"><Zap size={15} /></span>
-              <div>
-                <div className="lp-feature-title">Plug-and-play modules</div>
-                <div className="lp-feature-desc">Enable exactly what you need</div>
-              </div>
+            <div className="lpx-card">
+              <span className="lpx-card-icon"><ShieldCheck size={17} /></span>
+              <div className="lpx-card-title">Private by design</div>
+              <div className="lpx-card-desc">Every organisation runs on its own separate database</div>
             </div>
           </div>
         </div>
 
-        <div className="lp-left-bottom">
-          <div className="lp-stat-row">
-            <div className="lp-stat"><span className="lp-stat-num">50K+</span><span className="lp-stat-label">Transactions</span></div>
-            <div className="lp-stat-div" />
-            <div className="lp-stat"><span className="lp-stat-num">99.9%</span><span className="lp-stat-label">Uptime</span></div>
-            <div className="lp-stat-div" />
-            <div className="lp-stat"><span className="lp-stat-num">256-bit</span><span className="lp-stat-label">Encryption</span></div>
+        <div className="lpx-bottom">
+          <div className="lpx-modules" aria-label="Included modules">
+            {['Accounts', 'Sales', 'Purchase', 'Inventory', 'POS', 'CRM', 'HR & Payroll', 'Helpdesk'].map(m => <span key={m}>{m}</span>)}
           </div>
-          <p className="lp-copyright">&copy; {new Date().getFullYear()} BOSS ERP · Business <span className="lp-badge-highlight">OS</span> Suite · All rights reserved</p>
+          <p className="lpx-copy">&copy; {new Date().getFullYear()} BOSS · Business OS Suite</p>
         </div>
       </div>
 
@@ -136,10 +134,31 @@ export default function LoginPage({ onLogin, onSignup }: Props) {
         <div className="lp-right-inner">
         <div className="lp-form-box">
 
-          <div className="lp-form-header">
-            <h2 className="lp-form-title">Welcome back</h2>
-            <p className="lp-form-sub">Sign in to your workspace</p>
+          <div className="lp-form-header lpx-form-header">
+            {org ? (
+              org.logoUrl
+                ? <img src={org.logoUrl} className="lpx-org-logo" alt={org.name} />
+                : <span className="lpx-org-initials" style={{ '--org': org.primaryColor || '#2f55e6' } as CSSProperties}>
+                    {(org.logoText || org.name).slice(0, 2).toUpperCase()}
+                  </span>
+            ) : (
+              <img src="/brand/boss-mark.png" className="lpx-form-mark" alt="" aria-hidden="true" />
+            )}
+            <h2 className="lp-form-title">{org ? org.name : 'Welcome back'}</h2>
+            <p className="lp-form-sub">{org ? 'Welcome back — sign in to your workspace' : 'Sign in to continue to your workspace'}</p>
           </div>
+
+          {blocked && (
+            <div className="lpx-notice" role="alert">
+              <AlertTriangle size={16} />
+              <div>
+                {brand?.unknown
+                  ? <><b>No organisation uses this address.</b> Check the link you were given, or </>
+                  : <><b>{org?.name}'s account is suspended.</b> Contact support, or </>}
+                <a href={platformUrl(brand!)}>go to the main sign-in page</a>.
+              </div>
+            </div>
+          )}
 
           <form className="lp-form" onSubmit={handleSubmit} noValidate>
             <div className="lp-field">
@@ -189,7 +208,7 @@ export default function LoginPage({ onLogin, onSignup }: Props) {
 
             {error && <div className="lp-error" role="alert">{error}</div>}
 
-            <button type="submit" className="lp-btn" disabled={loading}>
+            <button type="submit" className="lp-btn" disabled={loading || blocked}>
               {loading
                 ? <span className="lp-spinner" />
                 : <><span>Sign In</span><ArrowRight size={16}/></>
@@ -197,9 +216,10 @@ export default function LoginPage({ onLogin, onSignup }: Props) {
             </button>
           </form>
 
+          <p className="lpx-secure"><Lock size={12}/> {org ? <>Secured by <b className="lpx-powered">BOSS</b></> : "Your organisation's data is kept in its own private database"}</p>
         </div>
 
-        {onSignup && (
+        {onSignup && !org && !brand?.unknown && (
           <div className="lp-signup-row">
             <span>Don't have an account?</span>
             <button className="lp-signup-link" onClick={onSignup}>Get started free →</button>

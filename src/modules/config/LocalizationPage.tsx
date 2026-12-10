@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { Globe, Save, Download, Upload, CheckCircle, AlertCircle } from 'lucide-react'
-import { api } from '../../services/api'
+import { api, decodeJwt, getToken } from '../../services/api'
+import { applyLanguage, saveLook } from '../../services/lookCache'
 import i18n, { LOCALE_TO_LNG, BUILT_IN } from '../../i18n'
 import { BusinessControlTabs } from '../shared/businessControl'
 
@@ -169,11 +170,10 @@ export default function LocalizationPage({ canWrite, onError, onSuccess }: Props
       timezone:            settings.timezone,
     })
       .then(() => {
-        document.documentElement.lang = settings.language
-        const lng = LOCALE_TO_LNG[settings.language] ?? 'en'
-        i18n.changeLanguage(lng)
-        // RTL support for Arabic
-        document.documentElement.dir = settings.language.startsWith('ar') ? 'rtl' : 'ltr'
+        // Language + right-to-left for Arabic, remembered for the next load
+        applyLanguage(settings.language)
+        const tid = Number(decodeJwt<{ tenantId?: number }>(getToken())?.tenantId)
+        if (tid) saveLook(tid, { language: settings.language })
         setSaved(true)
         onSuccess('Localization settings saved')
       })

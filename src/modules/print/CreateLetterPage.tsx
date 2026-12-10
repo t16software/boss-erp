@@ -2,9 +2,12 @@
  * Create Letter — compose a business letter, memo or certificate on the company letterhead and
  * print it on A4. Opened from the topbar "Quick Access" menu (/create-letter, ?format=memo,
  * ?template=offer). Starts from a built-in template or one the organisation saved.
+ * Letters are saved (Save, and automatically before Print / Email) with an LTR-0001 style
+ * reference, listed under "Saved letters" and reopened later (?letter=<id>).
  */
 import { useState, useEffect, useMemo, useRef, type CSSProperties, type ReactNode } from 'react'
-import { Mail, Printer, Bold, List, ListOrdered, Save, Trash2, RotateCcw, X, Send } from 'lucide-react'
+import { flushSync } from 'react-dom'
+import { Mail, Printer, Bold, List, ListOrdered, Save, Trash2, X, Send, FolderOpen, FilePlus, Search } from 'lucide-react'
 import { api } from '../../services/api'
 import { loadTemplateData, templateFor, FONT_STACK, fontScale, type TemplateConfig } from '../../services/docTemplates'
 import { BUILT_IN_TEMPLATES, LETTER_TOKENS, type LetterFormat, type LetterTemplate } from './letterTemplates'
@@ -26,6 +29,20 @@ type LetterData = {
 }
 
 type Party = { id: number; code: string; name: string; address?: string; status?: string; deletedAt?: string | null; kind: 'customer' | 'vendor' }
+
+/** A row of /api/letters; opening one also returns `data` (the full LetterData) */
+type SavedLetter = {
+  id: number; refNo: string; format: LetterFormat; letterDate: string | null
+  toName: string; subject: string; templateId: string; createdBy: string; updatedAt: string
+  data?: Partial<LetterData>
+}
+
+/** Keep ?letter=<id> in the address bar so a refresh reopens the same letter */
+const setUrlLetter = (id: number | null) => {
+  const u = new URL(window.location.href)
+  if (id) u.searchParams.set('letter', String(id)); else u.searchParams.delete('letter')
+  window.history.replaceState(null, '', u)
+}
 
 const FORMATS: { key: LetterFormat; label: string }[] = [
   { key: 'plain', label: 'Letter' }, { key: 'formal', label: 'Formal' },
@@ -107,6 +124,14 @@ export default function CreateLetterPage() {
   const [notice, setNotice]   = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
   const bodyRef = useRef<HTMLTextAreaElement>(null)
   const [emailing, setEmailing] = useState(false)
+  // Saved letters: this letter's id once saved, a snapshot of it as last saved, and the list panel
+  const [letterId, setLetterId]   = useState<number | null>(null)
+  const [savedSnap, setSavedSnap] = useState<string | null>(null)
+  const [saving, setSaving]       = useState(false)
+  const [showList, setShowList]   = useState(false)
+  const [letters, setLetters]     = useState<SavedLetter[] | null>(null)
+  const [listQuery, setListQuery] = useState('')
+  const [nextRef, setNextRef]     = useState('')
 
   useEffect(() => {
     const get = <T,>(url: string) => api.get<T>(url).catch(() => null)
@@ -130,6 +155,85 @@ export default function CreateLetterPage() {
   }, [])
 
   useEffect(() => { if (!notice) return; const id = setTimeout(() => setNotice(null), 3500); return () => clearTimeout(id) }, [notice])
+
+  // ── Saved letters ─────────────────────────────────────────────────────────
+  const hasContent = !!(d.body.trim() || d.subject.trim())
+  const dirty = letterId ? savedSnap !== JSON.stringify(d) : !pristine && hasContent
+
+  const refreshNextRef = () => { api.get<{ refNo: string }>('/letters/next-ref').then(r => setNextRef(r.refNo)).catch(() => {}) }
+  const loadLetters = () => { api.get<SavedLetter[]>('/letters').then(setLetters).catch(() => setLetters([])) }
+
+  const openLetter = async (id: number, ask = true) => {
+    if (ask && dirty && !window.confirm('Discard the unsaved changes to this letter?')) return
+    try {
+      const l = await api.get<SavedLetter>(`/letters/${id}`)
+      const data: LetterData = { ...fromTemplate(BUILT_IN_TEMPLATES[0], {}), ...l.data, refNo: l.refNo }
+      setD(data); setLetterId(l.id); setSavedSnap(JSON.stringify(data)); setPristine(true)
+      if (l.templateId) setTplId(l.templateId)
+      setShowList(false); setUrlLetter(l.id)
+    } catch (err) {
+      setNotice({ kind: 'err', text: err instanceof Error ? err.message : 'Could not open the letter' })
+      if (!ask) setUrlLetter(null)
+    }
+  }
+
+  useEffect(() => {
+    refreshNextRef()
+    const id = Number(params.get('letter'))
+    if (id) void openLetter(id, false)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // Warn before closing the tab with unsaved changes
+  useEffect(() => {
+    if (!dirty) return
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [dirty])
+
+  /** Save (create or update). The server fills in the next LTR-xxxx reference when Ref No is empty. */
+  const saveLetter = async (): Promise<boolean> => {
+    if (!hasContent) { setNotice({ kind: 'err', text: 'Write the letter before saving it' }); return false }
+    setSaving(true)
+    try {
+      const body = { data: d, templateId: tplId }
+      const out = letterId ? await api.put<SavedLetter>(`/letters/${letterId}`, body) : await api.post<SavedLetter>('/letters', body)
+      const data = { ...d, refNo: out.refNo }
+      // Commit now, so a print that follows shows the assigned reference
+      flushSync(() => { setD(data); setLetterId(out.id); setSavedSnap(JSON.stringify(data)) })
+      setUrlLetter(out.id)
+      setNotice({ kind: 'ok', text: `Saved as ${out.refNo}` })
+      refreshNextRef()
+      if (letters) loadLetters()
+      return true
+    } catch (err) {
+      setNotice({ kind: 'err', text: err instanceof Error ? err.message : 'Could not save the letter' })
+      return false
+    } finally {
+      setSaving(false)
+    }
+  }
+  /** Print and Email record the letter first, so everything sent out is in Saved letters */
+  const saveIfNeeded = async () => { if (hasContent && (dirty || !letterId)) await saveLetter() }
+
+  const deleteLetter = async (l: SavedLetter) => {
+    if (!window.confirm(`Delete letter ${l.refNo}${l.subject ? ` — ${l.subject}` : ''}? This cannot be undone.`)) return
+    try {
+      await api.delete(`/letters/${l.id}`)
+      setLetters(list => (list ?? []).filter(x => x.id !== l.id))
+      if (l.id === letterId) { setLetterId(null); setSavedSnap(null); setUrlLetter(null); setD(p => ({ ...p, refNo: '' })) }
+      setNotice({ kind: 'ok', text: `Deleted ${l.refNo}` })
+      refreshNextRef()
+    } catch (err) {
+      setNotice({ kind: 'err', text: err instanceof Error ? err.message : 'Could not delete the letter' })
+    }
+  }
+
+  const listed = useMemo(() => {
+    const q = listQuery.trim().toLowerCase()
+    return (letters ?? []).filter(l => !q || [l.refNo, l.toName, l.subject].some(s => s.toLowerCase().includes(q)))
+  }, [letters, listQuery])
 
   const upd = <K extends keyof LetterData>(k: K, v: LetterData[K]) => { setD(p => ({ ...p, [k]: v })); setPristine(false) }
 
@@ -209,12 +313,14 @@ export default function CreateLetterPage() {
     if (await persist(saved.filter(x => x.id !== currentTpl.id), `Deleted "${currentTpl.name}"`)) setTplId('blank')
   }
 
-  const reset = () => {
-    if (!window.confirm('Clear this letter and start again from the selected template?')) return
+  const newLetter = () => {
+    if (dirty && !window.confirm('Start a new letter? Unsaved changes to this one will be lost.')) return
     const tpl = currentTpl ?? BUILT_IN_TEMPLATES[0]
     setD(fromTemplate(tpl, {})); setPristine(true)
+    setLetterId(null); setSavedSnap(null); setUrlLetter(null)
   }
-  const print = () => {
+  const print = async () => {
+    await saveIfNeeded()
     const prev = document.title
     document.title = [d.subject ? fill(d.subject) : FORMATS.find(f => f.key === d.format)?.label, d.toName].filter(Boolean).join(' — ') || 'Letter'
     window.print()
@@ -242,7 +348,10 @@ export default function CreateLetterPage() {
       <header className="lt-toolbar">
         <div className="lt-toolbar-title">
           <Mail size={16}/>
-          <div><strong>Create Letter</strong><span>Company letterhead · A4 portrait</span></div>
+          <div>
+            <strong>Create Letter</strong>
+            <span>{letterId ? `${d.refNo} · ${dirty ? 'unsaved changes' : 'saved'}` : 'New letter · not saved yet'}</span>
+          </div>
         </div>
         <div className="lt-toolbar-actions">
           <div className="lt-seg" role="radiogroup" aria-label="Format">
@@ -258,10 +367,15 @@ export default function CreateLetterPage() {
           <label className="lt-check" title="Letterhead colour">
             Colour <input type="color" value={company.primary} onChange={e => setCompany(c => ({ ...c, primary: e.target.value }))}/>
           </label>
-          <button type="button" className="lt-btn" onClick={reset}><RotateCcw size={14}/> Reset</button>
-          <button type="button" className="lt-btn" onClick={() => setEmailing(true)} disabled={!d.body.trim()}
+          <button type="button" className="lt-btn" onClick={() => { setShowList(true); loadLetters() }}><FolderOpen size={14}/> Saved letters</button>
+          <button type="button" className="lt-btn" onClick={newLetter}><FilePlus size={14}/> New</button>
+          <button type="button" className="lt-btn" onClick={() => void saveLetter()} disabled={saving || !hasContent || (!!letterId && !dirty)}
+            title={hasContent ? 'Save this letter to Saved letters' : 'Write the letter before saving it'}>
+            <Save size={14}/> {saving ? 'Saving…' : letterId && !dirty ? 'Saved' : 'Save'}
+          </button>
+          <button type="button" className="lt-btn" onClick={() => { void saveIfNeeded().then(() => setEmailing(true)) }} disabled={!d.body.trim()}
             title={d.body.trim() ? 'Email this letter' : 'Write the letter before emailing it'}><Send size={14}/> Email</button>
-          <button type="button" className="lt-btn lt-btn--primary" onClick={print}><Printer size={14}/> Print / Save PDF</button>
+          <button type="button" className="lt-btn lt-btn--primary" onClick={() => void print()}><Printer size={14}/> Print / Save PDF</button>
         </div>
       </header>
 
@@ -295,7 +409,8 @@ export default function CreateLetterPage() {
           <Section title={isCert ? 'Certificate' : 'Date & reference'}>
             <div className="lt-row">
               <Field label="Date"><input className="lt-input" type="date" value={d.date} onChange={e => upd('date', e.target.value)}/></Field>
-              {!isCert && <Field label="Ref No"><input className="lt-input" value={d.refNo} onChange={e => upd('refNo', e.target.value)} placeholder="e.g. HR/2026/014"/></Field>}
+              {!isCert && <Field label="Ref No"><input className="lt-input" value={d.refNo} onChange={e => upd('refNo', e.target.value)}
+                placeholder={letterId ? 'Required' : `Auto: ${nextRef || 'LTR-0001'} on save`}/></Field>}
             </div>
           </Section>
 
@@ -443,6 +558,39 @@ export default function CreateLetterPage() {
           </article>
         </main>
       </div>
+
+      {showList && (
+        <div className="lt-drawer-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setShowList(false) }}>
+          <aside className="lt-drawer" aria-label="Saved letters">
+            <header>
+              <strong>Saved letters</strong>
+              <button type="button" className="lt-icon" onClick={() => setShowList(false)} aria-label="Close"><X size={16}/></button>
+            </header>
+            <div className="lt-drawer-search">
+              <Search size={14}/>
+              <input className="lt-input" autoFocus value={listQuery} onChange={e => setListQuery(e.target.value)} placeholder="Search ref, recipient or subject"/>
+            </div>
+            <div className="lt-drawer-list">
+              {letters === null ? <p className="lt-drawer-empty">Loading…</p>
+                : listed.length === 0 ? <p className="lt-drawer-empty">{letters.length ? 'No letters match your search.' : 'No saved letters yet. Write one and press Save.'}</p>
+                : listed.map(l => (
+                  <div key={l.id} className={`lt-drawer-item${l.id === letterId ? ' on' : ''}`}>
+                    <button type="button" className="lt-drawer-open" onClick={() => void openLetter(l.id)}>
+                      <span className="lt-drawer-top">
+                        <b>{l.refNo}</b>
+                        <em>{FORMATS.find(f => f.key === l.format)?.label ?? l.format}</em>
+                        <span>{l.letterDate ? longDate(l.letterDate) : ''}</span>
+                      </span>
+                      <span className="lt-drawer-subject">{l.subject || '(no subject)'}</span>
+                      <span className="lt-drawer-meta">{l.toName || '—'} · by {l.createdBy}</span>
+                    </button>
+                    <button type="button" className="lt-icon" title={`Delete ${l.refNo}`} aria-label={`Delete ${l.refNo}`} onClick={() => void deleteLetter(l)}><Trash2 size={14}/></button>
+                  </div>
+                ))}
+            </div>
+          </aside>
+        </div>
+      )}
 
       {notice && <div className={`lt-notice lt-notice--${notice.kind}`} role="status">{notice.text}</div>}
       {emailing && (() => {

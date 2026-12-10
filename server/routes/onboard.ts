@@ -10,6 +10,7 @@ import type { PoolClient } from 'pg'
 import { masterPool as pool, poolForTenant } from '../db.js'
 import { ensureTenantDatabase, dropTenantDatabase } from '../lib/tenant-db.js'
 import { signToken } from '../middleware/auth.js'
+import { BASE_DOMAIN, uniqueSubdomain } from '../lib/subdomain.js'
 import { installDefaultCoa } from './coa.js'
 import { toCamel } from '../lib/transform.js'
 import { sendWelcomeEmail } from '../lib/mailer.js'
@@ -127,6 +128,7 @@ router.post('/', async (req, res) => {
 
   // ── Step 1: register tenant + reserve admin email in the master DB ─────────
   let tenantId: number
+  let subdomain = ''
   const master = await pool.connect()
   try {
     await master.query('BEGIN')
@@ -154,11 +156,13 @@ router.post('/', async (req, res) => {
     }
 
     // Create tenant
+    // Own address: acme.<APP_BASE_DOMAIN>, from the organisation code
+    subdomain = await uniqueSubdomain(orgCode, master)
     const { rows: tenantRows } = await master.query<{ id: number }>(
-      `INSERT INTO tenants (code, name, currency, timezone, phone, status, plan_id)
-       VALUES ($1, $2, $3, $4, $5, 'Active', $6)
+      `INSERT INTO tenants (code, name, currency, timezone, phone, status, plan_id, subdomain)
+       VALUES ($1, $2, $3, $4, $5, 'Active', $6, $7)
        RETURNING id`,
-      [orgCode.toUpperCase(), orgName.trim(), currency, timezone, adminPhone.trim(), plan ? plan.id : null]
+      [orgCode.toUpperCase(), orgName.trim(), currency, timezone, adminPhone.trim(), plan ? plan.id : null, subdomain]
     )
     tenantId = tenantRows[0].id
     await master.query(
@@ -287,7 +291,9 @@ router.post('/', async (req, res) => {
 
     // Restricted session: the signup screen shows the temporary password, then the user must set their own
     const sessionUser = { id: user.id, tenantId, name: user.name, email: user.email, role: user.role, mustChangePassword: true }
-    res.status(201).json({ token: signToken(sessionUser), user: sessionUser, tempPassword: adminPassword })
+    // The organisation's own sign-in address, when a base domain is configured
+    const workspaceUrl = BASE_DOMAIN ? `https://${subdomain}.${BASE_DOMAIN}` : null
+    res.status(201).json({ token: signToken(sessionUser), user: sessionUser, tempPassword: adminPassword, subdomain, workspaceUrl })
   } catch (err) {
     console.error('[ONBOARD] Tenant provisioning failed, rolling back:', (err as Error).message)
     if (client) await client.query('ROLLBACK').catch(() => {})

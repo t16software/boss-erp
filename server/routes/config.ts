@@ -3,6 +3,7 @@ import pool, { masterPool } from '../db.js'
 import { authenticate, requireRole } from '../middleware/auth.js'
 import { toCamel } from '../lib/transform.js'
 import { encryptSecret } from '../lib/secrets.js'
+import { detectMailProvider } from '../lib/mailDetect.js'
 import { EMAIL_DEFAULTS, EMAIL_RE, loadEmail, makeTransport, mailFrom, mailErrorMessage, type EmailSettings } from '../lib/orgMailer.js'
 
 const router = Router()
@@ -266,6 +267,16 @@ function cleanEmail(b: Record<string, unknown>, prev: EmailSettings): EmailSetti
 
 router.get('/email', requireRole('Super Admin', 'Admin'), async (req, res) => {
   res.json(publicEmail(await loadEmail(req.user!.tenantId)))
+})
+
+/** GET /api/config/email/detect?email=you@company.com — which provider hosts that mailbox (from MX records) */
+router.get('/email/detect', requireRole('Super Admin', 'Admin'), async (req, res) => {
+  try {
+    res.json(await detectMailProvider(String(req.query.email ?? '')))
+  } catch (err) {
+    const e = err as { status?: number; message: string }
+    res.status(e.status ?? 500).json({ error: e.message })
+  }
 })
 
 router.put('/email', requireRole('Super Admin', 'Admin'), async (req, res) => {

@@ -34,6 +34,7 @@ export type DocType =
   | 'warehouse-aisle'
   | 'warehouse-rack'
   | 'warehouse-bin'
+  | 'voucher'
 
 /**
  * Build a pipe-separated diff string from [label, oldValue, newValue] tuples.

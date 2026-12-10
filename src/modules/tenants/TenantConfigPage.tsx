@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import {
   ArrowLeft, Building2, Tag, LayoutGrid, Users,
   RefreshCw, Upload, Save, KeyRound,
@@ -8,6 +8,7 @@ import type { AppTheme, ModuleKey, Tenant, AppUser } from '../../types'
 import * as TenantService from '../../services/tenant.service'
 import { THEME_PRESETS } from '../../services/themes'
 import { api } from '../../services/api'
+import { loadHostBranding } from '../../services/branding'
 
 export type ModuleItem = { key: ModuleKey; label: string; category: string; icon?: React.ReactNode }
 
@@ -46,15 +47,32 @@ export default function TenantConfigPage({
     timezone: tenant.timezone,
     gstNo: tenant.gstNo,
     status: tenant.status,
+    subdomain: tenant.subdomain ?? '',
   })
   const [savingOverview, setSavingOverview] = useState(false)
+  const [baseDomain, setBaseDomain] = useState<string | null>(null)
+  useEffect(() => { loadHostBranding().then(b => setBaseDomain(b.baseDomain)) }, [])
 
   const setField = <K extends keyof FormDraft>(k: K, v: FormDraft[K]) =>
     setForm(p => ({ ...p, [k]: v }))
 
-  const saveOverview = () => {
+  const saveOverview = async () => {
     setSavingOverview(true)
-    const result = TenantService.updateTenant(tenants, tenant.id, { ...form, moduleOverrides: tenant.moduleOverrides })
+    let next = form
+    // The subdomain is checked by the server (format, reserved, taken) before anything else is saved
+    const sub = (form.subdomain ?? '').trim().toLowerCase()
+    if (tenant.id !== 1 && sub !== (tenant.subdomain ?? '')) {
+      try {
+        const saved = await api.put<Tenant>(`/tenants/${tenant.id}`, { subdomain: sub || null })
+        next = { ...form, subdomain: saved.subdomain ?? '' }
+        setForm(next)
+      } catch (err) {
+        onError(err instanceof Error ? err.message : 'Could not change the subdomain')
+        setSavingOverview(false)
+        return
+      }
+    }
+    const result = TenantService.updateTenant(tenants, tenant.id, { ...next, subdomain: next.subdomain || null, moduleOverrides: tenant.moduleOverrides })
     if (!result.ok) { onError(result.error); setSavingOverview(false); return }
     onUpdate(result.data)
     onSuccess(`Tenant "${form.name}" updated`)
@@ -236,6 +254,18 @@ export default function TenantConfigPage({
               <input className="coa-input" value={form.gstNo}
                 onChange={e => setField('gstNo', e.target.value)} placeholder="GSTIN (optional)" />
             </label>
+            {tenant.id !== 1 && (
+              <label className="coa-label">
+                Sign-in address (subdomain)
+                <input className="coa-input" value={form.subdomain ?? ''} maxLength={40}
+                  onChange={e => setField('subdomain', e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))} placeholder="e.g. acme" />
+                <small style={{ color: '#64748b', fontWeight: 400 }}>
+                  {form.subdomain
+                    ? <>Opens at <b>{form.subdomain}.{baseDomain ?? 'localhost'}</b>{baseDomain ? '' : ' (set APP_BASE_DOMAIN on the server for your real domain)'}</>
+                    : 'No own address — this organisation signs in on the main page'}
+                </small>
+              </label>
+            )}
             <label className="coa-label">
               Created At
               <input className="coa-input" value={tenant.createdAt} disabled

@@ -15,7 +15,7 @@
     "hrm": "HRM",
     "recruitment": "Recruitment",
     "payroll": "Payroll",
-    "vehicle": "Vehicle",
+    "vehicle": "Fleet",
     "assets": "Assets",
     "projects": "Projects",
     "maintenance": "Maintenance",
@@ -40,7 +40,8 @@
     "notifications": "Notifications",
     "support": "Support",
     "businessControl": "Business Control",
-    "gst": "GST"
+    "gst": "GST",
+    "travel": "Tours & Travel"
   },
   "title": {
     "dashboard": "Dashboard",
@@ -58,7 +59,7 @@
     "hrm": "Human Resource Management",
     "recruitment": "Recruitment",
     "payroll": "Payroll",
-    "vehicle": "Fleet Management",
+    "vehicle": "Fleet & Vehicle Tracking",
     "assets": "Asset Management",
     "projects": "Project Management",
     "maintenance": "Maintenance",
@@ -81,7 +82,8 @@
     "plans": "Plans & Pricing",
     "tenants": "Tenant Management",
     "notifications": "Notification Centre",
-    "support": "Support Portal"
+    "support": "Support Portal",
+    "travel": "Tours & Travel"
   },
   "common": {
     "search": "Search",
@@ -112,6 +114,7 @@
     "exitFullscreen": "Exit full screen",
     "toggleSidebar": "Toggle sidebar",
     "extensionsMarketplace": "Extensions Marketplace",
+    "marketplace": "Marketplace",
     "summary": "Summary"
   },
   "subNav": {

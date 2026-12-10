@@ -18,6 +18,21 @@ import tenantsRouter      from './routes/tenants.js'
 import supportRouter      from './routes/support.js'
 import searchRouter       from './routes/search.js'
 import departmentsRouter  from './routes/departments.js'
+import lettersRouter      from './routes/letters.js'
+import brandingRouter     from './routes/branding.js'
+import vouchersRouter     from './routes/vouchers.js'
+import fleetRouter        from './routes/fleet.js'
+import fleetAdvRouter     from './routes/fleetAdvanced.js'
+import trackRouter        from './routes/track.js'
+import travelRouter       from './routes/travel.js'
+import ecommerceRouter    from './routes/ecommerce.js'
+import ecomWebhookRouter  from './routes/ecomWebhook.js'
+import aiRouter           from './routes/ai.js'
+import aiPublicRouter     from './routes/aiPublic.js'
+import whatsappRouter     from './routes/whatsapp.js'
+import waWebhookRouter    from './routes/waWebhook.js'
+import { startWhatsAppJobs } from './lib/whatsapp/jobs.js'
+import { startEcomJobs }  from './lib/ecom/jobs.js'
 import mailRouter         from './routes/mail.js'
 import reportsRouter      from './routes/reports.js'
 import crmRouter          from './routes/crm.js'
@@ -55,33 +70,55 @@ app.use(helmet())
 const allowedOrigins = process.env.CORS_ORIGIN
   ? process.env.CORS_ORIGIN.split(',').map(s => s.trim())
   : null
+/** Organisation subdomains of an allowed origin: https://bosserp.com also allows https://acme.bosserp.com */
+const isSubdomainOfAllowed = (origin: string) => {
+  try {
+    const o = new URL(origin)
+    return (allowedOrigins ?? []).some(a => {
+      try {
+        const u = new URL(a)
+        return o.protocol === u.protocol && o.port === u.port && /^[a-z0-9-]+$/i.test(o.hostname.slice(0, -(u.hostname.length + 1)))
+          && o.hostname.endsWith(`.${u.hostname}`)
+      } catch { return false }
+    })
+  } catch { return false }
+}
 
 // Public lead capture (website forms on the company's own domain) has its own open CORS policy
 const PUBLIC_LEADS = '/api/public/leads/'
+// Store webhooks (Shopify / WooCommerce) — server-to-server, signed over the raw body
+const PUBLIC_ECOM = '/api/public/ecom/'
+// AI chat widget (on customers' sites) and WhatsApp webhook — own CORS / signature checks
+const PUBLIC_AI = '/api/public/ai/'
+// WhatsApp Cloud API webhook (Meta) — signed over the raw body
+const PUBLIC_WA = '/api/public/whatsapp/'
 const appCors = cors({
   origin: (origin, callback) => {
     // Allow requests with no origin (curl, mobile apps, same-origin)
     if (!origin) return callback(null, true)
     // In production use explicit allowlist; in dev allow any localhost port
     if (allowedOrigins) {
-      if (allowedOrigins.includes(origin)) return callback(null, true)
+      if (allowedOrigins.includes(origin) || isSubdomainOfAllowed(origin)) return callback(null, true)
       return callback(new Error('Not allowed by CORS'))
     }
-    if (/^http:\/\/localhost:\d+$/.test(origin)) return callback(null, true)
+    if (/^http:\/\/([a-z0-9-]+\.)?localhost:\d+$/.test(origin)) return callback(null, true)
     return callback(new Error('Not allowed by CORS'))
   },
   credentials: true,
 })
-app.use((req, res, next) => (req.path.startsWith(PUBLIC_LEADS) ? next() : appCors(req, res, next)))
+app.use((req, res, next) => (req.path.startsWith(PUBLIC_LEADS) || req.path.startsWith(PUBLIC_ECOM) || req.path.startsWith(PUBLIC_AI) || req.path.startsWith(PUBLIC_WA) ? next() : appCors(req, res, next)))
 // Emailed documents carry the printed sheet (with logo / seal images) — allow more for that route only
 const jsonSmall = express.json({ limit: '2mb' })
 const jsonMail  = express.json({ limit: '8mb' })
 // Lead webhooks: keep the raw body (Meta signs it) and accept plain HTML form posts too
 const jsonLeads = express.json({ limit: '256kb', verify: (req, _res, buf) => { (req as express.Request & { rawBody?: Buffer }).rawBody = buf } })
 const formLeads = express.urlencoded({ extended: false, limit: '256kb' })
+const jsonEcom  = express.json({ limit: '4mb', verify: (req, _res, buf) => { (req as express.Request & { rawBody?: Buffer }).rawBody = buf } })
 app.use((req, res, next) => {
   if (req.path.startsWith(PUBLIC_LEADS)) return jsonLeads(req, res, err => (err ? next(err) : formLeads(req, res, next)))
-  return (req.path === '/api/mail/send' ? jsonMail : jsonSmall)(req, res, next)
+  if (req.path.startsWith(PUBLIC_ECOM) || req.path.startsWith(PUBLIC_AI) || req.path.startsWith(PUBLIC_WA)) return jsonEcom(req, res, err => (err ? next(err) : formLeads(req, res, next)))
+  // Printed documents and files sent by email or WhatsApp are larger than ordinary requests
+  return (req.path === '/api/mail/send' || req.path === '/api/whatsapp/send-document' || /^\/api\/whatsapp\/contacts\/\d+\/file$/.test(req.path) ? jsonMail : jsonSmall)(req, res, next)
 })
 
 // ── Health check ───────────────────────────────────────────────────────────────
@@ -97,6 +134,9 @@ app.get('/health', async (_req, res) => {
 // ── API Routes ─────────────────────────────────────────────────────────────────
 // Public routes first (no auth middleware)
 app.use('/api/public/leads',  publicLeadsRouter)
+app.use('/api/public/ecom',   ecomWebhookRouter)  // store webhooks (token + signature)
+app.use('/api/public/ai',     aiPublicRouter)     // AI chat widget
+app.use('/api/public/whatsapp', waWebhookRouter)  // WhatsApp Cloud API webhook (token + signature)
 app.use('/api/errors',        errorsRouter)
 app.use('/api/onboard',       onboardRouter)
 app.use('/api/auth',          authRouter)
@@ -104,6 +144,16 @@ app.use('/api/tenants',       tenantsRouter)
 app.use('/api/support',       supportRouter)
 app.use('/api/search',        searchRouter)
 app.use('/api/departments',   departmentsRouter)
+app.use('/api/letters',       lettersRouter)
+app.use('/api/branding',      brandingRouter)
+app.use('/api/vouchers',      vouchersRouter)
+app.use('/api/fleet',         fleetRouter)
+app.use('/api/fleet',         fleetAdvRouter)     // maintenance, expenses, geofences, alerts, reports
+app.use('/api/travel',        travelRouter)
+app.use('/api/track',         trackRouter)        // public GPS feed (tracking keys)
+app.use('/api/ecommerce',     ecommerceRouter)
+app.use('/api/ai',            aiRouter)
+app.use('/api/whatsapp',      whatsappRouter)
 app.use('/api/mail',          mailRouter)
 app.use('/api/reports',       reportsRouter)
 app.use('/api/crm',           crmRouter)
@@ -136,6 +186,8 @@ app.use((_req, res) => {
 
 // ── Global error handler ───────────────────────────────────────────────────────
 app.use((err: Error & { status?: number; code?: string; detail?: string }, req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  // A browser on a site that isn't allowed (CORS) — the caller's problem, not a server fault
+  if (err.message === 'Not allowed by CORS') { res.status(403).json({ error: 'This site is not allowed to call the API.' }); return }
   console.error('[API ERROR]', err.message)
   // Deliberate client errors (business rules, validation) carry a 4xx status
   if (err.status && err.status >= 400 && err.status < 500) {
@@ -152,6 +204,8 @@ app.use((err: Error & { status?: number; code?: string; detail?: string }, req: 
 
 app.listen(PORT, () => {
   console.log(`✓ BOSS ERP API running on http://localhost:${PORT}`)
+  startEcomJobs()
+  startWhatsAppJobs()
 })
 
 // ── Prevent unhandled errors from crashing the process ─────────────────────────

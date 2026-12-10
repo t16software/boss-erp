@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import {
   BookOpen,
+  ReceiptText,
   UserCheck,
   Building2,
   ShoppingCart,
@@ -17,7 +18,7 @@ import {
   ListTree, NotebookPen, FileText, Users, Layers, ClipboardList, FileQuestion, PackageCheck, FileMinus,
   FileSignature, PackageOpen, Truck, Tags, ArrowRightLeft, SlidersHorizontal, Calculator, TrendingUp,
   Landmark, Percent, Settings2, FileCheck, ArrowDownCircle, Wallet, Hash, Monitor,
-  Warehouse, Map as MapIcon, LayoutPanelTop, Box, Handshake, Target, UserPlus, CalendarCheck, Radio, BarChart3,
+  Warehouse, Map as MapIcon, LayoutPanelTop, Box, Handshake, Target, UserPlus, CalendarCheck, Radio, BarChart3, Car, Route, Plane, CarTaxiFront, TreePalm, BusFront, Wrench, Fuel, BellRing, CalendarRange, TicketPercent, Store, ScrollText, Link2, Bot, MessagesSquare, Megaphone, BellRing as BellIcon, MessageCircle as WaIcon,
 } from 'lucide-react'
 
 /** POS opens in its own window sized to the screen (a fixed 1280×800 window is cut off on laptops) */
@@ -31,7 +32,7 @@ import { MODULE_ACCENTS, SCENE_CAPTIONS } from '../workspace/workspaceTheme'
 import { useTranslation } from 'react-i18next'
 import { useShell } from '../../contexts/ShellContext'
 import { BC_GROUPS, BC_MODULES, useBusinessControl } from './businessControl'
-import type { CustomerTab, VendorTab, CrmTab, WarehouseTab, PurchaseTab, SalesTab, ProductTab, InventoryTab, ReportTab, GstTab } from '../../contexts/ShellContext'
+import type { CustomerTab, VendorTab, CrmTab, FleetTab, TravelTab, EcomTab, ChatTab, WaTab, WarehouseTab, PurchaseTab, SalesTab, ProductTab, InventoryTab, ReportTab, GstTab } from '../../contexts/ShellContext'
 import type { ModuleKey } from '../../types'
 
 /** Convert hyphenated module key to camelCase nav translation key */
@@ -51,9 +52,9 @@ const BUSINESS_KEYS: ModuleKey[] = BC_MODULES
 
 /** Which collapsible sidebar submenu contains the given module */
 function submenuKeyFor(module: ModuleKey): string | null {
-  if (module === 'coa' || module === 'ledgers') return 'accounts'
+  if (module === 'coa' || module === 'ledgers' || module === 'accounting-vouchers') return 'accounts'
   if (BUSINESS_KEYS.includes(module)) return 'business'
-  if (['customers', 'crm', 'purchases', 'sales', 'products', 'inventory', 'reports', 'pos'].includes(module)) return module
+  if (['customers', 'crm', 'purchases', 'sales', 'products', 'inventory', 'reports', 'pos', 'vehicle', 'travel', 'ecommerce', 'chatbot', 'whatsapp'].includes(module)) return module
   return null
 }
 
@@ -62,6 +63,7 @@ export function AppSidebar() {
     effectiveModule,
     effectiveModuleDef,
     moduleAccess,
+    menuReady,
     enabledModules,
     onModuleChange,
     groupedModules,
@@ -72,6 +74,16 @@ export function AppSidebar() {
     vendorTab,
     crmTab,
     onCrmTabChange,
+    fleetTab,
+    onFleetTabChange,
+    travelTab,
+    ecomTab,
+    onEcomTabChange,
+    chatTab,
+    onChatTabChange,
+    waTab,
+    onWaTabChange,
+    onTravelTabChange,
     warehouseTab,
     productTab,
     inventoryTab,
@@ -107,6 +119,42 @@ export function AppSidebar() {
     { tab: 'activities', label: 'Activities', icon: <CalendarCheck size={15}/> },
     { tab: 'capture', label: 'Lead Capture', icon: <Radio size={15}/> },
     { tab: 'reports', label: 'Reports', icon: <BarChart3 size={15}/> },
+  ]
+  const FLEET_SECTIONS: { tab: FleetTab; label: string; icon: ReactNode }[] = [
+    { tab: 'live', label: 'Live Map', icon: <Radio size={15}/> },
+    { tab: 'vehicles', label: 'Vehicles', icon: <Car size={15}/> },
+    { tab: 'drivers', label: 'Drivers', icon: <Users size={15}/> },
+    { tab: 'trips', label: 'Trips', icon: <Route size={15}/> },
+    { tab: 'service', label: 'Maintenance', icon: <Wrench size={15}/> },
+    { tab: 'expenses', label: 'Fuel & Expenses', icon: <Fuel size={15}/> },
+    { tab: 'alerts', label: 'Alerts & Zones', icon: <BellRing size={15}/> },
+    { tab: 'reports', label: 'Fleet Reports', icon: <BarChart3 size={15}/> },
+  ]
+  const CHAT_SECTIONS: { tab: ChatTab; label: string; icon: ReactNode }[] = [
+    { tab: 'setup', label: 'Bot Setup', icon: <Bot size={15}/> },
+    { tab: 'knowledge', label: 'Knowledge', icon: <BookOpen size={15}/> },
+    { tab: 'conversations', label: 'Conversations', icon: <MessagesSquare size={15}/> },
+  ]
+  const WA_SECTIONS: { tab: WaTab; label: string; icon: ReactNode }[] = [
+    { tab: 'inbox', label: 'Inbox', icon: <WaIcon size={15}/> },
+    { tab: 'campaigns', label: 'Campaigns', icon: <Megaphone size={15}/> },
+    { tab: 'templates', label: 'Templates', icon: <FileText size={15}/> },
+    { tab: 'notifications', label: 'Notifications', icon: <BellIcon size={15}/> },
+    { tab: 'settings', label: 'Settings', icon: <Settings2 size={15}/> },
+  ]
+  const ECOM_SECTIONS: { tab: EcomTab; label: string; icon: ReactNode }[] = [
+    { tab: 'channels', label: 'Channels', icon: <Store size={15}/> },
+    { tab: 'orders', label: 'Online Orders', icon: <ShoppingCart size={15}/> },
+    { tab: 'links', label: 'Product Links', icon: <Link2 size={15}/> },
+    { tab: 'log', label: 'Sync Log', icon: <ScrollText size={15}/> },
+  ]
+  const TRAVEL_SECTIONS: { tab: TravelTab; label: string; icon: ReactNode }[] = [
+    { tab: 'bookings', label: 'Cab Bookings', icon: <CarTaxiFront size={15}/> },
+    { tab: 'tariffs', label: 'Price Plans', icon: <Tags size={15}/> },
+    { tab: 'packages', label: 'Tour Packages', icon: <TreePalm size={15}/> },
+    { tab: 'bus', label: 'Bus & Seats', icon: <BusFront size={15}/> },
+    { tab: 'availability', label: 'Availability', icon: <CalendarRange size={15}/> },
+    { tab: 'coupons', label: 'Offers & Coupons', icon: <TicketPercent size={15}/> },
   ]
   const bc = useBusinessControl()
   /** Business Control items, each group's first item carrying the group heading */
@@ -177,7 +225,7 @@ export function AppSidebar() {
   }
 
   // ── Focused sidebar: only when user entered module via workspace ──
-  const ACCT_KEYS: ModuleKey[] = ['coa', 'ledgers']
+  const ACCT_KEYS: ModuleKey[] = ['coa', 'ledgers', 'accounting-vouchers']
   const BC_KEYS:   ModuleKey[] = BC_MODULES
   // In the icon rail the focused nav keeps showing only this module's sections (as icons)
   const isFocused: boolean = workspaceMode && effectiveModule !== 'workspace'
@@ -200,6 +248,8 @@ export function AppSidebar() {
         { icon: <NotebookPen size={15}/>, label: t('subNav.journalEntries'),      isActive: effectiveModule === 'ledgers' && ledgerTab === 'journal', enabled: moduleAccess['ledgers'] ?? false, action: () => { onModuleChange('ledgers'); onLedgerTabChange('journal') } },
         { icon: <BookOpen size={15}/>,    label: t('subNav.generalLedger'),       isActive: effectiveModule === 'ledgers' && ledgerTab === 'gl',      enabled: moduleAccess['ledgers'] ?? false, action: () => { onModuleChange('ledgers'); onLedgerTabChange('gl') } },
         { icon: <FileText size={15}/>,    label: t('subNav.statementOfAccounts'), isActive: effectiveModule === 'ledgers' && ledgerTab === 'soa',     enabled: moduleAccess['ledgers'] ?? false, action: () => { onModuleChange('ledgers'); onLedgerTabChange('soa') } },
+        // Accounting Vouchers extension — only once installed
+        ...(moduleAccess['accounting-vouchers'] ? [{ icon: <ReceiptText size={15}/>, label: 'Vouchers', isActive: effectiveModule === 'accounting-vouchers', enabled: true, action: () => onModuleChange('accounting-vouchers') }] : []),
       ]
     }
     if (effectiveModule === 'customers') {
@@ -207,6 +257,21 @@ export function AppSidebar() {
         { icon: <Users size={15}/>,  label: t('nav.customers'), isActive: customerTab === 'customers', enabled: moduleAccess['customers'] ?? false, action: () => { onModuleChange('customers'); onCustomerTabChange('customers') } },
         { icon: <Layers size={15}/>, label: t('subNav.groups'),  isActive: customerTab === 'groups',    enabled: moduleAccess['customers'] ?? false, action: () => { onModuleChange('customers'); onCustomerTabChange('groups') } },
       ]
+    }
+    if (effectiveModule === 'whatsapp') {
+      return WA_SECTIONS.map(({ tab, label, icon }) => ({ icon, label, isActive: waTab === tab, enabled: moduleAccess['whatsapp'] ?? false, action: () => { onModuleChange('whatsapp'); onWaTabChange(tab) } }))
+    }
+    if (effectiveModule === 'chatbot') {
+      return CHAT_SECTIONS.map(({ tab, label, icon }) => ({ icon, label, isActive: chatTab === tab, enabled: moduleAccess['chatbot'] ?? false, action: () => { onModuleChange('chatbot'); onChatTabChange(tab) } }))
+    }
+    if (effectiveModule === 'ecommerce') {
+      return ECOM_SECTIONS.map(({ tab, label, icon }) => ({ icon, label, isActive: ecomTab === tab, enabled: moduleAccess['ecommerce'] ?? false, action: () => { onModuleChange('ecommerce'); onEcomTabChange(tab) } }))
+    }
+    if (effectiveModule === 'travel') {
+      return TRAVEL_SECTIONS.map(({ tab, label, icon }) => ({ icon, label, isActive: travelTab === tab, enabled: moduleAccess['travel'] ?? false, action: () => { onModuleChange('travel'); onTravelTabChange(tab) } }))
+    }
+    if (effectiveModule === 'vehicle') {
+      return FLEET_SECTIONS.map(({ tab, label, icon }) => ({ icon, label, isActive: fleetTab === tab, enabled: moduleAccess['vehicle'] ?? false, action: () => { onModuleChange('vehicle'); onFleetTabChange(tab) } }))
     }
     if (effectiveModule === 'crm') {
       return CRM_SECTIONS.map(({ tab, label, icon }) => ({ icon, label, isActive: crmTab === tab, enabled: moduleAccess['crm'] ?? false, action: () => { onModuleChange('crm'); onCrmTabChange(tab) } }))
@@ -289,9 +354,9 @@ export function AppSidebar() {
       </button>
     )}
     <aside className={isSidebarOpen ? 'sidebar open' : 'sidebar'}>
-      <div className="sidebar-brand">
+      <div className={`sidebar-brand${logoUrl ? ' has-logo' : ''}`}>
         {logoUrl
-          ? <img src={logoUrl} className="sidebar-logo-img" alt={brandName} />
+          ? <img src={logoUrl} className="sidebar-logo-img" alt={brandName} title={brandName} />
           : <span className="sidebar-logo">{logoText.slice(0, 2)}</span>}
         <button className="sidebar-close-btn" onClick={onSidebarClose} aria-label="Close menu"><X size={16}/></button>
       </div>
@@ -328,21 +393,37 @@ export function AppSidebar() {
         </nav>
       )}
 
+      {/* ── First visit, menu data still loading: placeholder rows instead of a half-built menu ── */}
+      {!isFocused && !menuReady && (
+        <nav className="sidebar-nav sidebar-nav-loading" aria-busy="true" aria-label="Loading menu">
+          {[0, 1, 2].map(g => (
+            <div key={g} className="nav-group">
+              <span className="sb-skel sb-skel-head"/>
+              {Array.from({ length: g === 0 ? 4 : 3 }, (_, i) => <span key={i} className="sb-skel sb-skel-row"/>)}
+            </div>
+          ))}
+        </nav>
+      )}
+
       {/* ── Full module nav (dashboard / workspace) ── */}
-      {!isFocused && (
+      {!isFocused && menuReady && (
       <nav className="sidebar-nav">
         {groupedModules.map(({ cat, items }) => {
           const rendered = items.map(item => {
+              // Not installed / switched off for this organisation: no menu at all (core modules are on by default)
+              if (!enabledModules[item.key]) return null
               // -- Accounts submenu: COA + all Ledger tabs ------------------
               if (item.key === 'coa') {
                 const coaEnabled = moduleAccess['coa']
                 const ldgEnabled = moduleAccess['ledgers']
+                const vchEnabled = !!moduleAccess['accounting-vouchers']
                 return renderSubmenu('accounts', <BookOpen size={18}/>, t('nav.coa'),
-                  effectiveModule === 'coa' || effectiveModule === 'ledgers', coaEnabled || ldgEnabled, [
+                  effectiveModule === 'coa' || effectiveModule === 'ledgers' || effectiveModule === 'accounting-vouchers', coaEnabled || ldgEnabled || vchEnabled, [
                     { label: t('subNav.chartOfAccounts'),     enabled: coaEnabled, isActive: effectiveModule === 'coa', action: () => onModuleChange('coa') },
                     { label: t('subNav.journalEntries'),      enabled: ldgEnabled, isActive: effectiveModule === 'ledgers' && ledgerTab === 'journal', action: () => { onModuleChange('ledgers'); onLedgerTabChange('journal') } },
                     { label: t('subNav.generalLedger'),       enabled: ldgEnabled, isActive: effectiveModule === 'ledgers' && ledgerTab === 'gl',      action: () => { onModuleChange('ledgers'); onLedgerTabChange('gl') } },
                     { label: t('subNav.statementOfAccounts'), enabled: ldgEnabled, isActive: effectiveModule === 'ledgers' && ledgerTab === 'soa',     action: () => { onModuleChange('ledgers'); onLedgerTabChange('soa') } },
+                    ...(vchEnabled ? [{ label: 'Vouchers', enabled: true, isActive: effectiveModule === 'accounting-vouchers', action: () => onModuleChange('accounting-vouchers') }] : []),
                   ])
               }
               // -- Customers submenu: Customers + Groups --------------------
@@ -363,6 +444,41 @@ export function AppSidebar() {
                 return renderSubmenu('crm', <Handshake size={18}/>, 'CRM', cActive, cEnabled,
                   CRM_SECTIONS.map(fi => ({ label: fi.label, enabled: cEnabled, isActive: cActive && crmTab === fi.tab, action: () => { onModuleChange('crm'); onCrmTabChange(fi.tab) } })))
               }
+              // -- WhatsApp submenu ------------------------------------------
+              if (item.key === 'whatsapp') {
+                const wActive  = effectiveModule === 'whatsapp'
+                const wEnabled = moduleAccess['whatsapp']
+                return renderSubmenu('whatsapp', <WaIcon size={18}/>, 'WhatsApp', wActive, wEnabled,
+                  WA_SECTIONS.map(fi => ({ label: fi.label, enabled: wEnabled, isActive: wActive && waTab === fi.tab, action: () => { onModuleChange('whatsapp'); onWaTabChange(fi.tab) } })))
+              }
+              // -- AI Chatbot submenu ----------------------------------------
+              if (item.key === 'chatbot') {
+                const aActive  = effectiveModule === 'chatbot'
+                const aEnabled = moduleAccess['chatbot']
+                return renderSubmenu('chatbot', <Bot size={18}/>, 'AI Chatbot', aActive, aEnabled,
+                  CHAT_SECTIONS.map(fi => ({ label: fi.label, enabled: aEnabled, isActive: aActive && chatTab === fi.tab, action: () => { onModuleChange('chatbot'); onChatTabChange(fi.tab) } })))
+              }
+              // -- E-Commerce submenu ----------------------------------------
+              if (item.key === 'ecommerce') {
+                const eActive  = effectiveModule === 'ecommerce'
+                const eEnabled = moduleAccess['ecommerce']
+                return renderSubmenu('ecommerce', <ShoppingCart size={18}/>, 'E-Commerce', eActive, eEnabled,
+                  ECOM_SECTIONS.map(fi => ({ label: fi.label, enabled: eEnabled, isActive: eActive && ecomTab === fi.tab, action: () => { onModuleChange('ecommerce'); onEcomTabChange(fi.tab) } })))
+              }
+              // -- Tours & Travel submenu ------------------------------------
+              if (item.key === 'travel') {
+                const tActive  = effectiveModule === 'travel'
+                const tEnabled = moduleAccess['travel']
+                return renderSubmenu('travel', <Plane size={18}/>, 'Tours & Travel', tActive, tEnabled,
+                  TRAVEL_SECTIONS.map(fi => ({ label: fi.label, enabled: tEnabled, isActive: tActive && travelTab === fi.tab, action: () => { onModuleChange('travel'); onTravelTabChange(fi.tab) } })))
+              }
+              // -- Fleet submenu: Live Map · Vehicles · Drivers · Trips ------
+              if (item.key === 'vehicle') {
+                const fActive  = effectiveModule === 'vehicle'
+                const fEnabled = moduleAccess['vehicle']
+                return renderSubmenu('vehicle', <Car size={18}/>, t('nav.vehicle'), fActive, fEnabled,
+                  FLEET_SECTIONS.map(fi => ({ label: fi.label, enabled: fEnabled, isActive: fActive && fleetTab === fi.tab, action: () => { onModuleChange('vehicle'); onFleetTabChange(fi.tab) } })))
+              }
               // -- Vendors submenu: Vendors + Groups (same as Customers) ---
               if (item.key === 'vendors') {
                 const vActive  = effectiveModule === 'vendors'
@@ -374,8 +490,8 @@ export function AppSidebar() {
                 return renderSubmenu('vendors', <Truck size={18}/>, t('nav.vendors'), vActive, vEnabled,
                   tabs.map(fi => ({ label: fi.label, enabled: vEnabled, isActive: vActive && vendorTab === fi.tab, action: () => { onModuleChange('vendors'); onVendorTabChange(fi.tab) } })))
               }
-              // Skip ledgers – merged into Accounts submenu
-              if (item.key === 'ledgers') return null
+              // Skip ledgers and vouchers – merged into Accounts submenu
+              if (item.key === 'ledgers' || item.key === 'accounting-vouchers') return null
               // Skip purchase-flow / sales-flow – merged into Purchases/Sales submenus
               if (item.key === 'purchase-flow' || item.key === 'sales-flow') return null
               // Skip extensions when marketplace sidebar is disabled globally
@@ -468,8 +584,6 @@ export function AppSidebar() {
                 return renderSubmenu('gst', item.icon, t('nav.gst', item.label), gActive, gEnabled,
                   tabs.map(fi => ({ label: fi.label, enabled: gEnabled, isActive: gActive && gstTab === fi.tab, action: () => { onModuleChange('gst'); onGstTabChange(fi.tab) } })))
               }
-              // Extension-gated modules: hide when disabled
-              if (!enabledModules[item.key]) return null
               // -- Reports submenu -----------------------------------------
               if (item.key === 'reports') {
                 const rActive  = effectiveModule === 'reports'
@@ -525,7 +639,7 @@ export function AppSidebar() {
       {sysConfig.showExtensionsMenu !== false && (
       <div className="sidebar-footer">
         <button className="sidebar-ext-launch-btn" onClick={() => window.open('/extensions', '_blank', 'noopener')} title={t('common.extensionsMarketplace')}>
-          <LayoutGrid size={15} style={{ flexShrink: 0 }}/> <span className="nav-label">{t('common.extensionsMarketplace')}</span>
+          <LayoutGrid size={15} style={{ flexShrink: 0 }}/> <span className="nav-label">{t('common.marketplace')}</span>
         </button>
       </div>
       )}

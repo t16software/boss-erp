@@ -722,7 +722,9 @@ export default function ProductsPage({
                   value={form.taxPct} onChange={e => set('taxPct', Number(e.target.value))} placeholder="Custom tax %" />
               )}
             </label>
-            <label className="coa-label">Stock Qty<input className="coa-input" type="number" min={0} value={form.stockQty} onChange={e => set('stockQty', Number(e.target.value))}/></label>
+            {editId === null
+              ? <label className="coa-label">Opening Stock<input className="coa-input" type="number" min={0} value={form.stockQty} onChange={e => set('stockQty', Number(e.target.value))}/></label>
+              : <label className="coa-label" title="Stock changes through purchases, sales, deliveries and Inventory → Stock Adjustment">Stock Qty<input className="coa-input" type="number" value={form.stockQty} readOnly disabled/></label>}
             <label className="coa-label">Reorder Level<input className="coa-input" type="number" min={0} value={form.reorderLevel} onChange={e => set('reorderLevel', Number(e.target.value))}/></label>
             <label className="coa-label">Status
               <select className="coa-input" value={form.status} onChange={e => set('status', e.target.value as Product['status'])}>
