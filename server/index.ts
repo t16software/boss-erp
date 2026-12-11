@@ -26,6 +26,9 @@ import fleetAdvRouter     from './routes/fleetAdvanced.js'
 import trackRouter        from './routes/track.js'
 import travelRouter       from './routes/travel.js'
 import ecommerceRouter    from './routes/ecommerce.js'
+import hrmRouter          from './routes/hrm.js'
+import payrollRouter      from './routes/payroll.js'
+import mfgRouter          from './routes/mfg.js'
 import ecomWebhookRouter  from './routes/ecomWebhook.js'
 import aiRouter           from './routes/ai.js'
 import aiPublicRouter     from './routes/aiPublic.js'
@@ -118,7 +121,7 @@ app.use((req, res, next) => {
   if (req.path.startsWith(PUBLIC_LEADS)) return jsonLeads(req, res, err => (err ? next(err) : formLeads(req, res, next)))
   if (req.path.startsWith(PUBLIC_ECOM) || req.path.startsWith(PUBLIC_AI) || req.path.startsWith(PUBLIC_WA)) return jsonEcom(req, res, err => (err ? next(err) : formLeads(req, res, next)))
   // Printed documents and files sent by email or WhatsApp are larger than ordinary requests
-  return (req.path === '/api/mail/send' || req.path === '/api/whatsapp/send-document' || /^\/api\/whatsapp\/contacts\/\d+\/file$/.test(req.path) ? jsonMail : jsonSmall)(req, res, next)
+  return (req.path === '/api/mail/send' || req.path === '/api/whatsapp/send-document' || /^\/api\/whatsapp\/contacts\/\d+\/file$/.test(req.path) || /^\/api\/hrm\/employees\/\d+\/documents$/.test(req.path) ? jsonMail : jsonSmall)(req, res, next)
 })
 
 // ── Health check ───────────────────────────────────────────────────────────────
@@ -152,6 +155,9 @@ app.use('/api/fleet',         fleetAdvRouter)     // maintenance, expenses, geof
 app.use('/api/travel',        travelRouter)
 app.use('/api/track',         trackRouter)        // public GPS feed (tracking keys)
 app.use('/api/ecommerce',     ecommerceRouter)
+app.use('/api/hrm',           hrmRouter)
+app.use('/api/payroll',       payrollRouter)
+app.use('/api/mfg',           mfgRouter)
 app.use('/api/ai',            aiRouter)
 app.use('/api/whatsapp',      whatsappRouter)
 app.use('/api/mail',          mailRouter)

@@ -1,16 +1,18 @@
 import { useState, useMemo, useEffect, useRef } from 'react'
 import {
   FileText, ShoppingCart, Mail, Save, ChevronDown, ChevronRight,
-  Building2, Palette, Settings2, CheckCircle2, Printer, ExternalLink, Upload,
+  Building2, Palette, Settings2, CheckCircle2, Printer, ExternalLink, Upload, Wallet,
 } from 'lucide-react'
 
 
 /* ─── Types ─────────────────────────────────────────────────────────────────── */
 import {
-  BRAND_FIELDS, FONT_STACK, FONT_SCALE, fontScale, loadTemplateData, mergeTemplate, templateFor, splitDesign, clearTemplateCache,
+  BRAND_FIELDS, FONT_STACK, FONT_SCALE, fontScale, loadTemplateData, templateFor, splitDesign, clearTemplateCache, peekTemplateData, peekTemplate, appPrimary,
   type TemplateType, type LayoutStyle, type FontFamily, type FontSize, type LetterFormat, type TemplateConfig,
 } from '../../services/docTemplates'
-import { api } from '../../services/api'
+import { api, getToken } from '../../services/api'
+
+const API_BASE = import.meta.env.VITE_API_BASE_URL ?? '/api'
 import { InvoiceSheet, brandingFromTemplate, sheetVars, clearInvoiceBranding, type InvoiceSheetData, type BrandingKind } from '../print/InvoiceSheet'
 import '../print/CreateLetterPage.css'
 import { BusinessControlTabs } from '../shared/businessControl'
@@ -160,8 +162,36 @@ function LetterPreview({ cfg }: { cfg: TemplateConfig }) {
   )
 }
 
+/** Payslip → rendered by the server (lib/hr/payslipDoc.ts), exactly as the PDF; sample data */
+function PayslipPreview({ cfg }: { cfg: TemplateConfig }) {
+  const [html, setHtml] = useState('')
+  useEffect(() => {
+    let live = true
+    const t = window.setTimeout(() => {
+      fetch(`${API_BASE}/payroll/payslip-preview`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getToken()}` }, body: JSON.stringify({ design: cfg }) })
+        .then(r => (r.ok ? r.text() : ''))
+        .then(h => { if (live) setHtml(h) }).catch(() => {})
+    }, 250)
+    return () => { live = false; window.clearTimeout(t) }
+  }, [cfg])
+  return html
+    ? <iframe className="tpl-payslip-frame" title="Payslip preview" srcDoc={html} sandbox="" tabIndex={-1}/>
+    : <div className="tpl-payslip-frame tpl-payslip-loading">Loading payslip…</div>
+}
+
+/** Payslip templates exist only while the Payroll extension is installed */
+function usePayrollInstalled() {
+  const [on, setOn] = useState(false)
+  useEffect(() => {
+    api.get<{ key: string; enabled: boolean }[]>('/config/flags')
+      .then(f => setOn(f.some(x => x.key === 'payroll' && x.enabled))).catch(() => setOn(false))
+  }, [])
+  return on
+}
+
 /** Every template previews the real printed design */
 function DocPreview({ cfg, type }: { cfg: TemplateConfig; type: TemplateType }) {
+  if (type === 'payslip') return <PayslipPreview cfg={cfg}/>
   return type === 'letterpad' ? <LetterPreview cfg={cfg}/> : <InvoicePreview cfg={cfg} kind={type}/>
 }
 
@@ -192,7 +222,9 @@ const TEMPLATE_DEFS: { type: TemplateType; label: string; desc: string }[] = [
   { type: 'sales',     label: 'Sales Invoice',  desc: 'GST tax invoice for customer sales'                },
   { type: 'purchase',  label: 'Purchase Order',  desc: 'Purchase order sent to vendors'                   },
   { type: 'letterpad', label: 'Letter Pad',      desc: 'Official company letterhead for correspondence'   },
+  { type: 'payslip',   label: 'Payslip',         desc: 'Monthly salary slip — PDF, email and WhatsApp'    },
 ]
+const TYPE_LABEL: Record<TemplateType, string> = { sales: 'Sales Invoice', purchase: 'Purchase Order', letterpad: 'Letter Pad', payslip: 'Payslip' }
 
 /* ─── Color swatches ─────────────────────────────────────────────────────────── */
 const COLOR_PRESETS = [
@@ -245,13 +277,14 @@ function EditorSidebar({ cfg, update, type, canWrite }: {
   type: TemplateType
   canWrite: boolean
 }) {
-  const toggle = (key: 'showLogo' | 'showStamp' | 'showSignature' | 'showBankDetails' | 'showWatermark' | 'showLetterDate' | 'showToBlock' | 'showSubjectLine', label: string, note?: string) => (
+  const toggle = (key: 'showLogo' | 'showStamp' | 'showSignature' | 'showBankDetails' | 'showWatermark' | 'showLetterDate' | 'showToBlock' | 'showSubjectLine'
+    | 'showAttendance' | 'showEmployerContrib' | 'showYtd' | 'showTaxNote' | 'showEmpBank', label: string, note?: string) => (
     <label className="tpl-toggle">
       <input type="checkbox" checked={cfg[key]} onChange={e => update(key, e.target.checked)} disabled={!canWrite}/>
       <span>{label}{note && <small className="tpl-toggle-note">{note}</small>}</span>
     </label>
   )
-  const docName = type === 'sales' ? 'sales documents' : type === 'purchase' ? 'purchase documents' : 'letters'
+  const docName = type === 'sales' ? 'sales documents' : type === 'purchase' ? 'purchase documents' : type === 'payslip' ? 'payslips' : 'letters'
 
   return (
     <div className="tpl-sidebar">
@@ -272,7 +305,7 @@ function EditorSidebar({ cfg, update, type, canWrite }: {
       </Section>
 
       <Section title="Brand Kit" icon={<Palette size={13}/>}>
-        <p className="tpl-hint tpl-hint--top"><span className="tpl-shared-badge">Shared</span> Used on every document — sales, purchase and letters.</p>
+        <p className="tpl-hint tpl-hint--top"><span className="tpl-shared-badge">Shared</span> Used on every document — sales, purchase, letters{type === 'payslip' ? ' and payslips' : ''}.</p>
         <div className="tpl-field-label">Document colour</div>
         <div className="tpl-swatch-row">
           {COLOR_PRESETS.map(c => (
@@ -308,7 +341,30 @@ function EditorSidebar({ cfg, update, type, canWrite }: {
         </label>
       </Section>
 
-      <Section title={type === 'letterpad' ? 'Letter Pad Options' : type === 'sales' ? 'Sales Document Options' : 'Purchase Document Options'} icon={<Settings2 size={13}/>}>
+      {type === 'payslip' && (
+        <Section title="Payslip Options" icon={<Wallet size={13}/>}>
+          <p className="tpl-hint tpl-hint--top">Only for payslips — the PDF, email and WhatsApp copies all use this design.</p>
+          {toggle('showLogo', 'Show logo')}
+          {toggle('showAttendance', 'Show attendance', 'Days in month, days paid, loss of pay, leave')}
+          {toggle('showEmpBank', 'Show employee bank account', 'Last 4 digits only')}
+          {toggle('showEmployerContrib', 'Show employer contributions', 'PF / ESI paid by the company, and cost to company')}
+          {toggle('showYtd', 'Show year-to-date totals', 'Gross, PF, TDS and net for the financial year')}
+          {toggle('showTaxNote', 'Show income-tax working', 'Projected salary and tax for the year')}
+          {toggle('showSignature', 'Show signature', cfg.signatureUrl ? undefined : 'Upload a signature in the Brand Kit')}
+          {toggle('showStamp', 'Show seal', cfg.stampUrl ? undefined : 'Upload a seal in the Brand Kit')}
+          {toggle('showWatermark', 'Show watermark')}
+          {cfg.showWatermark && (
+            <label className="tpl-field" style={{ marginTop: 4 }}>Watermark text
+              <input value={cfg.watermarkText} onChange={e => update('watermarkText', e.target.value.toUpperCase())} placeholder="CONFIDENTIAL" maxLength={20} disabled={!canWrite}/>
+            </label>
+          )}
+          <label className="tpl-field" style={{ marginTop: 8 }}>Footer note
+            <input value={cfg.footerNote} onChange={e => update('footerNote', e.target.value)} placeholder="This is a computer-generated payslip…" maxLength={160} disabled={!canWrite}/>
+          </label>
+        </Section>
+      )}
+
+      {type !== 'payslip' && <Section title={type === 'letterpad' ? 'Letter Pad Options' : type === 'sales' ? 'Sales Document Options' : 'Purchase Document Options'} icon={<Settings2 size={13}/>}>
         <p className="tpl-hint tpl-hint--top">Only for {docName}.</p>
         {toggle('showLogo', 'Show logo')}
         {toggle('showStamp', 'Show seal', cfg.stampUrl ? undefined : 'Upload a seal in the Brand Kit')}
@@ -330,7 +386,7 @@ function EditorSidebar({ cfg, update, type, canWrite }: {
             <input value={cfg.footerNote} onChange={e => update('footerNote', e.target.value)} placeholder="e.g. Registered office: Chennai" maxLength={160} disabled={!canWrite}/>
           </label>
         )}
-      </Section>
+      </Section>}
 
       {type === 'letterpad' && (
         <Section title="Letter Format" icon={<FileText size={13}/>}>
@@ -367,12 +423,17 @@ function EditorSidebar({ cfg, update, type, canWrite }: {
 export default function TemplatesPage({ canWrite }: Props) {
 
   // Show each card with the organisation's saved design (refreshes when the editor tab saves)
-  const [designs, setDesigns] = useState<Record<TemplateType, TemplateConfig> | null>(null)
+  const [designs, setDesigns] = useState<Record<TemplateType, TemplateConfig> | null>(() => {
+    const d = peekTemplateData()   // remembered design at once — no default-design flash while it loads
+    return d ? { sales: templateFor('sales', d), purchase: templateFor('purchase', d), letterpad: templateFor('letterpad', d), payslip: templateFor('payslip', d) } : null
+  })
+  const payrollOn = usePayrollInstalled()
+  const defs = TEMPLATE_DEFS.filter(d => d.type !== 'payslip' || payrollOn)
   useEffect(() => {
     const load = () => {
       clearTemplateCache()
       loadTemplateData().then(d => setDesigns({
-        sales: templateFor('sales', d), purchase: templateFor('purchase', d), letterpad: templateFor('letterpad', d),
+        sales: templateFor('sales', d), purchase: templateFor('purchase', d), letterpad: templateFor('letterpad', d), payslip: templateFor('payslip', d),
       }))
     }
     load()
@@ -396,8 +457,8 @@ export default function TemplatesPage({ canWrite }: Props) {
           <p className="tpl-cards-sub">Select a template to open the full editor in a focused tab — no distractions.</p>
         </div>
         <div className="tpl-cards-grid">
-          {TEMPLATE_DEFS.map(def => (
-            <div key={def.type} className="tpl-card" style={{ '--tpl-accent': designs?.[def.type]?.primaryColor ?? '#2545d3' } as React.CSSProperties}>
+          {defs.map(def => (
+            <div key={def.type} className="tpl-card" style={{ '--tpl-accent': designs?.[def.type]?.primaryColor ?? appPrimary() } as React.CSSProperties}>
               <button type="button" className="tpl-card-preview" onClick={() => canWrite && openEditor(def.type)}
                 disabled={!canWrite} aria-label={`Open ${def.label} editor`}>
                 {designs
@@ -407,7 +468,7 @@ export default function TemplatesPage({ canWrite }: Props) {
               <div className="tpl-card-body">
                 <div className="tpl-card-head">
                   <span className="tpl-card-icon">
-                    {def.type === 'sales' ? <FileText size={15}/> : def.type === 'purchase' ? <ShoppingCart size={15}/> : <Mail size={15}/>}
+                    {def.type === 'sales' ? <FileText size={15}/> : def.type === 'purchase' ? <ShoppingCart size={15}/> : def.type === 'payslip' ? <Wallet size={15}/> : <Mail size={15}/>}
                   </span>
                   <div>
                     <div className="tpl-card-title">{def.label}</div>
@@ -435,7 +496,7 @@ export default function TemplatesPage({ canWrite }: Props) {
 export function TemplateEditorStandalone() {
   const initType = useMemo(() => {
     const p = new URLSearchParams(window.location.search).get('type') as TemplateType
-    return (['sales', 'purchase', 'letterpad'] as TemplateType[]).includes(p) ? p : 'sales'
+    return (['sales', 'purchase', 'letterpad', 'payslip'] as TemplateType[]).includes(p) ? p : 'sales'
   }, [])
 
   const [type, setType] = useState<TemplateType>(initType)
@@ -451,9 +512,11 @@ export function TemplateEditorStandalone() {
     return `${window.location.pathname}?${params.toString()}`
   }, [])
 
-  const [salesCfg,     setSalesCfg]     = useState<TemplateConfig>(() => mergeTemplate('sales', {}, {}))
-  const [purchaseCfg,  setPurchaseCfg]  = useState<TemplateConfig>(() => mergeTemplate('purchase', {}, {}))
-  const [letterpadCfg, setLetterpadCfg] = useState<TemplateConfig>(() => mergeTemplate('letterpad', {}, {}))
+  const [salesCfg,     setSalesCfg]     = useState<TemplateConfig>(() => peekTemplate('sales'))
+  const [purchaseCfg,  setPurchaseCfg]  = useState<TemplateConfig>(() => peekTemplate('purchase'))
+  const [letterpadCfg, setLetterpadCfg] = useState<TemplateConfig>(() => peekTemplate('letterpad'))
+  const [payslipCfg,   setPayslipCfg]   = useState<TemplateConfig>(() => peekTemplate('payslip'))
+  const payrollOn = usePayrollInstalled()
   const [saving, setSaving]   = useState(false)
   const [saveError, setSaveError] = useState('')
   const loaded = useRef(false)
@@ -467,18 +530,19 @@ export function TemplateEditorStandalone() {
       setSalesCfg(templateFor('sales', d))
       setPurchaseCfg(templateFor('purchase', d))
       setLetterpadCfg(templateFor('letterpad', d))
+      setPayslipCfg(templateFor('payslip', d))
     })
   }, [])
 
-  const cfg    = type === 'sales' ? salesCfg    : type === 'purchase' ? purchaseCfg    : letterpadCfg
-  const setCfg = type === 'sales' ? setSalesCfg : type === 'purchase' ? setPurchaseCfg : setLetterpadCfg
+  const cfg    = type === 'sales' ? salesCfg    : type === 'purchase' ? purchaseCfg    : type === 'payslip' ? payslipCfg    : letterpadCfg
+  const setCfg = type === 'sales' ? setSalesCfg : type === 'purchase' ? setPurchaseCfg : type === 'payslip' ? setPayslipCfg : setLetterpadCfg
 
   const update = <K extends keyof TemplateConfig>(key: K, value: TemplateConfig[K]) => {
     setCfg(c => ({ ...c, [key]: value }))
     // Brand kit is shared by all three documents
     if ((BRAND_FIELDS as readonly string[]).includes(key)) {
       const share = (c: TemplateConfig) => ({ ...c, [key]: value })
-      setSalesCfg(share); setPurchaseCfg(share); setLetterpadCfg(share)
+      setSalesCfg(share); setPurchaseCfg(share); setLetterpadCfg(share); setPayslipCfg(share)
     }
     setSaved(false)
     setSaveError('')
@@ -495,6 +559,7 @@ export function TemplateEditorStandalone() {
       await api.put(`/config/doc-templates/${type}`, doc)
       clearInvoiceBranding()
       clearTemplateCache()
+      void loadTemplateData()   // refresh the remembered design, so pages opened next start from it
       try { localStorage.setItem('boss_tpl_saved', String(Date.now())) } catch { /* storage blocked */ }
       setSaved(true)
       setTimeout(() => setSaved(false), 2500)
@@ -527,7 +592,7 @@ export function TemplateEditorStandalone() {
     setTimeout(() => { win.print(); win.close() }, 400)
   }
 
-  const typeLabel = type === 'sales' ? 'Sales Invoice' : type === 'purchase' ? 'Purchase Order' : 'Letter Pad'
+  const typeLabel = TYPE_LABEL[type]
 
   return (
     <div className="tpl-standalone">
@@ -559,6 +624,7 @@ export function TemplateEditorStandalone() {
                 { key: 'sales'     as TemplateType, label: 'Sales Invoice',  icon: <FileText     size={13}/> },
                 { key: 'purchase'  as TemplateType, label: 'Purchase Order', icon: <ShoppingCart size={13}/> },
                 { key: 'letterpad' as TemplateType, label: 'Letter Pad',     icon: <Mail         size={13}/> },
+                ...(payrollOn || type === 'payslip' ? [{ key: 'payslip' as TemplateType, label: 'Payslip', icon: <Wallet size={13}/> }] : []),
               ]).map(t => (
                 <button key={t.key} className={`tpl-type-btn${type === t.key ? ' active' : ''}`} onClick={() => { setType(t.key); setSaved(false) }}>
                   {t.icon} {t.label}

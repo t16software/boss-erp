@@ -6,7 +6,7 @@
 import { useState, useEffect, useMemo, type CSSProperties } from 'react'
 import { Plus, Printer, X, RotateCcw, Mail } from 'lucide-react'
 import type { Product } from '../../types'
-import { amountInWords, loadInvoiceBranding, sheetVars, type InvoiceBranding } from './InvoiceSheet'
+import { amountInWords, loadInvoiceBranding, peekInvoiceBranding, sheetVars, type InvoiceBranding } from './InvoiceSheet'
 import EmailDocumentDialog from '../shared/EmailDocumentDialog'
 import { documentHtml } from '../../services/mailDoc'
 import './QuickInvoicePage.css'
@@ -43,11 +43,6 @@ type InvoiceDefaults = {
 }
 const FALLBACK_DEFAULTS: InvoiceDefaults = {
   invoicePrefix: 'INV-', dueDays: 30, gstType: 'intra', defaultTaxPct: 18, defaultUnit: 'Nos', placeOfSupply: '', lutNo: '', notes: '',
-}
-/** Layout, seal, signature, bank details and terms: Business Control → Templates */
-const NO_BRANDING: InvoiceBranding = {
-  company: { name: '', address: '', phone: '', email: '', gstNo: '', tagline: '', primary: '#2545d3' },
-  style: 'modern', sealUrl: '', signatureUrl: '', signatureLabel: 'Authorised Signatory', bank: '', terms: '', watermark: '',
 }
 
 /** A customer or vendor from the master list */
@@ -130,9 +125,10 @@ export default function QuickInvoicePage() {
     : { title: type === 'purchase' ? 'Purchase Invoice' : 'Tax Invoice', noun: 'invoice', party: type === 'purchase' ? 'Supplier (Billed From)' : 'Billed To',
         no: 'Invoice No', date: 'Invoice Date', due: 'Due Date', po: 'PO No', poDate: 'PO Date', delivery: 'Delivery', words: 'Amount Chargeable (in words)' }
 
-  const [company, setCompany] = useState<Company>({
-    name: '', address: '', phone: '', email: '', gstNo: '', tagline: '', primary: '#2545d3',
-  })
+  // Layout, seal, signature, bank details and terms (Business Control → Templates): the organisation's
+  // remembered design at once, refreshed from the server below — never the default design first
+  const [initialBrand] = useState<InvoiceBranding>(() => peekInvoiceBranding(type === 'purchase' ? 'purchase' : 'sales'))
+  const [company, setCompany] = useState<Company>(initialBrand.company)
   const [products, setProducts] = useState<Product[]>([])
   const [parties, setParties]   = useState<Party[]>([])
   const [defaults, setDefaults] = useState<InvoiceDefaults>(FALLBACK_DEFAULTS)
@@ -154,7 +150,7 @@ export default function QuickInvoicePage() {
   const [lutNo, setLutNo]             = useState('')
   const [placeOfSupply, setPlace]     = useState('')
   const [treatment, setTreatment]     = useState<TaxTreatment>('intra')
-  const [style, setStyle]             = useState<InvoiceStyle>('modern')
+  const [style, setStyle]             = useState<InvoiceStyle>(initialBrand.style)
   const [showSeal, setShowSeal]       = useState(true)
   const [billTo, setBillTo]           = useState<PartyInfo>({ name: '', gstin: '', address: '', phone: '' })
   const [shipSame, setShipSame]       = useState(true)
@@ -163,12 +159,12 @@ export default function QuickInvoicePage() {
   const [shipParties, setShipParties] = useState<TaggedParty[]>([])
   const [shipSearch, setShipSearch]   = useState(false)
   const [lines, setLines]             = useState<LineItem[]>([blankLine()])
-  const [terms, setTerms]             = useState('')
+  const [terms, setTerms]             = useState(isQuote ? QUOTE_TERMS : initialBrand.terms)
   const [notes, setNotes]             = useState('')
-  const [bank, setBank]               = useState('')
+  const [bank, setBank]               = useState(type === 'purchase' ? '' : initialBrand.bank)
 
   /** Start (or restart) the form from the tenant's invoice defaults */
-  const [brand, setBrand] = useState<InvoiceBranding>(NO_BRANDING)
+  const [brand, setBrand] = useState<InvoiceBranding>(initialBrand)
   const applyDefaults = (d: InvoiceDefaults, number: string, b: InvoiceBranding = brand) => {
     const date = today()
     setInvoiceNo(number); setInvoiceDate(date); setDueDate(addDays(date, isQuote ? QUOTE_VALID_DAYS : d.dueDays))

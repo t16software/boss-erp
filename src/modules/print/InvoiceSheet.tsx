@@ -8,7 +8,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { api } from '../../services/api'
-import { loadTemplateData, templateFor, clearTemplateCache, FONT_STACK, fontScale, type TemplateConfig } from '../../services/docTemplates'
+import { loadTemplateData, templateFor, clearTemplateCache, peekTemplate, appPrimary, FONT_STACK, fontScale, type TemplateConfig } from '../../services/docTemplates'
 import EmailDocumentDialog from '../shared/EmailDocumentDialog'
 import { documentHtml } from '../../services/mailDoc'
 import './QuickInvoicePage.css'
@@ -28,7 +28,7 @@ export type InvoiceBranding = {
 
 /** CSS variables for an invoice sheet: colour, typeface and text size */
 export function sheetVars(b: InvoiceBranding | null | undefined): CSSProperties {
-  return { '--qi-primary': b?.company.primary ?? '#2545d3', ...(b?.font ? { '--qi-font': b.font } : {}), '--qi-fs': String(b?.fontScale ?? 1) } as CSSProperties
+  return { '--qi-primary': b?.company.primary ?? appPrimary(), ...(b?.font ? { '--qi-font': b.font } : {}), '--qi-fs': String(b?.fontScale ?? 1) } as CSSProperties
 }
 
 /** What a template puts on an invoice-style sheet */
@@ -36,7 +36,7 @@ export function brandingFromTemplate(cfg: TemplateConfig): InvoiceBranding {
   return {
     company: {
       name: cfg.companyName, address: cfg.address, phone: cfg.phone, email: cfg.email, gstNo: cfg.gstNumber, tagline: cfg.tagline,
-      logoUrl: cfg.showLogo ? cfg.logoUrl || undefined : undefined, primary: cfg.primaryColor || '#2545d3',
+      logoUrl: cfg.showLogo ? cfg.logoUrl || undefined : undefined, primary: cfg.primaryColor || appPrimary(),
     },
     style: cfg.layoutStyle === 'classic' ? 'classic' : 'modern',
     sealUrl: cfg.showStamp ? cfg.stampUrl : '',
@@ -59,13 +59,15 @@ export function loadInvoiceBranding(kind: BrandingKind = 'sales'): Promise<Invoi
   return brandingCache.get(kind)!
 }
 export const clearInvoiceBranding = () => { brandingCache.clear() }
+/** The organisation's look available at once: the remembered design (or defaults in the app's colour) */
+export const peekInvoiceBranding = (kind: BrandingKind = 'sales'): InvoiceBranding => brandingFromTemplate(peekTemplate(kind))
 // A template saved in the editor tab refreshes the look here too
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', e => { if (e.key === 'boss_tpl_saved') { clearTemplateCache(); clearInvoiceBranding() } })
 }
 
 export function useInvoiceBranding(kind: BrandingKind = 'sales'): InvoiceBranding | null {
-  const [b, setB] = useState<InvoiceBranding | null>(null)
+  const [b, setB] = useState<InvoiceBranding | null>(() => peekInvoiceBranding(kind))
   useEffect(() => { let live = true; loadInvoiceBranding(kind).then(x => { if (live) setB(x) }); return () => { live = false } }, [kind])
   return b
 }

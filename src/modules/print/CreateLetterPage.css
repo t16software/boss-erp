@@ -3,7 +3,7 @@
    Print:  only the sheet, exact A4, using the app's theme colour for the letterhead. */
 
 .lt {
-  --lt-primary: #2545d3;
+  --lt-primary: var(--bp, #2545d3);
   --lt-ink: #111827;
   --lt-soft: #4b5563;
   --lt-line: #dde2ea;

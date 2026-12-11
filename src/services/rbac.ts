@@ -37,6 +37,7 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     'assets:read', 'assets:write',
     'projects:read', 'projects:write',
     'payroll:read', 'payroll:write',
+    'mrp:read', 'mrp:write',
     'helpdesk:read', 'helpdesk:write',
     'whatsapp:read', 'whatsapp:write',
     'budget:read', 'budget:write',
@@ -80,6 +81,7 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     'assets:read', 'assets:write',
     'projects:read', 'projects:write',
     'payroll:read', 'payroll:write',
+    'mrp:read', 'mrp:write',
     'helpdesk:read', 'helpdesk:write',
     'whatsapp:read', 'whatsapp:write',
     'budget:read', 'budget:write',
@@ -112,6 +114,7 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     'assets:read',
     'budget:read',
     'payroll:read',
+    'mrp:read',
     'support:read', 'support:write',
   ],
   'Branch Accountant': [

@@ -316,7 +316,7 @@ router.post('/email/test', requireRole('Super Admin', 'Admin'), async (req, res)
 
 // ── Business Control → Templates (document designs) ───────────────────────────
 
-const TEMPLATE_TYPES = new Set(['brand', 'sales', 'purchase', 'letterpad'])   // brand = shared brand kit
+const TEMPLATE_TYPES = new Set(['brand', 'sales', 'purchase', 'letterpad', 'payslip'])   // brand = shared brand kit
 const IMAGE_KEYS = new Set(['logoUrl', 'signatureUrl', 'stampUrl'])
 const IMAGE_RE = /^(data:image\/(png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/]+=*|https?:\/\/\S+)$/
 

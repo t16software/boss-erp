@@ -79,6 +79,23 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return res.json() as Promise<T>
 }
 
+/** Download a file from the API (PDF, CSV …) with the user's token. Returns response headers. */
+export async function downloadFile(path: string, fallbackName: string): Promise<Headers> {
+  const res = await fetch(`${BASE}${path}`, { headers: { Authorization: `Bearer ${getToken()}` } })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: `Download failed (${res.status})` }))
+    throw new Error((err as { error?: string }).error ?? 'Download failed')
+  }
+  const name = /filename="?([^";]+)"?/.exec(res.headers.get('content-disposition') ?? '')?.[1]
+  const blob = await res.blob()
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url; a.download = name ? decodeURIComponent(name) : fallbackName
+  document.body.appendChild(a); a.click(); a.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 5000)
+  return res.headers
+}
+
 /** fetch() options carrying the signed-in user's token, for pages that call fetch directly */
 export const authInit = (): RequestInit => ({ headers: { Authorization: `Bearer ${getToken()}` } })
 

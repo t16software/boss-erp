@@ -44,6 +44,9 @@ export default function GlobalTooltip({ enabled }: { enabled: boolean }) {
     const show = (el: Element) => {
       const text = el.getAttribute('data-tip') ?? ''
       if (!text || !enabledRef.current || !el.isConnected) return
+      // Phones / tablets: a tap fires mouseover + focus but never mouseout, so the label would pop
+      // up over whatever the tap opened and stay — touch screens get no hover labels
+      if (window.matchMedia('(hover: none)').matches) return
       const r = el.getBoundingClientRect()
       // Beside the collapsed sidebar (icon rail) the label sits to the right of the icon
       if (el.closest('.app-shell.sidebar-collapsed .sidebar')) {

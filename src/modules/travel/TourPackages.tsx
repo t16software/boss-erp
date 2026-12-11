@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Plus, Search, Pencil, Trash2, Check, CheckCircle2, Ban, Ticket, Printer, Mail, FileText } from 'lucide-react'
 import { api } from '../../services/api'
+import { docAccent } from '../../services/docTemplates'
 import { Badge, CodeCell, INR, Modal, Pagination, PAGE_SIZE, CancelModal, DiscountPicker, NO_DISCOUNT, Segmented, errMsg, fmtDate } from './travelUi'
 import { printHtml, tourVoucherHtml } from './travelDocs'
 import EmailDocumentDialog from '../shared/EmailDocumentDialog'
@@ -137,7 +138,7 @@ export default function TourPackages({ canWrite, companyName, onSuccess, onError
     const w = window.open('', '_blank', 'width=900,height=700')
     if (!w) return
     const list = (s: string) => s.split('\n').map(x => x.trim()).filter(Boolean).map(x => `<li>${esc(x)}</li>`).join('')
-    w.document.write(`<html><head><title>${esc(p.name)}</title><style>body{font-family:'Segoe UI',Arial,sans-serif;font-size:12.5px;color:#0f172a;margin:28px}h1{margin:0;font-size:20px}h2{font-size:14px;margin:18px 0 6px;color:#1e1b6e}.co{font-size:12px;color:#475569;text-transform:uppercase;letter-spacing:.05em}.meta{margin:6px 0 0;color:#334155}.day{display:flex;gap:12px;margin:8px 0;padding:8px 10px;border:1px solid #e2e8f0;border-radius:8px}.day b{flex:0 0 52px;color:#1e1b6e}.cols{display:flex;gap:24px}.cols div{flex:1}ul{margin:4px 0;padding-left:18px}.price{margin-top:14px;padding:10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px}</style></head><body>
+    w.document.write(`<html><head><title>${esc(p.name)}</title><style>body{font-family:'Segoe UI',Arial,sans-serif;font-size:12.5px;color:#0f172a;margin:28px}h1{margin:0;font-size:20px}h2{font-size:14px;margin:18px 0 6px;color:${docAccent()}}.co{font-size:12px;color:#475569;text-transform:uppercase;letter-spacing:.05em}.meta{margin:6px 0 0;color:#334155}.day{display:flex;gap:12px;margin:8px 0;padding:8px 10px;border:1px solid #e2e8f0;border-radius:8px}.day b{flex:0 0 52px;color:${docAccent()}}.cols{display:flex;gap:24px}.cols div{flex:1}ul{margin:4px 0;padding-left:18px}.price{margin-top:14px;padding:10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px}</style></head><body>
       <div class="co">${esc(companyName)}</div><h1>${esc(p.name)}</h1>
       <p class="meta">${esc(p.destination)} · ${p.days} days / ${p.nights} nights${b ? ` · Travel date ${fmtDate(b.travelDate)} · ${b.adults} adult${b.adults > 1 ? 's' : ''}${b.children ? ` + ${b.children} child${b.children > 1 ? 'ren' : ''}` : ''} · ${esc(b.customerName)} (${esc(b.bookingNo)})` : ''}</p>
       <h2>Itinerary</h2>${p.itinerary.map(d => `<div class="day"><b>Day ${d.day}</b><div><strong>${esc(d.title)}</strong>${d.details ? `<div>${esc(d.details).replace(/\n/g, '<br>')}</div>` : ''}</div></div>`).join('')}

@@ -3,15 +3,17 @@
  * Each is a self-contained HTML page (inline CSS, no scripts or external files): printed from a new
  * window, or attached to an email, where the server turns it into a PDF.
  */
+import { docAccent } from '../../services/docTemplates'
+
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!))
 const inr = (n: unknown) => `₹${(Number(n) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 const dt = (d: string | null | undefined) => d ? new Date(d).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—'
 const day = (d: string | null | undefined) => d ? new Date(d.length <= 10 ? `${d}T00:00:00` : d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'
 
-const CSS = `*{box-sizing:border-box}body{margin:0;background:#fff;font-family:'Segoe UI',Arial,sans-serif;font-size:12.5px;color:#0f172a}
+const CSS = (accent: string) => `*{box-sizing:border-box}body{margin:0;background:#fff;font-family:'Segoe UI',Arial,sans-serif;font-size:12.5px;color:#0f172a}
 .doc{max-width:760px;margin:0 auto;padding:28px 32px}
-.hd{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding-bottom:14px;border-bottom:3px solid #1e1b6e}
-.co{font-size:18px;font-weight:800;color:#1e1b6e}.kind{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#64748b}
+.hd{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding-bottom:14px;border-bottom:3px solid ${accent}}
+.co{font-size:18px;font-weight:800;color:${accent}}.kind{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#64748b}
 .no{text-align:right}.no b{display:block;font-size:16px}.no span{color:#64748b;font-size:11.5px}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px 24px;margin:16px 0}
 .grid div span{display:block;font-size:10.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#94a3b8}
@@ -24,15 +26,15 @@ tr.tot td{font-size:14px;font-weight:800;border-top:2px solid #0f172a;border-bot
 .note{margin-top:14px;font-size:11px;color:#64748b}.stamp{display:inline-block;margin-top:6px;padding:2px 10px;border:2px solid;border-radius:6px;font-weight:800;letter-spacing:.06em}
 .sign{display:flex;justify-content:space-between;margin-top:42px;font-size:11px;color:#64748b}.sign div{border-top:1px solid #94a3b8;padding-top:4px;width:200px;text-align:center}
 .tk{border:2px dashed #94a3b8;border-radius:12px;padding:14px 16px;margin-top:14px;display:flex;gap:16px;align-items:center}
-.tk .seat{flex:0 0 74px;height:74px;border-radius:10px;background:#1e1b6e;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.tk .seat{flex:0 0 74px;height:74px;border-radius:10px;background:${accent};color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center}
 .tk .seat b{font-size:26px;line-height:1}.tk .seat span{font-size:10px;letter-spacing:.08em;text-transform:uppercase;opacity:.8}
 .tk .info{flex:1;display:grid;grid-template-columns:1fr 1fr;gap:6px 18px}.tk .info span{display:block;font-size:10px;color:#94a3b8;text-transform:uppercase;letter-spacing:.05em}
-.day{display:flex;gap:12px;margin:6px 0;padding:7px 10px;border:1px solid #e2e8f0;border-radius:8px}.day b{flex:0 0 50px;color:#1e1b6e}
-h3{font-size:13px;margin:18px 0 4px;color:#1e1b6e}ul{margin:4px 0;padding-left:18px}
+.day{display:flex;gap:12px;margin:6px 0;padding:7px 10px;border:1px solid #e2e8f0;border-radius:8px}.day b{flex:0 0 50px;color:${accent}}
+h3{font-size:13px;margin:18px 0 4px;color:${accent}}ul{margin:4px 0;padding-left:18px}
 @media print{@page{size:A4 portrait;margin:12mm}.doc{padding:0}}`
 
 function page(title: string, body: string) {
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${CSS}</style></head><body><div class="doc">${body}</div></body></html>`
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${CSS(docAccent())}</style></head><body><div class="doc">${body}</div></body></html>`
 }
 const header = (company: string, kind: string, no: string, sub: string) =>
   `<div class="hd"><div><div class="co">${esc(company)}</div><div class="kind">${esc(kind)}</div></div><div class="no"><b>${esc(no)}</b><span>${sub}</span></div></div>`

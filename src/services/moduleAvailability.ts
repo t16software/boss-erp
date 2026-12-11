@@ -5,7 +5,7 @@
  * Remove a key from this list once its tables and API exist.
  */
 export const UNAVAILABLE_MODULES: readonly string[] = [
-  'hrm', 'recruitment', 'payroll',
+  'recruitment',
   'assets', 'projects', 'maintenance', 'budget',
   'helpdesk', 'surveys',
 ]

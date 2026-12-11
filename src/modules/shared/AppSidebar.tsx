@@ -18,7 +18,7 @@ import {
   ListTree, NotebookPen, FileText, Users, Layers, ClipboardList, FileQuestion, PackageCheck, FileMinus,
   FileSignature, PackageOpen, Truck, Tags, ArrowRightLeft, SlidersHorizontal, Calculator, TrendingUp,
   Landmark, Percent, Settings2, FileCheck, ArrowDownCircle, Wallet, Hash, Monitor,
-  Warehouse, Map as MapIcon, LayoutPanelTop, Box, Handshake, Target, UserPlus, CalendarCheck, Radio, BarChart3, Car, Route, Plane, CarTaxiFront, TreePalm, BusFront, Wrench, Fuel, BellRing, CalendarRange, TicketPercent, Store, ScrollText, Link2, Bot, MessagesSquare, Megaphone, BellRing as BellIcon, MessageCircle as WaIcon,
+  Warehouse, Map as MapIcon, LayoutPanelTop, Box, Handshake, Target, UserPlus, CalendarCheck, Radio, BarChart3, Car, Route, Plane, CarTaxiFront, TreePalm, BusFront, Wrench, Fuel, BellRing, CalendarRange, TicketPercent, Store, ScrollText, Link2, Bot, MessagesSquare, Megaphone, BellRing as BellIcon, MessageCircle as WaIcon, UsersRound, Banknote, UserCog, Factory, CalendarClock, Cog,
 } from 'lucide-react'
 
 /** POS opens in its own window sized to the screen (a fixed 1280×800 window is cut off on laptops) */
@@ -32,7 +32,7 @@ import { MODULE_ACCENTS, SCENE_CAPTIONS } from '../workspace/workspaceTheme'
 import { useTranslation } from 'react-i18next'
 import { useShell } from '../../contexts/ShellContext'
 import { BC_GROUPS, BC_MODULES, useBusinessControl } from './businessControl'
-import type { CustomerTab, VendorTab, CrmTab, FleetTab, TravelTab, EcomTab, ChatTab, WaTab, WarehouseTab, PurchaseTab, SalesTab, ProductTab, InventoryTab, ReportTab, GstTab } from '../../contexts/ShellContext'
+import type { CustomerTab, VendorTab, CrmTab, FleetTab, TravelTab, HrTab, PayTab, MfgTab, EcomTab, ChatTab, WaTab, WarehouseTab, PurchaseTab, SalesTab, ProductTab, InventoryTab, ReportTab, GstTab } from '../../contexts/ShellContext'
 import type { ModuleKey } from '../../types'
 
 /** Convert hyphenated module key to camelCase nav translation key */
@@ -77,6 +77,9 @@ export function AppSidebar() {
     fleetTab,
     onFleetTabChange,
     travelTab,
+    hrTab,
+    payTab,
+    mfgTab,
     ecomTab,
     onEcomTabChange,
     chatTab,
@@ -84,6 +87,9 @@ export function AppSidebar() {
     waTab,
     onWaTabChange,
     onTravelTabChange,
+    onHrTabChange,
+    onPayTabChange,
+    onMfgTabChange,
     warehouseTab,
     productTab,
     inventoryTab,
@@ -147,6 +153,24 @@ export function AppSidebar() {
     { tab: 'orders', label: 'Online Orders', icon: <ShoppingCart size={15}/> },
     { tab: 'links', label: 'Product Links', icon: <Link2 size={15}/> },
     { tab: 'log', label: 'Sync Log', icon: <ScrollText size={15}/> },
+  ]
+  const HR_SECTIONS: { tab: HrTab; label: string; icon: ReactNode }[] = [
+    { tab: 'employees', label: 'Employees', icon: <UsersRound size={15}/> },
+    { tab: 'attendance', label: 'Attendance', icon: <CalendarCheck size={15}/> },
+    { tab: 'leave', label: 'Leave', icon: <Plane size={15}/> },
+    { tab: 'settings', label: 'HR Settings', icon: <Settings2 size={15}/> },
+  ]
+  const PAY_SECTIONS: { tab: PayTab; label: string; icon: ReactNode }[] = [
+    { tab: 'runs', label: 'Pay Runs', icon: <Banknote size={15}/> },
+    { tab: 'statutory', label: 'PF / ESI / PT / TDS', icon: <Landmark size={15}/> },
+    { tab: 'settings', label: 'Payroll Settings', icon: <Settings2 size={15}/> },
+  ]
+  const MFG_SECTIONS: { tab: MfgTab; label: string; icon: ReactNode }[] = [
+    { tab: 'overview', label: 'Overview', icon: <Factory size={15}/> },
+    { tab: 'orders', label: 'Work Orders', icon: <ClipboardList size={15}/> },
+    { tab: 'boms', label: 'Bills of Materials', icon: <Layers size={15}/> },
+    { tab: 'planning', label: 'Planning (MRP)', icon: <CalendarClock size={15}/> },
+    { tab: 'centres', label: 'Work Centres', icon: <Cog size={15}/> },
   ]
   const TRAVEL_SECTIONS: { tab: TravelTab; label: string; icon: ReactNode }[] = [
     { tab: 'bookings', label: 'Cab Bookings', icon: <CarTaxiFront size={15}/> },
@@ -266,6 +290,15 @@ export function AppSidebar() {
     }
     if (effectiveModule === 'ecommerce') {
       return ECOM_SECTIONS.map(({ tab, label, icon }) => ({ icon, label, isActive: ecomTab === tab, enabled: moduleAccess['ecommerce'] ?? false, action: () => { onModuleChange('ecommerce'); onEcomTabChange(tab) } }))
+    }
+    if (effectiveModule === 'mrp') {
+      return MFG_SECTIONS.map(({ tab, label, icon }) => ({ icon, label, isActive: mfgTab === tab, enabled: moduleAccess['mrp'] ?? false, action: () => { onModuleChange('mrp'); onMfgTabChange(tab) } }))
+    }
+    if (effectiveModule === 'hrm') {
+      return HR_SECTIONS.map(({ tab, label, icon }) => ({ icon, label, isActive: hrTab === tab, enabled: moduleAccess['hrm'] ?? false, action: () => { onModuleChange('hrm'); onHrTabChange(tab) } }))
+    }
+    if (effectiveModule === 'payroll') {
+      return PAY_SECTIONS.map(({ tab, label, icon }) => ({ icon, label, isActive: payTab === tab, enabled: moduleAccess['payroll'] ?? false, action: () => { onModuleChange('payroll'); onPayTabChange(tab) } }))
     }
     if (effectiveModule === 'travel') {
       return TRAVEL_SECTIONS.map(({ tab, label, icon }) => ({ icon, label, isActive: travelTab === tab, enabled: moduleAccess['travel'] ?? false, action: () => { onModuleChange('travel'); onTravelTabChange(tab) } }))
@@ -464,6 +497,23 @@ export function AppSidebar() {
                 const eEnabled = moduleAccess['ecommerce']
                 return renderSubmenu('ecommerce', <ShoppingCart size={18}/>, 'E-Commerce', eActive, eEnabled,
                   ECOM_SECTIONS.map(fi => ({ label: fi.label, enabled: eEnabled, isActive: eActive && ecomTab === fi.tab, action: () => { onModuleChange('ecommerce'); onEcomTabChange(fi.tab) } })))
+              }
+              // -- Manufacturing submenu --------------------------------------
+              if (item.key === 'mrp') {
+                const mActive = effectiveModule === 'mrp', mEnabled = moduleAccess['mrp']
+                return renderSubmenu('mrp', <Factory size={18}/>, 'Manufacturing', mActive, mEnabled,
+                  MFG_SECTIONS.map(fi => ({ label: fi.label, enabled: mEnabled, isActive: mActive && mfgTab === fi.tab, action: () => { onModuleChange('mrp'); onMfgTabChange(fi.tab) } })))
+              }
+              // -- HRMS / Payroll submenus -----------------------------------
+              if (item.key === 'hrm') {
+                const hActive = effectiveModule === 'hrm', hEnabled = moduleAccess['hrm']
+                return renderSubmenu('hrm', <UserCog size={18}/>, 'HRMS', hActive, hEnabled,
+                  HR_SECTIONS.map(fi => ({ label: fi.label, enabled: hEnabled, isActive: hActive && hrTab === fi.tab, action: () => { onModuleChange('hrm'); onHrTabChange(fi.tab) } })))
+              }
+              if (item.key === 'payroll') {
+                const pActive = effectiveModule === 'payroll', pEnabled = moduleAccess['payroll']
+                return renderSubmenu('payroll', <Wallet size={18}/>, 'Payroll', pActive, pEnabled,
+                  PAY_SECTIONS.map(fi => ({ label: fi.label, enabled: pEnabled, isActive: pActive && payTab === fi.tab, action: () => { onModuleChange('payroll'); onPayTabChange(fi.tab) } })))
               }
               // -- Tours & Travel submenu ------------------------------------
               if (item.key === 'travel') {

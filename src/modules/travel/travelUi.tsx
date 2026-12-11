@@ -17,10 +17,10 @@ export const errMsg = (e: unknown, fallback: string) => (e instanceof Error ? e.
 
 export function statusStyle(s: string): CSSProperties {
   const lo = s.toLowerCase()
-  if (['completed', 'confirmed', 'booked', 'active', 'open', 'departed', 'ok', 'invoiced', 'connected', 'linked', 'bot answering'].includes(lo)) return { background: '#dcfce7', color: '#166534', borderColor: '#86efac' }
-  if (['assigned', 'closed', 'refunded', 'new'].includes(lo)) return { background: '#dbeafe', color: '#1d4ed8', borderColor: '#93c5fd' }
-  if (['enquiry', 'due soon', 'needs mapping', 'part refunded', 'not linked', 'needs a person'].includes(lo)) return { background: '#fef9c3', color: '#854d0e', borderColor: '#fde047' }
-  if (['cancelled', 'overdue', 'error', 'failed'].includes(lo)) return { background: '#fef2f2', color: '#b91c1c', borderColor: '#fca5a5' }
+  if (['completed', 'confirmed', 'booked', 'active', 'open', 'departed', 'ok', 'invoiced', 'connected', 'linked', 'bot answering', 'approved', 'paid', 'finalised', 'present'].includes(lo)) return { background: '#dcfce7', color: '#166534', borderColor: '#86efac' }
+  if (['assigned', 'closed', 'refunded', 'new', 'in progress', 'released'].includes(lo)) return { background: '#dbeafe', color: '#1d4ed8', borderColor: '#93c5fd' }
+  if (['enquiry', 'due soon', 'needs mapping', 'part refunded', 'not linked', 'needs a person', 'pending', 'draft', 'on notice', 'planned'].includes(lo)) return { background: '#fef9c3', color: '#854d0e', borderColor: '#fde047' }
+  if (['cancelled', 'overdue', 'error', 'failed', 'rejected', 'exited'].includes(lo)) return { background: '#fef2f2', color: '#b91c1c', borderColor: '#fca5a5' }
   return { background: '#f1f5f9', color: '#475569', borderColor: '#cbd5e1' }
 }
 export const Badge = ({ s }: { s: string }) => (

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '../../services/api'
 import WebsiteDialog from './WebsiteDialog'
+import MyHrDialog from '../hrm/MyHrDialog'
 import HeaderSearch from './HeaderSearch'
 import {
   Bell,
@@ -25,6 +26,9 @@ import {
   BarChart3,
   MessageSquareText,
   Mail,
+  CalendarCheck,
+  Search,
+  X,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useShell } from '../../contexts/ShellContext'
@@ -41,7 +45,6 @@ export function AppTopbar() {
     effectiveModule,
     effectiveModuleDef,
     onModuleChange,
-    onSidebarClose,
     onSidebarToggle,
     logoUrl,
     logoText,
@@ -53,12 +56,34 @@ export function AppTopbar() {
     workspaceMode,
     userPermissions,
     onSettingsTabChange,
+    enabledModules,
   } = useShell()
+
+  // Employee self-service: shown when HRMS is installed and this sign-in is linked to an employee
+  const hrmOn = !!enabledModules?.hrm
+  const [myHrLinked, setMyHrLinked] = useState(false)
+  const [showMyHr, setShowMyHr] = useState(false)
+  useEffect(() => {
+    if (!hrmOn) return
+    let live = true
+    api.get('/hrm/me').then(() => { if (live) setMyHrLinked(true) }).catch(() => { if (live) setMyHrLinked(false) })
+    return () => { live = false }
+  }, [hrmOn])
 
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false)
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [showQuickAccess, setShowQuickAccess] = useState(false)
   const [showWebsite, setShowWebsite] = useState(false)
+  // Phones: the search box is hidden in the bar; this opens it as a full-width row under the header
+  // Remembers the page it was opened on, so moving to another page closes it
+  const [searchOn, setSearchOn] = useState<string | null>(null)
+  const mobileSearch = searchOn === effectiveModule
+  const setMobileSearch = (on: boolean) => setSearchOn(on ? effectiveModule : null)
+  const openMobileSearch = () => {
+    setMobileSearch(true)
+    // HeaderSearch opens + focuses on Ctrl K — reuse that once it is visible
+    window.setTimeout(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true })), 30)
+  }
   const userCan = (p: Parameters<typeof can>[1]) => userPermissions.includes(p)
   // Platform Super Admin: open errors across all organisations (badge on the Error Log button)
   const canSeeErrors = userCan('saas:admin')
@@ -86,7 +111,7 @@ export function AppTopbar() {
 
   return (
     <>
-    <header className="topbar">
+    <header className={`topbar${mobileSearch ? ' search-open' : ''}`}>
       <div className={`topbar-brand${logoUrl ? ' has-logo' : ''}`}>
         {/* With a logo: the logo alone, centred. Without one: initials + organisation name */}
         {logoUrl
@@ -97,10 +122,7 @@ export function AppTopbar() {
         <button
           className="sidebar-collapse-btn topbar-menu-btn"
           style={effectiveModule === 'workspace' || effectiveModule === 'extensions' ? { display: 'none' } : undefined}
-          onClick={() => {
-            onSidebarToggle()
-            onSidebarClose()
-          }}
+          onClick={onSidebarToggle}
           aria-label="Toggle sidebar"
         >
           <span className="collapse-icon-mobile"><Menu size={16}/></span>
@@ -115,6 +137,11 @@ export function AppTopbar() {
       </div>
       <div className="topbar-right">
         <HeaderSearch/>
+        {/* Phones only (CSS) */}
+        <button type="button" className="topbar-icon-btn topbar-search-btn" aria-label={mobileSearch ? 'Close search' : 'Search'}
+          aria-expanded={mobileSearch} onClick={() => (mobileSearch ? setMobileSearch(false) : openMobileSearch())}>
+          {mobileSearch ? <X size={16}/> : <Search size={16}/>}
+        </button>
         <nav className="topbar-nav">
           <div
             className="topbar-quick-access"
@@ -165,7 +192,7 @@ export function AppTopbar() {
             {effectiveModule === 'workspace' || workspaceMode ? <LayoutList size={16}/> : <LayoutDashboard size={16}/>}
           </button>
           <button
-            className={`topbar-icon-btn${showWebsite ? ' active' : ''}`}
+            className={`topbar-icon-btn topbar-website-btn${showWebsite ? ' active' : ''}`}
             onClick={() => setShowWebsite(true)}
             title={t('topbar.website')}
           >
@@ -268,11 +295,28 @@ export function AppTopbar() {
             <button className="topbar-menu-item" onMouseDown={onProfileOpen}>
               <User size={14}/> My Profile
             </button>
+            {hrmOn && myHrLinked && (
+              <button className="topbar-menu-item" onMouseDown={() => setShowMyHr(true)}>
+                <CalendarCheck size={14}/> My HR · leave &amp; payslips
+              </button>
+            )}
             {userCan('settings:manage') && (
               <button className="topbar-menu-item" onMouseDown={() => { onSettingsTabChange('company'); onModuleChange('settings') }}>
                 <Settings size={14}/> Business Control
               </button>
             )}
+            {/* Phones only (CSS): header buttons that don't fit in the bar (Quick access and the
+                mode switch stay in the bar itself) */}
+            <div className="topbar-menu-mobile">
+              <div style={{ height: 1, background: '#f1f5f9', margin: '2px 0' }}/>
+              <div className="topbar-menu-section">More</div>
+              <button className="topbar-menu-item" onMouseDown={() => setShowWebsite(true)}><Globe size={14}/> {t('topbar.website')}</button>
+              {userCan('support:read') && <button className="topbar-menu-item" onMouseDown={() => onModuleChange('support')}><Headphones size={14}/> {t('nav.support')}</button>}
+              {userCan('plan:manage') && <button className="topbar-menu-item" onMouseDown={() => onModuleChange('plans')}><CreditCard size={14}/> Plans &amp; Pricing</button>}
+              {userCan('tenant:read') && <button className="topbar-menu-item" onMouseDown={() => onModuleChange('tenants')}><Network size={14}/> Tenants</button>}
+              {userCan('config:manage') && <button className="topbar-menu-item" onMouseDown={() => onModuleChange('config')}><SlidersHorizontal size={14}/> Platform Configuration</button>}
+              {canSeeErrors && <button className="topbar-menu-item" onMouseDown={() => onModuleChange('error-logs')}><AlertOctagon size={14}/> Error Log{openErrors > 0 ? ` (${openErrors > 99 ? '99+' : openErrors})` : ''}</button>}
+            </div>
             <div style={{ height: 1, background: '#f1f5f9', margin: '2px 0' }}/>
             <div className="topbar-menu-section">Display</div>
             {([['showSummary', 'Summary', <BarChart3 key="s" size={14}/>], ['showTooltips', 'Tooltips', <MessageSquareText key="t" size={14}/>]] as const).map(([key, label, icon]) => (
@@ -294,6 +338,8 @@ export function AppTopbar() {
         </div>
       </div>
     </header>
+
+    {showMyHr && hrmOn && <MyHrDialog payrollOn={!!enabledModules?.payroll} onClose={() => setShowMyHr(false)} onSuccess={msg => notify('success', msg)} onError={msg => notify('error', msg)}/>}
 
     {showWebsite && (
       <WebsiteDialog

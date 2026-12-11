@@ -41,8 +41,8 @@ const ALL_EXTENSIONS: Extension[] = [
   },
   {
     key: 'hrm',
-    name: 'HRM',
-    description: 'Manage employees, departments, attendance, leave requests, and appraisal cycles.',
+    name: 'HRMS',
+    description: 'Employee records with salary history and documents, attendance register, leave types, balances and approvals, holidays, and employee self-service.',
     category: 'HR',
     price: '699/mo',
     status: 'available',
@@ -92,7 +92,7 @@ const ALL_EXTENSIONS: Extension[] = [
   {
     key: 'payroll',
     name: 'Payroll',
-    description: 'Automate salary runs, TDS deductions, PF/ESI contributions, payslips, and filings.',
+    description: 'Monthly pay runs with PF, ESI, Professional Tax and TDS, loss of pay from attendance, posting to accounts, payslip PDFs by email / WhatsApp, bank file and PF ECR. Installs HRMS too.',
     category: 'HR',
     price: '799/mo',
     status: 'available',
@@ -141,10 +141,10 @@ const ALL_EXTENSIONS: Extension[] = [
   {
     key: 'mrp',
     name: 'Manufacturing / MRP',
-    description: 'Bill of materials, work orders, production planning, consumption, and yield tracking.',
+    description: 'Bills of materials with routing and cost roll-up, work orders with material issue and job cards, MRP planning from customer orders, production cost posted to accounts.',
     category: 'Operations',
     price: '899/mo',
-    status: 'coming-soon',
+    status: 'available',
     icon: '⚙️',
     color: '#64748b',
     rating: 3.9,

@@ -17,6 +17,8 @@
     "migrate:rollback": "tsx server/migrate.ts --rollback",
     "tenants:split": "tsx server/split-tenants.ts",
     "seed:demo": "node --env-file=.env scripts/seed-demo.mjs",
+    "seed:hr": "node scripts/seed-hr-demo.mjs",
+    "seed:mfg": "node scripts/seed-mfg-demo.mjs",
     "seed": "tsx server/seed.ts"
   },
   "dependencies": {

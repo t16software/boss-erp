@@ -37,7 +37,11 @@ const SYSTEM_PREFIXES = ['SINV-', 'PINV-', 'RCPT-', 'PAY-', 'CN-', 'DN-', 'RFND-
   // Accounting Vouchers extension (/api/vouchers)
   'PV-', 'RV-', 'CV-', 'CRN-', 'DBN-',
   // Tours & Travel — advance received against a booking invoice (lib/travelBilling.ts)
-  'ADV-']
+  'ADV-',
+  // Payroll — salary posting and salary payment (lib/hr/payroll.ts)
+  'SAL-', 'SALP-',
+  // Manufacturing — materials issued, returned, production completed (lib/mfg/production.ts)
+  'WOI-', 'WOR-', 'WOC-']
 
 /**
  * POST /api/ledger — a manual journal voucher: an array of 2+ lines, debits = credits.

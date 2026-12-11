@@ -9,7 +9,7 @@ import { useState, useEffect, useMemo, useRef, type CSSProperties, type ReactNod
 import { flushSync } from 'react-dom'
 import { Mail, Printer, Bold, List, ListOrdered, Save, Trash2, X, Send, FolderOpen, FilePlus, Search } from 'lucide-react'
 import { api } from '../../services/api'
-import { loadTemplateData, templateFor, FONT_STACK, fontScale, type TemplateConfig } from '../../services/docTemplates'
+import { loadTemplateData, templateFor, peekTemplateData, peekTemplate, FONT_STACK, fontScale, type TemplateConfig } from '../../services/docTemplates'
 import { BUILT_IN_TEMPLATES, LETTER_TOKENS, type LetterFormat, type LetterTemplate } from './letterTemplates'
 import EmailDocumentDialog from '../shared/EmailDocumentDialog'
 import { documentHtml } from '../../services/mailDoc'
@@ -99,6 +99,13 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   )
 }
 
+/** Letterhead company block and seal from the Letter Pad design */
+const padCompany = (tpl: TemplateConfig): Company => ({
+  name: tpl.companyName, address: tpl.address, phone: tpl.phone, email: tpl.email, gstNo: tpl.gstNumber, tagline: tpl.tagline,
+  logoUrl: tpl.showLogo ? tpl.logoUrl || undefined : undefined, primary: tpl.primaryColor,
+})
+const padSeal = (tpl: TemplateConfig) => ({ sealUrl: tpl.showStamp ? tpl.stampUrl : '', signatureUrl: tpl.showSignature ? tpl.signatureUrl : '' })
+
 /* ─── Page ──────────────────────────────────────────────────────────────── */
 export default function CreateLetterPage() {
   const params = useMemo(() => new URLSearchParams(window.location.search), [])
@@ -109,11 +116,14 @@ export default function CreateLetterPage() {
     return (fmt && BUILT_IN_TEMPLATES.find(x => x.format === fmt && x.id !== 'blank')) || BUILT_IN_TEMPLATES[0]
   }, [params])
 
-  const [company, setCompany] = useState<Company>({ name: '', address: '', phone: '', email: '', gstNo: '', tagline: '', primary: '#2545d3' })
-  const [seal, setSeal]       = useState({ sealUrl: '', signatureUrl: '' })
+  // The organisation's remembered Letter Pad design at once (refreshed from the server below),
+  // so the letterhead never shows the default design first
+  const [startPad] = useState(() => peekTemplate('letterpad'))
+  const [company, setCompany] = useState<Company>(() => padCompany(startPad))
+  const [seal, setSeal]       = useState(() => padSeal(startPad))
   const [showSeal, setShowSeal] = useState(true)
   /** The organisation's saved Letter Pad template (Business Control → Templates), if any */
-  const [pad, setPad] = useState<TemplateConfig | null>(null)
+  const [pad, setPad] = useState<TemplateConfig | null>(() => peekTemplateData() ? startPad : null)
   const [parties, setParties] = useState<Party[]>([])
   const [saved, setSaved]     = useState<LetterTemplate[]>([])
   const [tplId, setTplId]     = useState(startTpl.id)
@@ -140,11 +150,8 @@ export default function CreateLetterPage() {
     loadTemplateData().then(data => {
       const tpl = templateFor('letterpad', data)
       setPad(tpl)
-      setSeal({ sealUrl: tpl.showStamp ? tpl.stampUrl : '', signatureUrl: tpl.showSignature ? tpl.signatureUrl : '' })
-      setCompany({
-        name: tpl.companyName, address: tpl.address, phone: tpl.phone, email: tpl.email, gstNo: tpl.gstNumber, tagline: tpl.tagline,
-        logoUrl: tpl.showLogo ? tpl.logoUrl || undefined : undefined, primary: tpl.primaryColor,
-      })
+      setSeal(padSeal(tpl))
+      setCompany(padCompany(tpl))
     })
     get<LetterTemplate[]>('/config/letter-templates').then(x => Array.isArray(x) && setSaved(x))
     Promise.all([get<Party[]>('/customers'), get<Party[]>('/vendors')]).then(([c, v]) => {

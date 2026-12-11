@@ -11,9 +11,9 @@
  * Saved per organisation in system_config.doc_templates via /api/config/doc-templates/:type.
  */
 import { useEffect, useState } from 'react'
-import { api } from './api'
+import { api, decodeJwt, getToken } from './api'
 
-export type TemplateType = 'sales' | 'purchase' | 'letterpad'
+export type TemplateType = 'sales' | 'purchase' | 'letterpad' | 'payslip'   // payslip: only with the Payroll extension
 export type LayoutStyle  = 'modern' | 'classic'
 export type FontFamily   = 'system' | 'serif' | 'mono'
 export type FontSize     = 'small' | 'normal' | 'large' | 'xlarge'
@@ -33,6 +33,8 @@ export type TemplateConfig = {
   showWatermark: boolean; watermarkText: string
   termsText: string; footerNote: string
   letterFormat: LetterFormat; letterRefNo: string; showLetterDate: boolean; showToBlock: boolean; showSubjectLine: boolean
+  // Payslip (Payroll extension) — rendered on the server: lib/hr/payslipDoc.ts
+  showAttendance: boolean; showEmployerContrib: boolean; showYtd: boolean; showTaxNote: boolean; showEmpBank: boolean
 }
 
 export const TEMPLATE_DEFAULTS: TemplateConfig = {
@@ -45,6 +47,7 @@ export const TEMPLATE_DEFAULTS: TemplateConfig = {
   termsText: 'Payment due within the agreed credit period. Goods once sold will not be taken back.',
   footerNote: 'Thank you for your business!',
   letterFormat: 'plain', letterRefNo: '', showLetterDate: true, showToBlock: true, showSubjectLine: true,
+  showAttendance: true, showEmployerContrib: true, showYtd: true, showTaxNote: false, showEmpBank: true,
 }
 
 /** Per-type starting points */
@@ -56,6 +59,7 @@ export const TYPE_DEFAULTS: Record<TemplateType, Partial<TemplateConfig>> = {
     footerNote: 'This is a computer-generated purchase document.',
   },
   letterpad: { showBankDetails: false, termsText: '', footerNote: '' },
+  payslip: { showBankDetails: false, showStamp: false, showSignature: false, watermarkText: 'CONFIDENTIAL', termsText: '', footerNote: 'This is a computer-generated payslip and does not need a signature.' },
 }
 
 /** Fields that belong to the organisation profile, not to a template */
@@ -78,21 +82,64 @@ export type TemplateData = {
 }
 
 let cache: Promise<TemplateData> | null = null
+let cacheTenant: number | null = null
+
+/** The signed-in user's organisation (from the token) */
+const tokenTenant = (): number | null => {
+  const t = getToken()
+  return (t ? decodeJwt<{ tenantId?: number }>(t)?.tenantId : null) ?? null
+}
+// Remembered per organisation in this browser, so documents, Quick Access pages and the template
+// editor open in the organisation's design instead of the default one while it loads (display settings only)
+const storeKey = (tenantId: number) => `boss_tpl_${tenantId}`
+function rememberTemplateData(tenantId: number, d: TemplateData) {
+  try { localStorage.setItem(storeKey(tenantId), JSON.stringify(d)) } catch { /* private mode / full */ }
+}
+
+/** The design remembered for this organisation, available at once (null before its first load) */
+export function peekTemplateData(): TemplateData | null {
+  const tid = tokenTenant()
+  if (!tid) return null
+  try { const r = localStorage.getItem(storeKey(tid)); return r ? JSON.parse(r) as TemplateData : null } catch { return null }
+}
+
+/** The app's theme colour in effect (applied from the organisation's settings at startup) */
+export function appPrimary(): string {
+  if (typeof document === 'undefined') return TEMPLATE_DEFAULTS.primaryColor
+  return getComputedStyle(document.documentElement).getPropertyValue('--bp').trim() || TEMPLATE_DEFAULTS.primaryColor
+}
+
+/** The design for one document type right now: remembered design, else defaults in the app's colour */
+export function peekTemplate(type: TemplateType): TemplateConfig {
+  const d = peekTemplateData()
+  return d ? templateFor(type, d) : mergeTemplate(type, {}, {}, { primaryColor: appPrimary() })
+}
+
+/** Accent for simple printed documents (vouchers, travel bills): the organisation's document colour */
+export function docAccent(): string {
+  const c = peekTemplate('sales').primaryColor
+  return /^#[0-9a-f]{3,8}$/i.test(c) ? c : '#1e1b6e'
+}
 
 /** Saved designs + company details + branding (cached; call clearTemplateCache() after saving) */
 export function loadTemplateData(): Promise<TemplateData> {
+  const tid = tokenTenant()
+  if (cacheTenant !== tid) { cache = null; cacheTenant = tid }
   cache ??= Promise.all([
     api.get<SavedTemplates>('/config/doc-templates').catch(() => ({} as SavedTemplates)),
-    api.get<Tenant[]>('/tenants').catch(() => [] as Tenant[]),
+    api.get<(Tenant & { id?: number })[]>('/tenants').catch(() => [] as (Tenant & { id?: number })[]),
     api.get<{ theme?: { logoUrl?: string; primaryColor?: string } }>('/config').catch(() => null),
   ]).then(([saved, tenants, config]) => {
-    const t = tenants[0] ?? {}
+    const list = Array.isArray(tenants) ? tenants : []
+    const t = list.find(x => x.id === tid) ?? list[0] ?? {}
     const theme = { ...(config?.theme ?? {}), ...(t.theme ?? {}) }
-    return {
+    const data: TemplateData = {
       saved: saved ?? {},
       company: { companyName: t.name ?? '', gstNumber: t.gstNo ?? '', phone: t.phone ?? '', address: t.address ?? '', email: t.email ?? '', website: t.website ?? '', tagline: t.tagline ?? '' },
       base: { logoUrl: theme.logoUrl ?? '', ...(theme.primaryColor ? { primaryColor: theme.primaryColor } : {}) },
     }
+    if (tid) rememberTemplateData(tid, data)
+    return data
   })
   return cache
 }
@@ -124,9 +171,9 @@ export function splitDesign(cfg: TemplateConfig) {
   return { brand, doc }
 }
 
-/** The organisation's design for one document type (null while loading) */
-export function useDocTemplate(type: TemplateType): TemplateConfig | null {
-  const [cfg, setCfg] = useState<TemplateConfig | null>(null)
+/** The organisation's design for one document type: the remembered design at once, refreshed from the server */
+export function useDocTemplate(type: TemplateType): TemplateConfig {
+  const [cfg, setCfg] = useState<TemplateConfig>(() => peekTemplate(type))
   useEffect(() => {
     let live = true
     loadTemplateData().then(d => { if (live) setCfg(templateFor(type, d)) })

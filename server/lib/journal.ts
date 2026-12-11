@@ -27,13 +27,14 @@ export function checkLines(raw: Array<Partial<JournalLine>>): JournalLine[] {
 }
 
 /** Accounts exist and are active; the date is allowed by the lock date and back-dating setting */
-export async function checkPostable(tenantId: number, date: string, lines: JournalLine[]) {
+export async function checkPostable(tenantId: number, date: string, lines: JournalLine[], db: Pick<PoolClient, 'query'> = pool) {
+  // `db`: pass the transaction when the accounts may have just been created in it
   const codes = [...new Set(lines.map(l => l.coaCode))]
-  const { rows: accts } = await pool.query('SELECT code FROM coa_accounts WHERE tenant_id = $1 AND active AND code = ANY($2)', [tenantId, codes])
+  const { rows: accts } = await db.query('SELECT code FROM coa_accounts WHERE tenant_id = $1 AND active AND code = ANY($2)', [tenantId, codes])
   const missing = codes.filter(c => !accts.some(a => a.code === c))
   if (missing.length) throw new RuleError(`Unknown or inactive account: ${missing.join(', ')}.`)
 
-  const { rows: cfg } = await pool.query('SELECT posting_lock_date, back_dated_entries FROM system_config WHERE tenant_id = $1', [tenantId])
+  const { rows: cfg } = await db.query('SELECT posting_lock_date, back_dated_entries FROM system_config WHERE tenant_id = $1', [tenantId])
   const lock = cfg[0]?.posting_lock_date ? sqlDate(cfg[0].posting_lock_date) : ''
   if (lock && date <= lock) throw new RuleError(`Books are locked up to ${lock}. Choose a later date.`)
   if (cfg[0]?.back_dated_entries === false && date < todayStr()) throw new RuleError('Back-dated entries are switched off in Settings.')

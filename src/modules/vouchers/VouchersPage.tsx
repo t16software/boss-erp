@@ -11,6 +11,7 @@ import {
   CalendarDays, Maximize2, Minimize2, ArrowLeft, BarChart2,
 } from 'lucide-react'
 import { api } from '../../services/api'
+import { docAccent } from '../../services/docTemplates'
 import { logActivity, buildSummary } from '../../services/activity-log'
 import SearchCombo, { type ComboOption } from '../shared/SearchCombo'
 import ActivityLogViewer from '../shared/ActivityLogViewer'
@@ -295,7 +296,7 @@ export default function VouchersPage({ canWrite, coaList, tenantId, companyName,
         ${d.narration ? `<p><b>Narration:</b> ${esc(d.narration)}</p>` : ''}
         <div class="sign"><div>Prepared by<br><span>${esc(d.createdBy)}</span></div><div>Checked by</div><div>Approved by</div>${d.type === 'payment' || d.type === 'receipt' ? `<div>${d.type === 'payment' ? 'Receiver' : 'Payer'}’s signature</div>` : ''}</div>`
       openPrint(`${t.label} Voucher ${d.voucherNo}`, body,
-        '.head{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #1e1b6e;padding-bottom:8px}.co{font-size:18px;font-weight:700}.ttl{font-size:15px;font-weight:700;text-transform:uppercase;color:#1e1b6e}.meta td{border:0;padding:4px 0}.note{color:#64748b;font-size:11px}.tot td{font-weight:700;background:#f8fafc}.void{margin-top:10px;padding:6px 10px;border:1px solid #fca5a5;background:#fef2f2;color:#b91c1c;font-weight:700}.sign{display:flex;justify-content:space-between;gap:16px;margin-top:56px}.sign div{flex:1;border-top:1px solid #94a3b8;padding-top:4px;text-align:center;color:#475569}.sign span{font-size:11px;color:#0f172a}')
+        `.head{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid ${docAccent()};padding-bottom:8px}.co{font-size:18px;font-weight:700}.ttl{font-size:15px;font-weight:700;text-transform:uppercase;color:${docAccent()}}.meta td{border:0;padding:4px 0}.note{color:#64748b;font-size:11px}.tot td{font-weight:700;background:#f8fafc}.void{margin-top:10px;padding:6px 10px;border:1px solid #fca5a5;background:#fef2f2;color:#b91c1c;font-weight:700}.sign{display:flex;justify-content:space-between;gap:16px;margin-top:56px}.sign div{flex:1;border-top:1px solid #94a3b8;padding-top:4px;text-align:center;color:#475569}.sign span{font-size:11px;color:#0f172a}`)
     } catch (err) {
       onError(err instanceof Error ? err.message : 'Could not print the voucher')
     }

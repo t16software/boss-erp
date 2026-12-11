@@ -3,7 +3,7 @@
    Print:  only the sheet, exact A4, edit affordances hidden. Square corners throughout. */
 
 .qi {
-  --qi-primary: #2545d3;
+  --qi-primary: var(--bp, #2545d3);
   --qi-ink: #111827;
   --qi-soft: #4b5563;
   --qi-rule: #1f2937;          /* outer frame + section rules */

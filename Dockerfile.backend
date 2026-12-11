@@ -34,7 +34,7 @@ RUN npm ci --omit=dev
 COPY --from=builder /app/dist-server ./dist-server
 # Demo tenant seeder (plain JS, runtime deps only):
 #   docker compose exec -e SEED_DEMO_CONFIRM=yes -e SEED_DEMO_PASSWORD=... backend node scripts/seed-demo.mjs
-COPY scripts/seed-demo.mjs ./scripts/seed-demo.mjs
+COPY scripts/seed-demo.mjs scripts/seed-hr-demo.mjs scripts/seed-mfg-demo.mjs ./scripts/
 
 EXPOSE 5000
 

@@ -47,6 +47,7 @@ import {
   Mail,
   BadgePercent,
   FileText,
+  Factory,
 } from 'lucide-react'
 
 
@@ -56,6 +57,7 @@ import { DEFAULT_CONFIG, DEFAULT_VENDOR_GROUPS, DEFAULT_CUSTOMER_GROUPS } from '
 import { api, apiInFlight, getToken, clearToken, decodeJwt } from './services/api'
 import { loadCustomTranslations } from './i18n'
 import { applyLanguage, applyTheme, effectiveTheme, readLook, saveLook } from './services/lookCache'
+import { loadTemplateData } from './services/docTemplates'
 import LoginPage    from './modules/auth/LoginPage'
 import OnboardPage  from './modules/auth/OnboardPage'
 import SetPasswordPage from './modules/auth/SetPasswordPage'
@@ -104,6 +106,7 @@ const AssistantPanel   = React.lazy(() => import('./modules/chatbot/AssistantPan
 const AssetsPage       = React.lazy(() => import('./modules/assets/AssetsPage'))
 const ProjectsPage     = React.lazy(() => import('./modules/projects/ProjectsPage'))
 const PayrollPage      = React.lazy(() => import('./modules/payroll/PayrollPage'))
+const ManufacturingPage = React.lazy(() => import('./modules/mfg/ManufacturingPage'))
 const HelpdeskPage     = React.lazy(() => import('./modules/helpdesk/HelpdeskPage'))
 const WhatsappPage     = React.lazy(() => import('./modules/whatsapp/WhatsappPage'))
 const BudgetPage       = React.lazy(() => import('./modules/budget/BudgetPage'))
@@ -144,7 +147,7 @@ import type { Toast } from './modules/shared/ToastStack'
 import { PlanLimitModal } from './modules/shared/PlanLimitModal'
 import { PageSkeleton, skeletonVariant } from './modules/shared/PageSkeleton'
 import { ShellContext } from './contexts/ShellContext'
-import type { LedgersTab, PurchaseTab, SalesTab, CustomerTab, VendorTab, CrmTab, FleetTab, TravelTab, EcomTab, ChatTab, WaTab, WarehouseTab, ProductTab, InventoryTab, ReportTab, GstTab, SettingsTab } from './contexts/ShellContext'
+import type { LedgersTab, PurchaseTab, SalesTab, CustomerTab, VendorTab, CrmTab, FleetTab, TravelTab, HrTab, PayTab, MfgTab, EcomTab, ChatTab, WaTab, WarehouseTab, ProductTab, InventoryTab, ReportTab, GstTab, SettingsTab } from './contexts/ShellContext'
 import { AppSidebar } from './modules/shared/AppSidebar'
 import { AppTopbar }  from './modules/shared/AppTopbar'
 
@@ -169,10 +172,11 @@ const MODULE_REGISTRY: ModuleManifest[] = [
   { key:'pos',          label:'POS',           title:'Point of Sale',           icon:<ShoppingBag size={18}/>,     category:'Sales',         requiredPermission:'pos:read' },
   { key:'crm',          label:'CRM',           title:'CRM',                     icon:<Handshake size={18}/>,       category:'Sales',         requiredPermission:'crm:read' },
   // -- HR ------------------------------------------------------------------
-  { key:'hrm',          label:'HRM',           title:'Human Resource Management', icon:<UserCog size={18}/>,         category:'HR',            requiredPermission:'hrm:read' },
+  { key:'hrm',          label:'HRMS',          title:'HRMS', icon:<UserCog size={18}/>,         category:'HR',            requiredPermission:'hrm:read' },
   { key:'recruitment',  label:'Recruitment',   title:'Recruitment',               icon:<Briefcase size={18}/>,       category:'HR',            requiredPermission:'recruitment:read' },
   { key:'payroll',      label:'Payroll',       title:'Payroll',                   icon:<Wallet size={18}/>,          category:'HR',            requiredPermission:'payroll:read' },
   // -- Operations -----------------------------------------------------------
+  { key:'mrp',          label:'Manufacturing', title:'Manufacturing / MRP',       icon:<Factory size={18}/>,         category:'Operations',    requiredPermission:'mrp:read' },
   { key:'travel',       label:'Tours & Travel', title:'Tours & Travel',            icon:<Plane size={18}/>,           category:'Operations',    requiredPermission:'travel:read' },
   { key:'ecommerce',    label:'E-Commerce',     title:'E-Commerce Integration',    icon:<ShoppingCart size={18}/>,    category:'Sales',         requiredPermission:'ecommerce:read' },
   { key:'chatbot',      label:'AI Chatbot',     title:'AI Chatbot',                icon:<Bot size={18}/>,             category:'Support',       requiredPermission:'chatbot:read' },
@@ -220,7 +224,7 @@ const LOCKED_MODULE_KEYS: readonly ModuleKey[] = ['dashboard', 'settings']
 
 /** Modules whose sections are all listed in the Workspace-mode sidebar (their tab strip is hidden there) */
 const SIDEBAR_TAB_MODULES: readonly ModuleKey[] = [
-  'coa', 'ledgers', 'accounting-vouchers', 'customers', 'vendors', 'crm', 'vehicle', 'travel', 'ecommerce', 'chatbot', 'whatsapp', 'purchases', 'sales', 'products', 'inventory', 'warehouse', 'reports', 'gst', 'pos',
+  'coa', 'ledgers', 'accounting-vouchers', 'customers', 'vendors', 'crm', 'vehicle', 'travel', 'hrm', 'payroll', 'mrp', 'ecommerce', 'chatbot', 'whatsapp', 'purchases', 'sales', 'products', 'inventory', 'warehouse', 'reports', 'gst', 'pos',
   'branch', 'departments', 'users', 'roles', 'localization', 'email', 'templates', 'settings',
 ]
 
@@ -233,7 +237,7 @@ const DEFAULT_ENABLED: Record<ModuleKey, boolean> = {
   'purchase-flow':true, 'sales-flow':true,
   customers:true, vendors:true, products:true, inventory:true, warehouse:true, extensions:true, reports:true,
   pos:false, plans:true, crm:false,
-  hrm:false, vehicle:false, assets:false, projects:false, payroll:false,
+  hrm:false, vehicle:false, assets:false, projects:false, payroll:false, mrp:false,
   helpdesk:false, whatsapp:false, budget:false, recruitment:false, maintenance:false, surveys:false,
   support:true,
   departments:true, localization:true, email:true, templates:true,
@@ -394,6 +398,9 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
   const [crmTab, setCrmTab] = useState<CrmTab>('pipeline')
   const [fleetTab, setFleetTab] = useState<FleetTab>('live')
   const [travelTab, setTravelTab] = useState<TravelTab>('bookings')
+  const [hrTab, setHrTab] = useState<HrTab>('employees')
+  const [payTab, setPayTab] = useState<PayTab>('runs')
+  const [mfgTab, setMfgTab] = useState<MfgTab>('overview')
   const [ecomTab, setEcomTab] = useState<EcomTab>('channels')
   const [chatTab, setChatTab] = useState<ChatTab>('setup')
   const [waTab, setWaTab] = useState<WaTab>('inbox')
@@ -635,6 +642,9 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
             .then(loc => { if (loc?.localeLanguage) { applyLanguage(loc.localeLanguage); saveLook(activeUser.tenantId, { language: loc.localeLanguage }) } })
             .catch(() => {})
         }
+
+        // Document designs (Templates) — remembered so documents and Quick Access pages open in them at once
+        void loadTemplateData()
 
         // Custom wording for this organisation — applied now and remembered for the next load
         const token = getToken()
@@ -1061,6 +1071,9 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
       if (key === 'crm')       setCrmTab('pipeline')
       if (key === 'vehicle')   setFleetTab('live')
       if (key === 'travel')    setTravelTab('bookings')
+      if (key === 'hrm')       setHrTab('employees')
+      if (key === 'payroll')   setPayTab('runs')
+      if (key === 'mrp')       setMfgTab('overview')
       if (key === 'ecommerce') setEcomTab('channels')
       if (key === 'chatbot')   setChatTab('setup')
       if (key === 'whatsapp')  setWaTab('inbox')
@@ -1100,6 +1113,7 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
   const handleExtInstall = async (key: string): Promise<boolean> => {
     const updates: Partial<Record<ModuleKey, boolean>> = { [key]: true }
     if (key === 'documents') updates.notifications = true
+    if (key === 'payroll') updates.hrm = true
     try {
       await api.post('/extensions/installs', { key })
       await Promise.all(Object.keys(updates).map(k => api.put(`/config/flags/${k}`, { enabled: true })))
@@ -1161,6 +1175,9 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
     crmTab,
     fleetTab,
     travelTab,
+    hrTab,
+    payTab,
+    mfgTab,
     ecomTab,
     chatTab,
     waTab,
@@ -1179,6 +1196,9 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
     onCrmTabChange:       setCrmTab,
     onFleetTabChange:     setFleetTab,
     onTravelTabChange:    setTravelTab,
+    onHrTabChange:        setHrTab,
+    onPayTabChange:       setPayTab,
+    onMfgTabChange:       setMfgTab,
     onEcomTabChange:      setEcomTab,
     onChatTabChange:      setChatTab,
     onWaTabChange:        setWaTab,
@@ -1199,7 +1219,12 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
     isSidebarOpen,
     isSidebarCollapsed,
     onSidebarClose:  () => setIsSidebarOpen(false),
-    onSidebarToggle: () => { setIsSidebarOpen(p => !p); setIsSidebarCollapsed(p => !p) },
+    // Phone / tablet: slide the sidebar in or out. Desktop: switch between full sidebar and icon rail.
+    // (Doing both at once left the desktop rail toggled by phone taps.)
+    onSidebarToggle: () => {
+      if (window.matchMedia('(max-width: 900px)').matches) setIsSidebarOpen(p => !p)
+      else setIsSidebarCollapsed(p => !p)
+    },
     workspaceMode,
     logoUrl:    sidebarLogoUrl,
     logoText:   sidebarLogoText,
@@ -1679,7 +1704,7 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
             <ExtensionsPage
               activeUser={activeUser}
               onSuccess={msg => addToast('success', msg)}
-              syncInstalled={new Set((['documents', 'pos', 'crm', 'accounting-vouchers', 'travel', 'ecommerce', 'chatbot', 'hrm', 'vehicle', 'assets', 'projects', 'payroll', 'helpdesk', 'whatsapp', 'budget', 'recruitment', 'maintenance', 'surveys'] as ModuleKey[]).filter(k => menuFlags[k]))}
+              syncInstalled={new Set((['documents', 'pos', 'crm', 'accounting-vouchers', 'travel', 'ecommerce', 'chatbot', 'hrm', 'vehicle', 'assets', 'projects', 'payroll', 'helpdesk', 'whatsapp', 'budget', 'recruitment', 'maintenance', 'surveys', 'mrp'] as ModuleKey[]).filter(k => menuFlags[k]))}
               onInstall={userCan('ext:install') ? handleExtInstall : undefined}
               onUninstall={userCan('ext:install') ? handleExtUninstall : undefined}
               onClose={() => navigate(-1)}
@@ -1741,7 +1766,7 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
           <Route path="/hrm" element={(
             !userCan('hrm:read')
               ? <div className="module-card"><p className="notice">HRM access required.</p></div>
-              : <HrmPage canWrite={userCan('hrm:write')} tenantId={activeUser.tenantId} onSuccess={msg => addToast('success', msg)} onError={msg => addToast('error', msg)} />
+              : <HrmPage canWrite={userCan('hrm:write')} activeTab={hrTab} onTabChange={setHrTab} onSuccess={msg => addToast('success', msg)} onError={msg => addToast('error', msg)} />
           )}/>
 
           <Route path="/vehicle" element={(
@@ -1787,10 +1812,16 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
               : <ProjectsPage canWrite={userCan('projects:write')} tenantId={activeUser.tenantId} onSuccess={msg => addToast('success', msg)} onError={msg => addToast('error', msg)} />
           )}/>
 
+          <Route path="/mrp" element={(
+            !userCan('mrp:read')
+              ? <div className="module-card"><p className="notice">Manufacturing access required.</p></div>
+              : <ManufacturingPage canWrite={userCan('mrp:write')} activeTab={mfgTab} onTabChange={setMfgTab} onSuccess={msg => addToast('success', msg)} onError={msg => addToast('error', msg)} />
+          )}/>
+
           <Route path="/payroll" element={(
             !userCan('payroll:read')
               ? <div className="module-card"><p className="notice">Payroll access required.</p></div>
-              : <PayrollPage canWrite={userCan('payroll:write')} tenantId={activeUser.tenantId} onSuccess={msg => addToast('success', msg)} onError={msg => addToast('error', msg)} />
+              : <PayrollPage canWrite={userCan('payroll:write')} activeTab={payTab} onTabChange={setPayTab} onSuccess={msg => addToast('success', msg)} onError={msg => addToast('error', msg)} />
           )}/>
 
           <Route path="/helpdesk" element={(

@@ -14,7 +14,7 @@ import { ArrowLeft, Printer, Mail } from 'lucide-react'
 import EmailDocumentDialog from './EmailDocumentDialog'
 import { documentHtml } from '../../services/mailDoc'
 import JsBarcode from 'jsbarcode'
-import { useDocTemplate, mergeTemplate, FONT_STACK } from '../../services/docTemplates'
+import { useDocTemplate, FONT_STACK } from '../../services/docTemplates'
 import { DocLetterhead, DocClosing, DocFooter, DocWatermark } from './DocTemplateParts'
 import { InvoiceSheetViewer, fmtDate as sheetDate, type InvoiceSheetData } from '../print/InvoiceSheet'
 
@@ -240,7 +240,7 @@ function toInvoiceSheet(doc: PurchasePdfDoc): InvoiceSheetData | null {
 
 export default function PurchasePdfViewer({ doc, onClose }: Props) {
   const title = DOC_TITLE[doc.type]
-  const tpl = useDocTemplate('purchase') ?? mergeTemplate('purchase', {}, {})
+  const tpl = useDocTemplate('purchase')
   const sheet = toInvoiceSheet(doc)
   const pageRef = useRef<HTMLDivElement>(null)
   const [emailing, setEmailing] = useState(false)

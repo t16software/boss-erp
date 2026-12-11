@@ -14,6 +14,9 @@ export type ChatTab = 'setup' | 'knowledge' | 'conversations'
 export type WaTab = 'inbox' | 'campaigns' | 'templates' | 'notifications' | 'settings'
 export type EcomTab = 'channels' | 'orders' | 'links' | 'log'
 export type TravelTab = 'bookings' | 'tariffs' | 'packages' | 'bus' | 'availability' | 'coupons'
+export type HrTab = 'employees' | 'attendance' | 'leave' | 'settings'
+export type PayTab = 'runs' | 'statutory' | 'settings'
+export type MfgTab = 'overview' | 'orders' | 'boms' | 'planning' | 'centres'
 export type WarehouseTab = 'locations' | 'zones' | 'aisles' | 'racks' | 'bins'
 export type ProductTab  = 'products' | 'category'
 export type InventoryTab = 'stocks' | 'movements' | 'adjustments' | 'valuation'
@@ -55,6 +58,9 @@ export type ShellContextValue = {
   crmTab:       CrmTab
   fleetTab:     FleetTab
   travelTab:    TravelTab
+  hrTab:        HrTab
+  payTab:       PayTab
+  mfgTab:       MfgTab
   ecomTab:      EcomTab
   chatTab:      ChatTab
   waTab:        WaTab
@@ -73,6 +79,9 @@ export type ShellContextValue = {
   onCrmTabChange:       (tab: CrmTab)        => void
   onFleetTabChange:     (tab: FleetTab)      => void
   onTravelTabChange:    (tab: TravelTab)     => void
+  onHrTabChange:        (tab: HrTab)         => void
+  onPayTabChange:       (tab: PayTab)        => void
+  onMfgTabChange:       (tab: MfgTab)        => void
   onEcomTabChange:      (tab: EcomTab)       => void
   onChatTabChange:      (tab: ChatTab)       => void
   onWaTabChange:        (tab: WaTab)         => void

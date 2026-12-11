@@ -14,6 +14,8 @@
  */
 import pg from 'pg'
 import bcrypt from 'bcryptjs'
+import { seedHr } from './seed-hr-demo.mjs'
+import { seedMfg } from './seed-mfg-demo.mjs'
 const PROD = process.env.NODE_ENV === 'production'
 const API = process.env.SEED_API ?? 'http://localhost:5000/api'
 const EMAIL = (process.env.SEED_DEMO_EMAIL ?? 'demo@freerp.io').toLowerCase()
@@ -322,6 +324,12 @@ await pub(chGoogle.endpoint, { lead_id: 'DEMO-G-1', campaign_id: 20231, google_k
   { column_id: 'PHONE_NUMBER', string_value: '+91 98111 44004' }, { column_id: 'COMPANY_NAME', string_value: 'Gupta Distributors' }] })
 await pub(chWeb.endpoint, { name: 'Lakshmi Narayanan', email: 'lakshmi@lnfoods.example', phone: '+91 94440 55005', company: 'LN Foods', message: 'Need GST billing with stock for 2 godowns', utm_source: 'newsletter', utm_campaign: 'December newsletter' })
 await pub(chWeb.endpoint, { name: 'Divya M', phone: '97450-22002', message: 'Can you call after 5 pm?' })   // same person as the Instagram lead → merged
+
+// HRMS & Payroll: employees, leave, attendance and three months of payroll (scripts/seed-hr-demo.mjs)
+await seedHr({ api: API, token: T })
+
+// Manufacturing / MRP: a furniture workshop — BOMs, routing, work orders and a plan (scripts/seed-mfg-demo.mjs)
+await seedMfg({ api: API, token: T })
 
 // ── Summary ───────────────────────────────────────────────────────────────────
 const q = async (sql) => (await tdb.query(sql)).rows

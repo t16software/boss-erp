@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef } from 'react'
+import { useState, useMemo, useRef, useLayoutEffect } from 'react'
 import { useShell } from '../../contexts/ShellContext'
 import { Building2, GripVertical, EyeOff, Eye, Settings2, Check, Pin, PinOff } from 'lucide-react'
 import type { ModuleKey } from '../../types'
@@ -164,8 +164,51 @@ export default function WorkspacePage() {
   // In normal mode show only visible; in edit mode show all so user can toggle
   const visibleItems = editMode ? sortedItems : sortedItems.filter(m => !userHidden.has(m.key))
 
+  // ── Grid layout: columns and tile size from the real space and the number of apps ──
+  // Biggest square tiles that let every app fit on screen; if they would get too small to read,
+  // keep a readable size and let the page scroll instead.
+  const pageRef = useRef<HTMLDivElement>(null)
+  const [layout, setLayout] = useState<{ cols: number; box: number } | null>(null)
+  const count = visibleItems.length
+  useLayoutEffect(() => {
+    const page = pageRef.current
+    const scroller = page?.parentElement?.closest('main') as HTMLElement | null
+    if (!page) return
+    const calc = () => {
+      const cs = getComputedStyle(page)
+      const gap = parseFloat(cs.getPropertyValue('--ws-gap')) * 16 || 14
+      const padX = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight)
+      // Height: from the top of the grid to the bottom of the visible area, less the bottom paddings
+      const grid = page.querySelector('.ws-grid') as HTMLElement | null
+      const viewBottom = scroller ? scroller.getBoundingClientRect().bottom - parseFloat(getComputedStyle(scroller).paddingBottom) : window.innerHeight
+      const gridTop = (grid?.getBoundingClientRect().top ?? 0) + (scroller?.scrollTop ?? 0)
+      const W = page.clientWidth - padX
+      const H = viewBottom - gridTop - parseFloat(cs.paddingBottom)
+      const phone = W < 560
+      const MAX = 200, MIN = phone ? 100 : 112
+      let best: { cols: number; box: number; fits: boolean } | null = null
+      for (let c = 2; c <= 10; c++) {
+        const rows = Math.ceil(Math.max(count, 1) / c)
+        const byW = (W - (c - 1) * gap) / c
+        const byH = (H - (rows - 1) * gap) / rows
+        if (byW < MIN) break
+        const fit = Math.min(byW, byH, MAX)
+        const cand = fit >= MIN ? { cols: c, box: fit, fits: true } : { cols: c, box: Math.min(byW, MAX), fits: false }
+        // Prefer layouts that fit the screen (largest tile); otherwise the most columns that stay readable
+        if (!best || (cand.fits && (!best.fits || cand.box > best.box)) || (!cand.fits && !best.fits && cand.cols > best.cols)) best = cand
+      }
+      if (best) setLayout(prev => prev && prev.cols === best!.cols && Math.abs(prev.box - best!.box) < 1 ? prev : { cols: best!.cols, box: Math.floor(best!.box) })
+    }
+    calc()
+    const ro = new ResizeObserver(calc)
+    ro.observe(page)
+    if (scroller) ro.observe(scroller)
+    return () => ro.disconnect()
+  }, [count])
+  const gridStyle = layout ? ({ '--ws-cols': layout.cols, '--ws-box': `${layout.box}px` } as React.CSSProperties) : undefined
+
   return (
-    <div className="ws-page">
+    <div className={`ws-page${layout && layout.box < 136 ? ' ws-compact' : ''}`} ref={pageRef} style={gridStyle}>
       <div className="ws-toolbar">
         <button
           className={`ws-edit-btn${editMode ? ' active' : ''}`}
@@ -217,7 +260,7 @@ export default function WorkspacePage() {
               <span className="ws-card-body">
                 <span className="ws-card-text">
                   <span className="ws-card-title">{m.label}</span>
-                  {SCENE_CAPTIONS[m.key] && <span className="ws-card-caption">{SCENE_CAPTIONS[m.key]}</span>}
+                  <span className="ws-card-caption">{SCENE_CAPTIONS[m.key] ?? '\u00a0'}</span>
                 </span>
               </span>
             </button>

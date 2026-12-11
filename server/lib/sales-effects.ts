@@ -22,6 +22,8 @@ import { RuleError, isVoucherOpen, reverseVoucher } from './sales-rules.js'
 // ── Chart of accounts ─────────────────────────────────────────────────────────
 
 export type AccountRole = 'cash' | 'receivable' | 'inventory' | 'tax' | 'revenue' | 'cogs' | 'payable' | 'inputTax' | 'purchases' | 'stockAdjust'
+  | 'bank' | 'salaryExpense' | 'employerContrib' | 'salaryPayable' | 'pfPayable' | 'esiPayable' | 'ptPayable' | 'tdsPayable' | 'payrollDeductions' | 'employeeAdvance'
+  | 'wip' | 'productionAbsorbed'
 
 /**
  * How each role is found in a tenant's COA (name patterns, most specific first),
@@ -54,6 +56,33 @@ const ACCOUNT_ROLES: Record<AccountRole, {
   // Stock count gains / losses (inventory adjustments)
   stockAdjust: { type: 'Expense',  patterns: ['%inventory adjustment%', '%stock adjustment%', '%shrinkage%', '%stock loss%'],
                 create: { code: '5020', name: 'Inventory Adjustments', group: 'Direct Expense', normal: 'Debit' } },
+  // Payroll (lib/hr/payroll.ts)
+  bank:              { type: 'Asset',     patterns: ['%bank%', '%current account%'],
+                       create: { code: '1010', name: 'Bank Account', group: 'Cash & Bank', normal: 'Debit' } },
+  salaryExpense:     { type: 'Expense',   patterns: ['%salaries%wages%', '%salaries%', '%salary%', '%wages%'],
+                       create: { code: '6100', name: 'Salaries & Wages', group: 'Indirect Expense', normal: 'Debit' } },
+  employerContrib:   { type: 'Expense',   patterns: ['%employer%contribution%', '%contribution to pf%', '%pf%esi%contribution%', '%staff welfare%'],
+                       create: { code: '6110', name: 'Employer PF & ESI Contribution', group: 'Indirect Expense', normal: 'Debit' } },
+  salaryPayable:     { type: 'Liability', patterns: ['%salar%payable%', '%wages payable%', '%salary%due%'],
+                       create: { code: '2300', name: 'Salaries Payable', group: 'Current Liabilities', normal: 'Credit' } },
+  pfPayable:         { type: 'Liability', patterns: ['%pf payable%', '%provident fund%'],
+                       create: { code: '2310', name: 'PF Payable', group: 'Duties & Taxes', normal: 'Credit' } },
+  esiPayable:        { type: 'Liability', patterns: ['%esi payable%', '%esic%', '%employee state insurance%'],
+                       create: { code: '2320', name: 'ESI Payable', group: 'Duties & Taxes', normal: 'Credit' } },
+  ptPayable:         { type: 'Liability', patterns: ['%professional tax%'],
+                       create: { code: '2330', name: 'Professional Tax Payable', group: 'Duties & Taxes', normal: 'Credit' } },
+  tdsPayable:        { type: 'Liability', patterns: ['%tds%salar%', '%tds payable%', '%tds%'],
+                       create: { code: '2340', name: 'TDS Payable (Salary)', group: 'Duties & Taxes', normal: 'Credit' } },
+  payrollDeductions: { type: 'Liability', patterns: ['%payroll deduction%', '%salary deduction%'],
+                       create: { code: '2350', name: 'Payroll Deductions Payable', group: 'Current Liabilities', normal: 'Credit' } },
+  employeeAdvance:   { type: 'Asset',     patterns: ['%employee%advance%', '%salary advance%', '%staff advance%', '%advance to staff%'],
+                       create: { code: '1450', name: 'Employee Advances', group: 'Current Assets', normal: 'Debit' } },
+  // Manufacturing (lib/mfg/production.ts)
+  wip:               { type: 'Asset',     patterns: ['%work in progress%', '%work-in-progress%', '%wip%'],
+                       create: { code: '1320', name: 'Work in Progress', group: 'Current Assets', normal: 'Debit' } },
+  // Labour and overhead put into product cost — a credit here offsets the wages / overheads already expensed
+  productionAbsorbed: { type: 'Expense',  patterns: ['%overhead%absorbed%', '%production%absorbed%', '%labour%absorbed%'],
+                       create: { code: '5030', name: 'Production Overheads Absorbed', group: 'Direct Expense', normal: 'Debit' } },
 }
 
 /** First active account of a type whose name matches, preferring posting (leaf) accounts over group headings. */
