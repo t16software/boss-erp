@@ -124,7 +124,8 @@ export default function TenantsPage({ tenants, onUpdate, canWrite, onError, onSu
   if (configTenant) {
     return (
       <TenantConfigPage
-        tenant={configTenant}
+        key={configTenant.id}
+        tenant={tenants.find(t => t.id === configTenant.id) ?? configTenant}
         tenants={tenants}
         allModules={allModules}
         defaultModules={defaultModules}

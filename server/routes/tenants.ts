@@ -1,7 +1,10 @@
 import { Router } from 'express'
 // The tenant registry lives in the master DB; each tenant's data lives in its own DB
-import { masterPool as pool, poolForTenant } from '../db.js'
-import { authenticate, requireRole } from '../middleware/auth.js'
+import bcrypt from 'bcryptjs'
+import { randomBytes } from 'crypto'
+import { masterPool as pool, poolForTenant, PLATFORM_TENANT_ID } from '../db.js'
+import { sendPasswordResetEmail, sendWelcomeEmail } from '../lib/mailer.js'
+import { authenticate, requireRole, forgetAccessCache } from '../middleware/auth.js'
 import { toCamel, toSnake } from '../lib/transform.js'
 import { ensureTenantDatabase, syncTenantRow } from '../lib/tenant-db.js'
 import { checkSubdomain, uniqueSubdomain } from '../lib/subdomain.js'
@@ -285,6 +288,7 @@ router.put('/:id', requireRole('Super Admin'), async (req, res, next) => {
     )
     if (!rows[0]) { res.status(404).json({ error: 'Not found' }); return }
     await syncTenantRow(rows[0].id as number)
+    if ('status' in body) forgetAccessCache()
     res.json(toCamel(rows[0]))
   } catch (err) {
     const e = err as { code?: string; constraint?: string }
@@ -295,13 +299,209 @@ router.put('/:id', requireRole('Super Admin'), async (req, res, next) => {
   }
 })
 
+// ── A tenant's users (Super Admin) ────────────────────────────────────────────
+// Each organisation's users live in its own database; logins are found through the master
+// user_directory (email → tenant). These routes keep both in step.
+const SA = requireRole('Super Admin')
+const USER_COLS = 'id, tenant_id, name, email, role, status, last_login, created_at, must_change_password'
+const USER_EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,253}\.[^\s@]{2,}$/
+const BCRYPT_ROUNDS = 12
+/** Roles a Super Admin can give inside an organisation (Super Admin only on the platform itself) */
+const tenantRoles = (tenantId: number) =>
+  ['Admin', 'Finance Manager', 'Branch Accountant', 'Auditor', ...(tenantId === PLATFORM_TENANT_ID ? ['Super Admin'] : [])]
+
+function generatePassword(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789'
+  return [...randomBytes(10)].map(b => chars[b % chars.length]).join('')
+}
+async function tenantRow(id: number) {
+  if (!Number.isInteger(id) || id < 1) return null
+  const { rows } = await pool.query('SELECT t.*, p.name AS plan_name, p.max_users FROM tenants t LEFT JOIN plans p ON p.id = t.plan_id WHERE t.id = $1', [id])
+  return rows[0] ?? null
+}
+
+/** GET /api/tenants/:id/summary — users, plan and sign-in activity at a glance */
+router.get('/:id/summary', SA, async (req, res, next) => {
+  try {
+    const t = await tenantRow(Number(req.params.id))
+    if (!t) { res.status(404).json({ error: 'Not found' }); return }
+    const { rows } = await poolForTenant(t.id).query(
+      `SELECT COUNT(*)::int AS total,
+              COUNT(*) FILTER (WHERE status = 'Active')::int AS active,
+              COUNT(*) FILTER (WHERE role = 'Admin')::int AS admins,
+              COUNT(*) FILTER (WHERE must_change_password)::int AS pending_password,
+              MAX(last_login) AS last_login
+         FROM app_users WHERE tenant_id = $1`, [t.id])
+    res.json({ ...toCamel(rows[0] ?? {}), planId: t.plan_id ?? null, planName: t.plan_name ?? null, maxUsers: t.max_users ?? null, roles: tenantRoles(t.id) })
+  } catch (err) { next(err) }
+})
+
+/** GET /api/tenants/:id/users */
+router.get('/:id/users', SA, async (req, res, next) => {
+  try {
+    const t = await tenantRow(Number(req.params.id))
+    if (!t) { res.status(404).json({ error: 'Not found' }); return }
+    const { rows } = await poolForTenant(t.id).query(`SELECT ${USER_COLS} FROM app_users WHERE tenant_id = $1 ORDER BY name`, [t.id])
+    res.json(rows.map(toCamel))
+  } catch (err) { next(err) }
+})
+
+/**
+ * POST /api/tenants/:id/users — { name, email, role, status?, password? }
+ * Without a password one is generated, emailed to the user, returned once (to share if mail is off)
+ * and must be changed at first sign-in.
+ */
+router.post('/:id/users', SA, async (req, res, next) => {
+  try {
+    const t = await tenantRow(Number(req.params.id))
+    if (!t) { res.status(404).json({ error: 'Organisation not found' }); return }
+    const b = req.body as { name?: string; email?: string; role?: string; status?: string; password?: string }
+    const name = String(b.name ?? '').trim()
+    const email = String(b.email ?? '').trim().toLowerCase()
+    const role = String(b.role ?? '')
+    const status = b.status ?? 'Active'
+    if (!name || name.length > 120)       { res.status(400).json({ error: 'Name is required (up to 120 characters).' }); return }
+    if (!USER_EMAIL_RE.test(email))       { res.status(400).json({ error: 'Enter a valid email address.' }); return }
+    if (!tenantRoles(t.id).includes(role)) { res.status(400).json({ error: `Role must be one of: ${tenantRoles(t.id).join(', ')}` }); return }
+    if (status !== 'Active' && status !== 'Inactive') { res.status(400).json({ error: 'Status must be Active or Inactive.' }); return }
+    if (b.password && b.password.length < 8) { res.status(400).json({ error: 'Password must be at least 8 characters.' }); return }
+    const generated = !b.password
+    const password = b.password || generatePassword()
+    const hash = await bcrypt.hash(password, BCRYPT_ROUNDS)
+
+    const { rowCount: reserved } = await pool.query(
+      'INSERT INTO user_directory (email, tenant_id, user_id) VALUES ($1, $2, 0) ON CONFLICT (email) DO NOTHING', [email, t.id])
+    if (!reserved) { res.status(409).json({ error: 'An account with this email already exists.' }); return }
+    let user: Record<string, unknown>
+    try {
+      const { rows } = await poolForTenant(t.id).query(
+        `INSERT INTO app_users (tenant_id, name, email, password_hash, role, status, must_change_password)
+         VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING ${USER_COLS}`,
+        [t.id, name, email, hash, role, status, generated])
+      user = rows[0]
+      await pool.query('UPDATE user_directory SET user_id = $1 WHERE email = $2', [user.id, email])
+    } catch (err) {
+      await pool.query('DELETE FROM user_directory WHERE email = $1 AND user_id = 0', [email])
+      throw err
+    }
+    if (generated) {
+      sendWelcomeEmail({ to: email, orgName: String(t.name), adminName: name, password })
+        .catch((err: unknown) => console.error('Welcome email failed:', err))
+    }
+    res.status(201).json({ user: toCamel(user), ...(generated ? { tempPassword: password } : {}) })
+  } catch (err) { next(err) }
+})
+
+/** PUT /api/tenants/:id/users/:userId — { name?, email?, role?, status?, mustChangePassword? } */
+router.put('/:id/users/:userId', SA, async (req, res, next) => {
+  try {
+    const t = await tenantRow(Number(req.params.id))
+    if (!t) { res.status(404).json({ error: 'Organisation not found' }); return }
+    const userId = Number(req.params.userId)
+    const b = req.body as { name?: string; email?: string; role?: string; status?: string; mustChangePassword?: boolean }
+    const sets: string[] = []
+    const vals: unknown[] = []
+    const add = (col: string, v: unknown) => { vals.push(v); sets.push(`${col} = $${vals.length + 2}`) }
+    if (b.name !== undefined) {
+      const name = String(b.name).trim()
+      if (!name || name.length > 120) { res.status(400).json({ error: 'Name is required (up to 120 characters).' }); return }
+      add('name', name)
+    }
+    let email: string | undefined
+    if (b.email !== undefined) {
+      email = String(b.email).trim().toLowerCase()
+      if (!USER_EMAIL_RE.test(email)) { res.status(400).json({ error: 'Enter a valid email address.' }); return }
+      const { rows: taken } = await pool.query(
+        'SELECT 1 FROM user_directory WHERE email = $1 AND NOT (tenant_id = $2 AND user_id = $3)', [email, t.id, userId])
+      if (taken[0]) { res.status(409).json({ error: 'An account with this email already exists.' }); return }
+      add('email', email)
+    }
+    if (b.role !== undefined) {
+      if (!tenantRoles(t.id).includes(b.role)) { res.status(400).json({ error: `Role must be one of: ${tenantRoles(t.id).join(', ')}` }); return }
+      add('role', b.role)
+    }
+    if (b.status !== undefined) {
+      if (b.status !== 'Active' && b.status !== 'Inactive') { res.status(400).json({ error: 'Status must be Active or Inactive.' }); return }
+      if (b.status === 'Inactive' && userId === req.user!.userId && t.id === req.user!.tenantId) { res.status(400).json({ error: 'You cannot deactivate your own account.' }); return }
+      add('status', b.status)
+    }
+    if (b.mustChangePassword !== undefined) add('must_change_password', b.mustChangePassword === true)
+    if (!sets.length) { res.status(400).json({ error: 'Nothing to update' }); return }
+    const { rows } = await poolForTenant(t.id).query(
+      `UPDATE app_users SET ${sets.join(', ')} WHERE id = $1 AND tenant_id = $2 RETURNING ${USER_COLS}`, [userId, t.id, ...vals])
+    if (!rows[0]) { res.status(404).json({ error: 'User not found' }); return }
+    if (email) await pool.query('UPDATE user_directory SET email = $1 WHERE tenant_id = $2 AND user_id = $3', [email, t.id, userId])
+    if (b.status !== undefined) forgetAccessCache()
+    res.json(toCamel(rows[0]))
+  } catch (err) { next(err) }
+})
+
+/** POST /api/tenants/:id/users/:userId/reset-password — { password? }: set one, or generate + email one */
+router.post('/:id/users/:userId/reset-password', SA, async (req, res, next) => {
+  try {
+    const t = await tenantRow(Number(req.params.id))
+    if (!t) { res.status(404).json({ error: 'Organisation not found' }); return }
+    const given = (req.body as { password?: string }).password
+    if (given && given.length < 8) { res.status(400).json({ error: 'Password must be at least 8 characters.' }); return }
+    const password = given || generatePassword()
+    const hash = await bcrypt.hash(password, BCRYPT_ROUNDS)
+    const { rows } = await poolForTenant(t.id).query(
+      `UPDATE app_users SET password_hash = $1, must_change_password = TRUE WHERE id = $2 AND tenant_id = $3 RETURNING ${USER_COLS}`,
+      [hash, Number(req.params.userId), t.id])
+    if (!rows[0]) { res.status(404).json({ error: 'User not found' }); return }
+    if (!given) {
+      sendPasswordResetEmail({ to: rows[0].email as string, name: rows[0].name as string, password })
+        .catch((err: unknown) => console.error('Password reset email failed:', err))
+    }
+    res.json({ user: toCamel(rows[0]), email: rows[0].email, ...(given ? {} : { tempPassword: password }) })
+  } catch (err) { next(err) }
+})
+
+/** DELETE /api/tenants/:id/users/:userId */
+router.delete('/:id/users/:userId', SA, async (req, res, next) => {
+  try {
+    const t = await tenantRow(Number(req.params.id))
+    if (!t) { res.status(404).json({ error: 'Organisation not found' }); return }
+    const userId = Number(req.params.userId)
+    if (userId === req.user!.userId && t.id === req.user!.tenantId) { res.status(400).json({ error: 'You cannot delete your own account.' }); return }
+    const { rows } = await poolForTenant(t.id).query('DELETE FROM app_users WHERE id = $1 AND tenant_id = $2 RETURNING id', [userId, t.id])
+    if (!rows[0]) { res.status(404).json({ error: 'User not found' }); return }
+    await pool.query('DELETE FROM user_directory WHERE tenant_id = $1 AND user_id = $2', [t.id, userId])
+    res.status(204).end()
+  } catch (err) { next(err) }
+})
+
+/**
+ * POST /api/tenants/:id/users-action — { action }: whole-organisation controls
+ *   force-password-change  every user sets a new password at next sign-in
+ *   deactivate-all / activate-all  (the signed-in Super Admin is never deactivated)
+ */
+router.post('/:id/users-action', SA, async (req, res, next) => {
+  try {
+    const t = await tenantRow(Number(req.params.id))
+    if (!t) { res.status(404).json({ error: 'Organisation not found' }); return }
+    const action = (req.body as { action?: string }).action
+    const self = t.id === req.user!.tenantId ? req.user!.userId : 0
+    const sql = action === 'force-password-change' ? 'UPDATE app_users SET must_change_password = TRUE WHERE tenant_id = $1 AND id <> $2'
+      : action === 'deactivate-all' ? `UPDATE app_users SET status = 'Inactive' WHERE tenant_id = $1 AND id <> $2`
+      : action === 'activate-all' ? `UPDATE app_users SET status = 'Active' WHERE tenant_id = $1 AND id <> $2`
+      : null
+    if (!sql) { res.status(400).json({ error: 'Unknown action' }); return }
+    const { rowCount } = await poolForTenant(t.id).query(sql, [t.id, self])
+    forgetAccessCache()
+    res.json({ ok: true, affected: rowCount ?? 0 })
+  } catch (err) { next(err) }
+})
+
 /** DELETE /api/tenants/:id — Super Admin only */
 router.delete('/:id', requireRole('Super Admin'), async (req, res, next) => {
   try {
+    if (Number(req.params.id) === PLATFORM_TENANT_ID) { res.status(400).json({ error: 'The platform organisation cannot be deleted.' }); return }
     const { rowCount } = await pool.query('DELETE FROM tenants WHERE id = $1', [req.params.id])
     if (!rowCount) { res.status(404).json({ error: 'Not found' }); return }
     // Revoke logins. The tenant's database is kept (not dropped) so its data can be recovered.
     await pool.query('DELETE FROM user_directory WHERE tenant_id = $1', [req.params.id])
+    forgetAccessCache()
     res.status(204).send()
   } catch (err) { next(err) }
 })

@@ -3,7 +3,7 @@
  */
 import type { Request, Response, NextFunction } from 'express'
 import jwt from 'jsonwebtoken'
-import { runWithTenant } from '../db.js'
+import { runWithTenant, masterPool, poolForTenant, PLATFORM_TENANT_ID } from '../db.js'
 
 export interface AuthPayload {
   userId: number
@@ -56,8 +56,41 @@ export function authenticate(req: Request, res: Response, next: NextFunction): v
     res.status(403).json({ error: 'Set a new password to continue', code: 'PASSWORD_CHANGE_REQUIRED' })
     return
   }
-  // Route every `pool` query for the rest of this request to the tenant's own database
-  runWithTenant(req.user.tenantId, next)
+  // A suspended organisation, or a user whose sign-in was turned off, is signed out at once
+  // (not only at the next login). Checked against the database at most every ACCESS_TTL_MS.
+  const user = req.user
+  hasAccess(user.tenantId, user.userId).then(ok => {
+    if (!ok) { res.status(401).json({ error: 'Your access has been turned off. Contact your administrator.', code: 'ACCESS_REVOKED' }); return }
+    // Route every `pool` query for the rest of this request to the tenant's own database
+    runWithTenant(user.tenantId, next)
+  })
+}
+
+const ACCESS_TTL_MS = 30_000
+const accessCache = new Map<string, { ok: boolean; at: number }>()
+/** Forget cached access decisions (after suspending an organisation or changing a user's status) */
+export function forgetAccessCache() { accessCache.clear() }
+
+async function hasAccess(tenantId: number, userId: number): Promise<boolean> {
+  const key = `${tenantId}:${userId}`
+  const hit = accessCache.get(key)
+  if (hit && Date.now() - hit.at < ACCESS_TTL_MS) return hit.ok
+  let ok = true
+  try {
+    if (tenantId !== PLATFORM_TENANT_ID) {
+      const { rows } = await masterPool.query<{ status: string }>('SELECT status FROM tenants WHERE id = $1', [tenantId])
+      if (rows[0] && rows[0].status !== 'Active') ok = false
+    }
+    if (ok) {
+      const { rows } = await poolForTenant(tenantId).query<{ status: string }>('SELECT status FROM app_users WHERE id = $1', [userId])
+      if (!rows[0] || rows[0].status !== 'Active') ok = false   // removed or sign-in turned off
+    }
+  } catch {
+    return true   // never lock everyone out because a lookup failed; don't cache the guess
+  }
+  if (accessCache.size > 10_000) accessCache.clear()
+  accessCache.set(key, { ok, at: Date.now() })
+  return ok
 }
 
 export function requireRole(...roles: string[]) {

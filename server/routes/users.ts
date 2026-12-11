@@ -2,7 +2,7 @@ import { Router } from 'express'
 import bcrypt from 'bcryptjs'
 import { randomBytes } from 'crypto'
 import pool, { masterPool, poolForTenant, currentTenantId, PLATFORM_TENANT_ID } from '../db.js'
-import { authenticate, requireRole, signToken } from '../middleware/auth.js'
+import { authenticate, requireRole, signToken, forgetAccessCache } from '../middleware/auth.js'
 import { toCamel } from '../lib/transform.js'
 import { sendPasswordResetEmail } from '../lib/mailer.js'
 import { limitUsers } from '../middleware/planLimits.js'
@@ -230,6 +230,7 @@ router.put('/:id', requireRole('Super Admin', 'Admin'), async (req, res, next) =
           [req.params.id, tenantId, ...fieldParams]
         )
     if (!rows[0]) { res.status(404).json({ error: 'Not found' }); return }
+    if (status) forgetAccessCache()
     if (email && rows[0].tenant_id === dirTenantId) {
       await masterPool.query(
         'UPDATE user_directory SET email = $1 WHERE tenant_id = $2 AND user_id = $3',
@@ -252,6 +253,7 @@ router.delete('/:id', requireRole('Super Admin', 'Admin'), async (req, res, next
       ? await pool.query('DELETE FROM app_users WHERE id = $1 RETURNING id, tenant_id', [req.params.id])
       : await pool.query('DELETE FROM app_users WHERE id = $1 AND tenant_id = $2 RETURNING id, tenant_id', [req.params.id, tenantId])
     if (!rows[0]) { res.status(404).json({ error: 'Not found' }); return }
+    forgetAccessCache()
     const dirTenantId = currentTenantId() ?? PLATFORM_TENANT_ID
     if (rows[0].tenant_id === dirTenantId) {
       await masterPool.query('DELETE FROM user_directory WHERE tenant_id = $1 AND user_id = $2', [dirTenantId, rows[0].id])

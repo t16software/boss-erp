@@ -95,6 +95,16 @@ router.post('/login', async (req, res) => {
     res.status(403).json({ error: `${hostTenant.name}'s account is suspended. Contact support.` })
     return
   }
+  // A suspended organisation can't sign in from any address (Tenant Management → Controls)
+  if (!hostTenant) {
+    const { rows: org } = await masterPool.query<{ name: string; status: string }>(
+      'SELECT name, status FROM tenants WHERE id = $1', [user.tenant_id]
+    ).catch(() => ({ rows: [] as { name: string; status: string }[] }))
+    if (org[0] && org[0].status !== 'Active') {
+      res.status(403).json({ error: `${org[0].name}'s account is suspended. Contact support.` })
+      return
+    }
+  }
 
   // update last_login
   await db.query('UPDATE app_users SET last_login = NOW() WHERE id = $1', [user.id])

@@ -1,14 +1,16 @@
 import React, { useState, useEffect } from 'react'
 import {
   ArrowLeft, Building2, Tag, LayoutGrid, Users,
-  RefreshCw, Upload, Save, KeyRound,
-  ToggleLeft, ToggleRight, ShieldCheck, Lock,
+  RefreshCw, Upload, Save,
+  ShieldCheck, Lock,
 } from 'lucide-react'
-import type { AppTheme, ModuleKey, Tenant, AppUser } from '../../types'
+import type { AppTheme, ModuleKey, Tenant } from '../../types'
 import * as TenantService from '../../services/tenant.service'
 import { THEME_PRESETS } from '../../services/themes'
 import { api } from '../../services/api'
 import { loadHostBranding } from '../../services/branding'
+import TenantUsersPanel, { type TenantSummary } from './TenantUsersPanel'
+import TenantControlsPanel from './TenantControlsPanel'
 
 export type ModuleItem = { key: ModuleKey; label: string; category: string; icon?: React.ReactNode }
 
@@ -104,12 +106,23 @@ export default function TenantConfigPage({
 
   // ── Modules state ──────────────────────────────────────────────────────────
   const [overrides, setOverrides] = useState<Partial<Record<ModuleKey, boolean>>>(tenant.moduleOverrides ?? {})
+  const [modQuery, setModQuery]   = useState('')
+  const [modFilter, setModFilter] = useState<'all' | 'on' | 'off' | 'changed'>('all')
+  // An organisation follows the global module settings unless overridden here (same rule as the app menu)
+  const baseline = (key: ModuleKey): boolean => (globalModules ?? defaultModules)[key] ?? defaultModules[key] ?? true
   const moduleState = (key: ModuleKey): boolean =>
-    overrides[key] !== undefined ? (overrides[key] as boolean) : (defaultModules[key] ?? true)
-  const toggleModule = (key: ModuleKey) => {
-    if (lockedModules.includes(key)) return
-    setOverrides(p => ({ ...p, [key]: !moduleState(key) }))
+    overrides[key] !== undefined ? (overrides[key] as boolean) : baseline(key)
+  /** Set a module on/off — an override equal to the global setting is dropped, so the tenant keeps following it */
+  const setModule = (p: Partial<Record<ModuleKey, boolean>>, key: ModuleKey, on: boolean) => {
+    if (lockedModules.includes(key)) return p
+    const next = { ...p }
+    if (on === baseline(key)) delete next[key]
+    else next[key] = on
+    return next
   }
+  const toggleModule = (key: ModuleKey) => setOverrides(p => setModule(p, key, !moduleState(key)))
+  const setGroup = (keys: ModuleKey[], on: boolean) => setOverrides(p => keys.reduce((acc, k) => setModule(acc, k, on), p))
+  const modulesDirty = JSON.stringify(Object.entries(overrides).sort()) !== JSON.stringify(Object.entries(tenant.moduleOverrides ?? {}).sort())
   const [savingModules, setSavingModules] = useState(false)
   const saveModules = async () => {
     setSavingModules(true)
@@ -130,59 +143,27 @@ export default function TenantConfigPage({
     }
   }
 
-  // ── Users state ────────────────────────────────────────────────────────────
-  const [users, setUsers]       = useState<AppUser[]>([])
-  const [usersLoaded, setUsersLoaded] = useState(false)
-  const [usersLoading, setUsersLoading] = useState(false)
-  const [pwResetting, setPwResetting]   = useState<number | null>(null)
-  const [pwMsg, setPwMsg]               = useState<{ id: number; ok: boolean; text: string } | null>(null)
+  // ── Users & controls: summary of the organisation (users, plan, last sign-in) ──
+  const [summary, setSummary] = useState<TenantSummary | null>(null)
+  const loadSummary = () => { api.get<TenantSummary>(`/tenants/${tenant.id}/summary`).then(setSummary).catch(() => setSummary(null)) }
+  useEffect(loadSummary, [tenant.id])
 
-  const loadUsers = async () => {
-    if (usersLoaded) return
-    setUsersLoading(true)
-    try {
-      const res = await api.get<AppUser[]>('/users')
-      setUsers(res.filter(u => u.tenantId === tenant.id))
-      setUsersLoaded(true)
-    } catch { onError('Failed to load users') }
-    finally { setUsersLoading(false) }
+  const deleteTenant = () => {
+    const r = TenantService.deleteTenant(tenants, tenant.id)
+    if (!r.ok) { onError(r.error); return }
+    onUpdate(r.data)
+    onSuccess(`"${tenant.name}" deleted`)
+    onBack()
   }
 
-  const resetPassword = async (user: AppUser) => {
-    setPwResetting(user.id)
-    setPwMsg(null)
-    try {
-      const res = await api.post<{ ok: boolean; email: string }>(`/users/${user.id}/reset-password`, {})
-      setPwMsg({ id: user.id, ok: true, text: `Password sent to ${res.email}` })
-    } catch (err) {
-      setPwMsg({ id: user.id, ok: false, text: err instanceof Error ? err.message : 'Reset failed' })
-    } finally { setPwResetting(null) }
-  }
-
-  const toggleUserStatus = async (user: AppUser) => {
-    try {
-      const updated = await api.put<AppUser>(`/users/${user.id}`, {
-        status: user.status === 'Active' ? 'Inactive' : 'Active',
-      })
-      setUsers(prev => prev.map(u => u.id === updated.id ? updated : u))
-      onSuccess(`${user.name} → ${updated.status}`)
-    } catch (err) {
-      onError(err instanceof Error ? err.message : 'Update failed')
-    }
-  }
-
-  // Tab switch — lazy-load users
-  const handleTabSwitch = (tab: Tab) => {
-    setActiveTab(tab)
-    if (tab === 'users') loadUsers()
-  }
+  const handleTabSwitch = (tab: Tab) => setActiveTab(tab)
 
   const TABS: { key: Tab; label: string; Icon: React.ElementType }[] = [
     { key: 'overview', label: 'Overview',       Icon: Building2    },
     { key: 'branding', label: 'Branding',        Icon: Tag          },
     { key: 'modules',  label: 'Modules',         Icon: LayoutGrid   },
     { key: 'users',    label: 'Users',           Icon: Users        },
-    { key: 'status',   label: 'Status Control',  Icon: ShieldCheck  },
+    { key: 'status',   label: 'Controls',        Icon: ShieldCheck  },
   ]
 
   return (
@@ -281,31 +262,15 @@ export default function TenantConfigPage({
         </div>
       )}
 
-      {/* ── STATUS CONTROL ───────────────────────────────────────────────── */}
+      {/* ── CONTROLS ─────────────────────────────────────────────────────── */}
       {activeTab === 'status' && (
-        <div className="cfg-tab-panel">
-          <div className="cfg-panel-header">
-            <h3 className="cfg-panel-title">Status Control</h3>
-            <p className="cfg-panel-desc">Suspend a tenant to block all logins for that organisation, or reactivate it.</p>
-          </div>
-          <div className="tc-status-row">
-            <div>
-              <div style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 600, marginBottom: '0.3rem' }}>Current Status</div>
-              <span className={`badge ${tenant.status === 'Active' ? 'badge-ok' : 'badge-off'}`}>
-                {tenant.status}
-              </span>
-            </div>
-            <button
-              className={`tc-toggle-btn ${tenant.status === 'Active' ? 'tc-toggle-btn--suspend' : 'tc-toggle-btn--activate'}`}
-              onClick={toggleStatus}
-            >
-              {tenant.status === 'Active'
-                ? <><ToggleRight size={15} /> Suspend Tenant</>
-                : <><ToggleLeft size={15} /> Activate Tenant</>
-              }
-            </button>
-          </div>
-        </div>
+        <TenantControlsPanel
+          tenant={tenant} summary={summary} baseDomain={baseDomain} onSummaryChange={loadSummary}
+          onToggleStatus={toggleStatus}
+          onPlanChange={planId => onUpdate(tenants.map(t => t.id === tenant.id ? { ...t, planId } : t))}
+          onDelete={deleteTenant}
+          onSuccess={onSuccess} onError={onError}
+        />
       )}
 
       {/* ── BRANDING ─────────────────────────────────────────────────────── */}
@@ -451,166 +416,122 @@ export default function TenantConfigPage({
 
       {/* ── MODULES ──────────────────────────────────────────────────────── */}
       {activeTab === 'modules' && (() => {
-        const effective = globalModules ?? defaultModules
+        const isLocked  = (k: ModuleKey) => lockedModules.includes(k)
+        const isChanged = (k: ModuleKey) => overrides[k] !== undefined && overrides[k] !== baseline(k)
         const totalCount   = allModules.length
         const enabledCount = allModules.filter(m => moduleState(m.key)).length
-        const overriddenCount = Object.keys(overrides).length
-        const lockedCount  = allModules.filter(m => lockedModules.includes(m.key)).length
-        const grouped = MOD_CAT_ORDER
-          .map(cat => ({ cat, mods: allModules.filter(m => m.category === cat) }))
+        const changedCount = allModules.filter(m => isChanged(m.key)).length
+        const lockedCount  = allModules.filter(m => isLocked(m.key)).length
+        const q = modQuery.trim().toLowerCase()
+        const visible = allModules.filter(m =>
+          (!q || m.label.toLowerCase().includes(q) || m.category.toLowerCase().includes(q)) &&
+          (modFilter === 'all' || (modFilter === 'on' ? moduleState(m.key) : modFilter === 'off' ? !moduleState(m.key) : isChanged(m.key))))
+        // Known categories first, then any other category (never hide a module)
+        const cats = [...MOD_CAT_ORDER, ...allModules.map(m => m.category).filter(c => !MOD_CAT_ORDER.includes(c))]
+        const grouped = [...new Set(cats)]
+          .map(cat => ({ cat, mods: visible.filter(m => m.category === cat) }))
           .filter(g => g.mods.length > 0)
+        const filters: { key: typeof modFilter; label: string; count: number }[] = [
+          { key: 'all', label: 'All', count: totalCount },
+          { key: 'on', label: 'On', count: enabledCount },
+          { key: 'off', label: 'Off', count: totalCount - enabledCount },
+          { key: 'changed', label: 'Changed', count: changedCount },
+        ]
         return (
-          <div className="cfg-tab-panel">
-            <div className="cfg-panel-header" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between' }}>
+          <div className="cfg-tab-panel tma">
+            <div className="tma-head">
               <div>
                 <h3 className="cfg-panel-title">Module Access</h3>
-                <p className="cfg-panel-desc">Override global defaults for <strong>{tenant.name}</strong>.</p>
+                <p className="cfg-panel-desc">
+                  <strong>{tenant.name}</strong> follows the global module settings. Switch a module here to change it for this organisation only.
+                </p>
               </div>
-              <button className="coa-btn-outline" onClick={() => setOverrides({})}>Reset to defaults</button>
+              <button className="coa-btn-outline" onClick={() => setOverrides({})} disabled={Object.keys(overrides).length === 0}
+                title="Remove every change and follow the global settings">
+                <RefreshCw size={13}/> Reset to global
+              </button>
             </div>
 
-            {/* Summary bar */}
-            <div className="cfg-mod-summary-bar">
-              <div className="cfg-mod-summary-item">
-                <span className="cfg-mod-summary-num">{totalCount}</span>
-                <span className="cfg-mod-summary-lbl">Total</span>
-              </div>
-              <div className="cfg-mod-summary-sep" />
-              <div className="cfg-mod-summary-item">
-                <span className="cfg-mod-summary-num cfg-mod-summary-ok">{enabledCount}</span>
-                <span className="cfg-mod-summary-lbl">Enabled</span>
-              </div>
-              <div className="cfg-mod-summary-sep" />
-              <div className="cfg-mod-summary-item">
-                <span className="cfg-mod-summary-num" style={{ color: '#6b7280' }}>{totalCount - enabledCount}</span>
-                <span className="cfg-mod-summary-lbl">Disabled</span>
-              </div>
-              <div className="cfg-mod-summary-sep" />
-              <div className="cfg-mod-summary-item">
-                <span className="cfg-mod-summary-num cfg-mod-summary-lock">{overriddenCount}</span>
-                <span className="cfg-mod-summary-lbl">Overridden</span>
-              </div>
-              <div className="cfg-mod-summary-sep" />
-              <div className="cfg-mod-summary-item">
-                <span className="cfg-mod-summary-num" style={{ color: '#f59e0b' }}>{lockedCount}</span>
-                <span className="cfg-mod-summary-lbl">Locked</span>
+            {/* Summary */}
+            <div className="tma-stats">
+              <div className="tma-stat"><span className="tma-stat-num">{enabledCount}<small>/{totalCount}</small></span><span className="tma-stat-lbl">Enabled</span></div>
+              <div className="tma-stat"><span className="tma-stat-num tma-muted">{totalCount - enabledCount}</span><span className="tma-stat-lbl">Disabled</span></div>
+              <div className="tma-stat"><span className="tma-stat-num tma-accent">{changedCount}</span><span className="tma-stat-lbl">Changed for tenant</span></div>
+              <div className="tma-stat"><span className="tma-stat-num tma-warn">{lockedCount}</span><span className="tma-stat-lbl">Always on</span></div>
+            </div>
+
+            {/* Search + filter */}
+            <div className="tma-toolbar">
+              <input className="tma-search" type="search" placeholder="Search modules…" value={modQuery} onChange={e => setModQuery(e.target.value)} aria-label="Search modules"/>
+              <div className="tma-filter" role="tablist" aria-label="Show">
+                {filters.map(f => (
+                  <button key={f.key} type="button" role="tab" aria-selected={modFilter === f.key}
+                    className={modFilter === f.key ? 'active' : ''} onClick={() => setModFilter(f.key)}>
+                    {f.label}<span>{f.count}</span>
+                  </button>
+                ))}
               </div>
             </div>
+
+            {grouped.length === 0 && <p className="tma-empty">No modules match.</p>}
 
             {/* Category groups */}
-            {grouped.map(({ cat, mods }) => (
-              <div key={cat} className="cfg-mod-group">
-                <div className="cfg-mod-group-header">{cat}</div>
-                <div className="cfg-module-grid">
-                  {mods.map(m => {
-                    const enabled    = moduleState(m.key)
-                    const locked     = lockedModules.includes(m.key)
-                    const globalOff  = !effective[m.key]
-                    const hasOverride = overrides[m.key] !== undefined
-                    return (
-                      <div key={m.key}
-                        className={`cfg-module-card${enabled ? ' enabled' : ''}${locked ? ' locked' : ''}`}
-                      >
-                        <div className="cfg-module-card-top">
-                          {m.icon && <span className="cfg-module-icon">{m.icon}</span>}
-                          <span className="cfg-module-name">{m.label}</span>
-                          {locked && <Lock size={12} className="cfg-module-lock-icon" />}
-                        </div>
-                        {globalOff && !hasOverride && (
-                          <span style={{ fontSize: '0.68rem', color: '#9ca3af' }}>Global off</span>
-                        )}
-                        <label className="cfg-mod-toggle" style={locked ? { cursor: 'not-allowed' } : {}}>
-                          <span className="cfg-mod-switch">
-                            <input type="checkbox" checked={enabled} disabled={locked}
-                              onChange={() => toggleModule(m.key)} />
-                            <span className="cfg-mod-track" />
+            {grouped.map(({ cat, mods }) => {
+              const switchable = mods.filter(m => !isLocked(m.key)).map(m => m.key)
+              const onInGroup = mods.filter(m => moduleState(m.key)).length
+              return (
+                <section key={cat} className="tma-group">
+                  <header className="tma-group-head">
+                    <span className="tma-group-name">{cat}</span>
+                    <span className="tma-group-count">{onInGroup}/{mods.length} on</span>
+                    {switchable.length > 1 && (
+                      <span className="tma-group-actions">
+                        <button type="button" onClick={() => setGroup(switchable, true)} disabled={switchable.every(k => moduleState(k))}>All on</button>
+                        <button type="button" onClick={() => setGroup(switchable, false)} disabled={switchable.every(k => !moduleState(k))}>All off</button>
+                      </span>
+                    )}
+                  </header>
+                  <div className="tma-grid">
+                    {mods.map(m => {
+                      const on = moduleState(m.key)
+                      const locked = isLocked(m.key)
+                      const changed = isChanged(m.key)
+                      const status = locked ? 'Always on'
+                        : changed ? `Changed · global is ${baseline(m.key) ? 'on' : 'off'}`
+                        : `Global · ${on ? 'on' : 'off'}`
+                      return (
+                        <label key={m.key} className={`tma-card${on ? ' on' : ''}${locked ? ' locked' : ''}${changed ? ' changed' : ''}`}
+                          title={locked ? `${m.label} is always available` : `${on ? 'Turn off' : 'Turn on'} ${m.label} for ${tenant.name}`}>
+                          <span className="tma-icon">{m.icon ?? <LayoutGrid size={16}/>}</span>
+                          <span className="tma-text">
+                            <span className="tma-name">{m.label}</span>
+                            <span className="tma-status">{locked && <Lock size={10}/>}{status}</span>
                           </span>
-                          <span className={`cfg-mod-label${enabled ? ' on' : ''}`}>
-                            {enabled ? 'On' : 'Off'}
+                          <span className="cfg-mod-switch">
+                            <input type="checkbox" checked={on} disabled={locked} onChange={() => toggleModule(m.key)} aria-label={m.label}/>
+                            <span className="cfg-mod-track"/>
                           </span>
                         </label>
-                      </div>
-                    )
-                  })}
-                </div>
-              </div>
-            ))}
+                      )
+                    })}
+                  </div>
+                </section>
+              )
+            })}
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '1rem' }}>
-              <button className="coa-btn-primary" onClick={saveModules} disabled={savingModules}>
+            <div className={`tma-savebar${modulesDirty ? ' dirty' : ''}`}>
+              <span>{modulesDirty ? 'You have unsaved changes' : 'All changes saved'}</span>
+              {modulesDirty && <button className="coa-btn-outline" onClick={() => setOverrides(tenant.moduleOverrides ?? {})}>Discard</button>}
+              <button className="coa-btn-primary" onClick={saveModules} disabled={savingModules || !modulesDirty}>
                 <Save size={14} /> {savingModules ? 'Saving…' : 'Save Modules'}
               </button>
             </div>
           </div>
         )
       })()}
-
       {/* ── USERS ────────────────────────────────────────────────────────── */}
       {activeTab === 'users' && (
-        <div className="cfg-tab-panel">
-          <div className="cfg-panel-header">
-            <h3 className="cfg-panel-title">Users in {tenant.name}</h3>
-            <p className="cfg-panel-desc">Manage user access and reset passwords.</p>
-          </div>
-          {usersLoading && <p style={{ color: '#94a3b8', fontSize: '0.85rem', padding: '1.5rem 0', textAlign: 'center' }}>Loading users…</p>}
-          {!usersLoading && usersLoaded && users.length === 0 && (
-            <p style={{ color: '#9ca3af', fontSize: '0.85rem', padding: '2rem 0', textAlign: 'center' }}>No users found for this tenant.</p>
-          )}
-          {!usersLoading && users.length > 0 && (
-            <table className="cfg-security-table">
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>Email</th>
-                  <th>Role</th>
-                  <th>Status</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {users.map(u => (
-                  <tr key={u.id}>
-                    <td>{u.name}</td>
-                    <td>{u.email}</td>
-                    <td><span className="cfg-security-role">{u.role}</span></td>
-                    <td>
-                      <span className={`badge ${u.status === 'Active' ? 'badge-ok' : 'badge-off'}`}>
-                        {u.status}
-                      </span>
-                    </td>
-                    <td>
-                      <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center', flexWrap: 'wrap' }}>
-                        <button
-                          className="cfg-security-reset-btn"
-                          style={{ borderColor: u.status === 'Active' ? '#fca5a5' : '#86efac', color: u.status === 'Active' ? '#dc2626' : '#16a34a' }}
-                          onClick={() => toggleUserStatus(u)}
-                        >
-                          {u.status === 'Active'
-                            ? <><ToggleRight size={13} /> Suspend</>
-                            : <><ToggleLeft size={13} /> Activate</>
-                          }
-                        </button>
-                        <button
-                          className="cfg-security-reset-btn"
-                          disabled={pwResetting === u.id}
-                          onClick={() => resetPassword(u)}
-                        >
-                          <KeyRound size={13} />
-                          {pwResetting === u.id ? 'Sending…' : 'Reset Pwd'}
-                        </button>
-                        {pwMsg?.id === u.id && (
-                          <span className={`cfg-security-msg ${pwMsg.ok ? 'ok' : 'err'}`}>
-                            {pwMsg.text}
-                          </span>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
+        <TenantUsersPanel tenant={tenant} summary={summary} onSummaryChange={loadSummary} onSuccess={onSuccess} onError={onError}/>
       )}
     </div>
   )
