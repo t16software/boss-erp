@@ -442,6 +442,10 @@ async function me(tenantId: number, userId: number) {
   const { rows: [e] } = await pool.query(`${EMP_SELECT} WHERE e.tenant_id = $1 AND e.user_id = $2`, [tenantId, userId])
   return e
 }
+/** GET /api/hrm/me/linked — is this sign-in an employee? (decides whether "My HR" is shown; never an error) */
+router.get('/me/linked', async (req, res) => {
+  res.json({ linked: !!(await me(req.user!.tenantId, req.user!.userId)) })
+})
 router.get('/me', async (req, res) => {
   const t = req.user!.tenantId
   const e = await me(t, req.user!.userId)

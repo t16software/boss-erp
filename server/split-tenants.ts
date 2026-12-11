@@ -108,6 +108,8 @@ async function copyTenant(tenantId: number, plan: TablePlan[]) {
     await client.query('BEGIN')
     // Load rows in any order: FK triggers are skipped while copying (requires superuser)
     await client.query('SET LOCAL session_replication_role = replica')
+    // ensureTenantDatabase seeds an all-defaults settings row; the copied one replaces it
+    await client.query('DELETE FROM system_config WHERE tenant_id = $1', [tenantId])
     let total = 0
     for (const t of plan) {
       const { rows } = await masterPool.query<{ n: number; data: string }>(

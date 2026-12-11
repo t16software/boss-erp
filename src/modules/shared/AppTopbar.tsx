@@ -66,7 +66,7 @@ export function AppTopbar() {
   useEffect(() => {
     if (!hrmOn) return
     let live = true
-    api.get('/hrm/me').then(() => { if (live) setMyHrLinked(true) }).catch(() => { if (live) setMyHrLinked(false) })
+    api.get<{ linked: boolean }>('/hrm/me/linked').then(r => { if (live) setMyHrLinked(!!r?.linked) }).catch(() => { if (live) setMyHrLinked(false) })
     return () => { live = false }
   }, [hrmOn])
 

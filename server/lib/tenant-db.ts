@@ -68,6 +68,8 @@ export async function ensureTenantDatabase(
     client.release()
   }
   await syncTenantRow(tenantId)
+  // Every organisation has a settings row (Business Control saves update it); all columns have defaults
+  await poolForTenant(tenantId).query('INSERT INTO system_config (tenant_id) VALUES ($1) ON CONFLICT (tenant_id) DO NOTHING', [tenantId])
   return { created }
 }
 

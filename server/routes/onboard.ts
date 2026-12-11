@@ -213,7 +213,8 @@ router.post('/', async (req, res) => {
     const fyStart = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1
     const fiscalYear = `${fyStart}-${String(fyStart + 1).slice(-2)}`
     await client.query(
-      `INSERT INTO system_config (tenant_id, fiscal_year, base_currency, timezone) VALUES ($1, $2, $3, $4)`,
+      `INSERT INTO system_config (tenant_id, fiscal_year, base_currency, timezone) VALUES ($1, $2, $3, $4)
+       ON CONFLICT (tenant_id) DO UPDATE SET fiscal_year = EXCLUDED.fiscal_year, base_currency = EXCLUDED.base_currency, timezone = EXCLUDED.timezone`,
       [tenantId, fiscalYear, currency, timezone]
     )
 

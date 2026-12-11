@@ -9,6 +9,15 @@ import { EMAIL_DEFAULTS, EMAIL_RE, loadEmail, makeTransport, mailFrom, mailError
 const router = Router()
 router.use(authenticate)
 
+/**
+ * Make sure the organisation has its settings row. Organisations created from Tenant Management
+ * (or before onboarding seeded one) have none, and every section save below updates that row.
+ * All columns have defaults, so an empty row is a valid "all defaults" starting point.
+ */
+async function ensureConfigRow(tenantId: number) {
+  await pool.query('INSERT INTO system_config (tenant_id) VALUES ($1) ON CONFLICT (tenant_id) DO NOTHING', [tenantId])
+}
+
 /** GET /api/config */
 router.get('/', async (req, res) => {
   const tenantId = req.user!.tenantId
@@ -84,6 +93,7 @@ router.put('/localization', requireRole('Super Admin', 'Admin'), async (req, res
     if (v !== undefined && v !== null && !allowed.includes(String(v))) { res.status(400).json({ error: `${label} "${String(v)}" is not supported.` }); return }
   }
   if (b.localeShowAmpm !== undefined && typeof b.localeShowAmpm !== 'boolean') { res.status(400).json({ error: 'Show AM/PM must be true or false.' }); return }
+  await ensureConfigRow(tenantId)
   const { rows } = await pool.query(
     `UPDATE system_config
      SET locale_language      = COALESCE($2, locale_language),
@@ -174,6 +184,7 @@ router.put('/invoice-defaults', requireRole('Super Admin', 'Admin', 'Finance Man
   try {
     const clean = cleanInvoiceDefaults(req.body as Record<string, unknown>)
     if (typeof clean === 'string') { res.status(400).json({ error: clean }); return }
+    await ensureConfigRow(req.user!.tenantId)
     const { rows } = await pool.query(
       `UPDATE system_config SET invoice_defaults = invoice_defaults || $2::jsonb, updated_at = NOW()
         WHERE tenant_id = $1 RETURNING invoice_defaults`,
@@ -227,6 +238,7 @@ router.put('/letter-templates', async (req, res, next) => {
   try {
     const clean = cleanLetterTemplates(req.body)
     if (typeof clean === 'string') { res.status(400).json({ error: clean }); return }
+    await ensureConfigRow(req.user!.tenantId)
     const { rows } = await pool.query(
       `UPDATE system_config SET letter_templates = $2::jsonb, updated_at = NOW()
         WHERE tenant_id = $1 RETURNING letter_templates`,
@@ -283,6 +295,7 @@ router.put('/email', requireRole('Super Admin', 'Admin'), async (req, res) => {
   const tenantId = req.user!.tenantId
   const s = cleanEmail(req.body as Record<string, unknown>, await loadEmail(tenantId))
   if (typeof s === 'string') { res.status(400).json({ error: s }); return }
+  await ensureConfigRow(tenantId)
   const { rows } = await pool.query(
     `UPDATE system_config SET email_settings = $2::jsonb, updated_at = NOW() WHERE tenant_id = $1 RETURNING email_settings`,
     [tenantId, JSON.stringify(s)])
@@ -343,6 +356,7 @@ router.put('/doc-templates/:type', requireRole('Super Admin', 'Admin', 'Finance 
     } else if (v.length > 4000) { res.status(400).json({ error: `${k} is too long` }); return }
     clean[k] = v
   }
+  await ensureConfigRow(req.user!.tenantId)
   const { rows } = await pool.query(
     `UPDATE system_config SET doc_templates = jsonb_set(COALESCE(doc_templates, '{}'::jsonb), $2::text[], $3::jsonb), updated_at = NOW()
       WHERE tenant_id = $1 RETURNING doc_templates`,
