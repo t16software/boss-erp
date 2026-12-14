@@ -5,7 +5,7 @@ import {
   CreditCard, CheckCircle2, X, ArrowLeft, Zap, Upload, RefreshCw, Trash2,
 } from 'lucide-react'
 import InvoiceDefaultsTab from './InvoiceDefaultsTab'
-import { BusinessControlTabs, BC_ITEMS } from '../shared/businessControl'
+import { BC_ITEMS } from '../shared/businessControl'
 import { useShell } from '../../contexts/ShellContext'
 import CompanyProfileSection from './CompanyProfileSection'
 import SignInAddressSection from './SignInAddressSection'
@@ -14,6 +14,7 @@ import { THEME_PRESETS } from '../../services/themes'
 import { api } from '../../services/api'
 import { fiscalYearOptions } from '../../services/fiscalYear'
 import { readLogo, LOGO_SHAPE_HINT } from '../../services/logo'
+import { usePagedRows } from '../shared/tableUtils'
 
 type PayMethod = 'upi' | 'card' | 'netbanking'
 
@@ -145,9 +146,10 @@ export default function SettingsPage({ config, onChange, activeUser, onSuccess, 
     setDirty(false)
   }
 
+  const { paged: pagedBills, pager: pagerBills } = usePagedRows(billingInvoices, 'invoice')
+
   return (
     <div className="module-card">
-      <BusinessControlTabs/>
       <div className="bc-section-head">
         <span className="bc-section-icon">{section?.icon}</span>
         <div>
@@ -483,7 +485,7 @@ export default function SettingsPage({ config, onChange, activeUser, onSuccess, 
                   {billingInvoices.length === 0 && (
                     <tr><td colSpan={6} className="billing-invoice-empty">No invoices yet.</td></tr>
                   )}
-                  {billingInvoices.map(inv => (
+                  {pagedBills.map(inv => (
                     <tr key={inv.id}>
                       <td><span className="inv-no">{inv.invoiceNo}</span></td>
                       <td>{inv.period}</td>
@@ -504,6 +506,7 @@ export default function SettingsPage({ config, onChange, activeUser, onSuccess, 
                 </tbody>
               </table>
               </div>
+              {pagerBills}
             </div>
           </section>
         )}
@@ -585,7 +588,7 @@ export default function SettingsPage({ config, onChange, activeUser, onSuccess, 
                   <div className="billing-pay-form">
                     <label>
                       UPI ID
-                      <input
+                      <input maxLength={255}
                         type="text"
                         placeholder="yourname@upi"
                         value={upiId}
@@ -602,7 +605,7 @@ export default function SettingsPage({ config, onChange, activeUser, onSuccess, 
                   <div className="billing-pay-form">
                     <label>
                       Cardholder Name
-                      <input type="text" placeholder="Name on card" value={cardName} onChange={e => setCardName(e.target.value)} className="billing-pay-input" />
+                      <input maxLength={255} type="text" placeholder="Name on card" value={cardName} onChange={e => setCardName(e.target.value)} className="billing-pay-input" />
                     </label>
                     <label>
                       Card Number

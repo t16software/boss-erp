@@ -3,6 +3,7 @@ import { api } from '../../services/api'
 import WebsiteDialog from './WebsiteDialog'
 import MyHrDialog from '../hrm/MyHrDialog'
 import HeaderSearch from './HeaderSearch'
+import BranchSwitcher from './BranchSwitcher'
 import {
   Bell,
   Headphones,
@@ -265,6 +266,7 @@ export function AppTopbar() {
           {isFullscreen ? <Shrink size={16}/> : <Expand size={16}/>}
         </button>
         </div>
+        <BranchSwitcher/>
         <div className="topbar-fy-wrap">
           <span className="topbar-fy-label">FY</span>
           {userCan('settings:manage') || userCan('config:manage') ? (

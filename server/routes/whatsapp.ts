@@ -17,6 +17,7 @@ import { toCamel } from '../lib/transform.js'
 import { RuleError } from '../lib/sales-rules.js'
 import { htmlToPdf } from '../lib/pdf.js'
 import { userPermissions } from '../lib/ai/assistant.js'
+import { assertSafeUpload, assertNotProgram, CHECKABLE } from '../lib/fileCheck.js'
 import { WaError, createTemplate, deleteTemplate, listTemplates, phoneInfo, sendTemplate, subscribeApp, toWaId, uploadMedia } from '../lib/whatsapp/cloud.js'
 import {
   STARTERS, approvedTemplate, connected, contactFor, loadWa, recordMessage, sealSecrets, sendDocumentPdf, sendToContact, varCount, within24h, type Purpose,
@@ -277,6 +278,9 @@ router.post('/contacts/:id/file', WRITE, async (req, res) => {
   if (!within24h(c)) throw new RuleError('Files can only be sent within 24 hours of the customer\'s last message. Send a template first.')
   const data = Buffer.from(str(b.data, 9_000_000), 'base64'), mime = str(b.mime, 100) || 'application/octet-stream', fileName = str(b.fileName, 200) || 'file'
   if (!data.length) throw new RuleError('Choose a file.')
+  // The file must be what its name says (no renamed pages / programs) — see lib/fileCheck.ts
+  const ext = /\.([a-z0-9]+)$/i.exec(fileName)?.[1]?.toLowerCase() ?? ''
+  if (CHECKABLE.has(ext)) assertSafeUpload(data, ext); else assertNotProgram(data)
   const kind = mime.startsWith('image/') ? 'image' : mime.startsWith('video/') ? 'video' : mime.startsWith('audio/') ? 'audio' : 'document'
   const { sendMediaMessage } = await import('../lib/whatsapp/cloud.js')
   const mediaId = await wa(() => uploadMedia(s.creds, data, mime, fileName))

@@ -67,7 +67,7 @@ export async function logActivity(params: {
   notes?: string
 }): Promise<void> {
   try {
-    await api.post('/activity-logs', {
+    await api.post('/doc-history', {
       ...params,
       userEmail: currentEmail(),
     })

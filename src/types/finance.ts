@@ -38,6 +38,8 @@ export type Branch = {
   currency: string
   status: 'Active' | 'Inactive'
   tenantId: number
+  /** The organisation's main branch — records and users without a branch belong to it */
+  isMain?: boolean
 }
 
 // ─── Documents ────────────────────────────────────────────────────────────────
@@ -68,6 +70,9 @@ export type Document = {
   linkedModule?: DocLinkedModule
   linkedNo?: string
   description?: string
+  mime?: string
+  bytes?: number
+  hasFile?: boolean         // false: saved before uploads were stored — nothing to open
 }
 
 // ─── Notifications ────────────────────────────────────────────────────────────

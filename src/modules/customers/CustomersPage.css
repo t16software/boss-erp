@@ -2,13 +2,6 @@
 .cu { position: relative; }
 
 /* -- Summary toggle + strip (same look as the Vendors page) -- */
-.cu-summary-toggle {
-  margin-left: auto; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center;
-  width: 28px; height: 28px; min-height: 0; padding: 0;
-  border: 0; border-radius: 6px; background: transparent; color: #cbd5e1; cursor: pointer;
-}
-.cu-summary-toggle:hover { background: #f1f5f9; color: #64748b; }
-.cu-summary-toggle[aria-pressed="true"] { color: var(--bp); }
 .cu-summary {
   display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px;
   padding: 3px 12px; margin-bottom: 0.5rem;
@@ -400,3 +393,7 @@
 .cu .cu-add-person:hover:not(:disabled)           { background: var(--bp-tint); color: var(--bp); border-color: var(--bp); }
 .cu .cu-type-cards button:hover:not(:disabled)        { background: var(--surface); color: inherit; }
 .cu .cu-type-cards button.active:hover:not(:disabled) { background: var(--bp-tint); }
+
+/* Customer view modal (replaces the side drawer — same layout as other modules' view modals) */
+.cu-view-body { display: flex; flex-direction: column; gap: 0.9rem; max-height: min(70vh, 640px); overflow-y: auto; }
+.cu-view-id { display: flex; align-items: center; gap: 0.7rem; }

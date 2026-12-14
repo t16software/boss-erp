@@ -2,7 +2,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Plus, Search, Pencil, Trash2, Copy } from 'lucide-react'
 import { api } from '../../services/api'
-import { Badge, INR, Modal, Pagination, PAGE_SIZE, errMsg, fmtDate } from './travelUi'
+import { useFieldErrors, FieldError } from '../shared/fieldErrors'
+import { Badge, INR, Modal, Pagination, errMsg, fmtDate } from './travelUi'
+import { usePageSize } from '../shared/tableUtils'
 
 type Coupon = {
   id: number; code: string; kind: 'pct' | 'flat'; value: number; maxDiscount: number; minAmount: number; appliesTo: 'all' | 'cab' | 'tour' | 'bus'
@@ -24,6 +26,7 @@ function state(c: Coupon) {
 type Props = { canWrite: boolean; onSuccess: (m: string) => void; onError: (m: string) => void }
 
 export default function Coupons({ canWrite, onSuccess, onError }: Props) {
+  const [pageSize, setPageSize] = usePageSize()
   const [rows, setRows] = useState<Coupon[]>([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
@@ -35,15 +38,20 @@ export default function Coupons({ canWrite, onSuccess, onError }: Props) {
   useEffect(() => setPage(1), [search, filter])
 
   const list = useMemo(() => rows.filter(c => (filter === 'All' || state(c) === filter) && (!search.trim() || c.code.toLowerCase().includes(search.trim().toLowerCase()))), [rows, filter, search])
-  const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE))
+  const totalPages = Math.max(1, Math.ceil(list.length / pageSize))
 
   const [form, setForm] = useState<typeof blank | null>(null)
   const [edit, setEdit] = useState<number | null>(null)
+  const fe = useFieldErrors(form)
   const [del, setDel] = useState<Coupon | null>(null)
   const [saving, setSaving] = useState(false)
   const save = async () => {
     if (!form) return
-    if (!form.code.trim() || !(Number(form.value) > 0)) { onError(!form.code.trim() ? 'Coupon code is required' : 'Enter the discount'); return }
+    if (!fe.validate({
+      code:    !form.code.trim() && 'Coupon code is required.',
+      value:   !(Number(form.value) > 0) ? 'Enter the discount.' : form.kind === 'pct' && Number(form.value) > 100 && 'Percentage cannot exceed 100.',
+      validTo: !!form.validFrom && !!form.validTo && form.validTo < form.validFrom && 'Valid To must be on or after Valid From.',
+    })) return
     setSaving(true)
     try {
       const body = { ...form, value: Number(form.value), maxDiscount: Number(form.maxDiscount) || 0, minAmount: Number(form.minAmount) || 0, maxUses: Number(form.maxUses) || 0 }
@@ -62,7 +70,7 @@ export default function Coupons({ canWrite, onSuccess, onError }: Props) {
     <div className="coa-toolbar">
       <div className="coa-search-wrap" style={{ flex: '1 1 180px', minWidth: 140 }}>
         <Search size={14} className="coa-search-icon"/>
-        <input className="coa-search" placeholder="Search code…" value={search} onChange={e => setSearch(e.target.value)}/>
+        <input maxLength={100} className="coa-search" placeholder="Search code…" value={search} onChange={e => setSearch(e.target.value)}/>
       </div>
       <select className="coa-filter-select" value={filter} onChange={e => setFilter(e.target.value)}>
         <option value="All">All Coupons</option>{['Active', 'Scheduled', 'Expired', 'Used Up', 'Paused'].map(s => <option key={s}>{s}</option>)}
@@ -74,7 +82,7 @@ export default function Coupons({ canWrite, onSuccess, onError }: Props) {
         <thead><tr><th>Code</th><th>Discount</th><th>For</th><th>Valid</th><th style={{ textAlign: 'right' }}>Used</th><th style={{ textAlign: 'center' }}>Status</th>{canWrite && <th style={{ textAlign: 'center' }}>Actions</th>}</tr></thead>
         <tbody>
           {list.length === 0 && <tr><td colSpan={7} className="coa-empty-row">{loading ? 'Loading…' : rows.length ? 'No coupons match.' : 'No coupons yet — create one for a festival offer, e.g. DIWALI10.'}</td></tr>}
-          {list.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map(c => (
+          {list.slice((page - 1) * pageSize, page * pageSize).map(c => (
             <tr key={c.id}>
               <td><span className="coa-code" style={{ letterSpacing: '0.04em' }}>{c.code}</span>
                 <button className="coa-btn-edit" style={{ marginLeft: 6, width: 22, height: 22 }} title="Copy code" onClick={() => { void navigator.clipboard?.writeText(c.code); onSuccess(`${c.code} copied`) }}><Copy size={11}/></button></td>
@@ -94,7 +102,7 @@ export default function Coupons({ canWrite, onSuccess, onError }: Props) {
         </tbody>
       </table>
     </div>
-    <Pagination page={page} total={totalPages} count={list.length} noun="coupon" onPage={setPage}/>
+    <Pagination pageSize={pageSize} onPageSize={setPageSize} page={page} total={totalPages} count={list.length} noun="coupon" onPage={setPage}/>
 
     {form && (
       <Modal title={edit ? 'Edit Coupon' : 'New Coupon'} width={620} expandable onClose={() => !saving && setForm(null)} footer={<>
@@ -102,14 +110,14 @@ export default function Coupons({ canWrite, onSuccess, onError }: Props) {
         <button className="coa-btn-primary" disabled={saving} onClick={() => void save()}>{saving ? 'Saving…' : edit ? 'Update' : 'Create Coupon'}</button>
       </>}>
         <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
-          <label>Code <span className="req">*</span><input value={form.code} onChange={e => setForm({ ...form, code: e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, '') })} placeholder="DIWALI10" style={{ letterSpacing: '0.05em', fontWeight: 600 }}/></label>
+          <label>Code <span className="req">*</span><input maxLength={30} value={form.code} onChange={e => setForm({ ...form, code: e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, '') })} placeholder="DIWALI10" className={fe.cls('code')} style={{ letterSpacing: '0.05em', fontWeight: 600 }}/><FieldError msg={fe.errors.code}/></label>
           <label>For<select value={form.appliesTo} onChange={e => setForm({ ...form, appliesTo: e.target.value as Coupon['appliesTo'] })}>{Object.entries(SCOPE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
           <label>Type<select value={form.kind} onChange={e => setForm({ ...form, kind: e.target.value as 'pct' | 'flat' })}><option value="pct">Percentage off</option><option value="flat">Flat amount off</option></select></label>
-          <label>{form.kind === 'pct' ? 'Percentage (%)' : 'Amount (₹)'} <span className="req">*</span><input type="number" min={0} max={form.kind === 'pct' ? 100 : undefined} value={form.value} onChange={e => setForm({ ...form, value: e.target.value })}/></label>
+          <label>{form.kind === 'pct' ? 'Percentage (%)' : 'Amount (₹)'} <span className="req">*</span><input type="number" min={0} max={form.kind === 'pct' ? 100 : undefined} className={fe.cls('value')} value={form.value} onChange={e => setForm({ ...form, value: e.target.value })}/><FieldError msg={fe.errors.value}/></label>
           {form.kind === 'pct' && <label>Max Discount (₹)<input type="number" min={0} value={form.maxDiscount} placeholder="no cap" onChange={e => setForm({ ...form, maxDiscount: e.target.value })}/></label>}
           <label>Minimum Booking (₹)<input type="number" min={0} value={form.minAmount} placeholder="any amount" onChange={e => setForm({ ...form, minAmount: e.target.value })}/></label>
           <label>Valid From<input type="date" value={form.validFrom} onChange={e => setForm({ ...form, validFrom: e.target.value })}/></label>
-          <label>Valid To<input type="date" value={form.validTo} min={form.validFrom || undefined} onChange={e => setForm({ ...form, validTo: e.target.value })}/></label>
+          <label>Valid To<input type="date" className={fe.cls('validTo')} value={form.validTo} min={form.validFrom || undefined} onChange={e => setForm({ ...form, validTo: e.target.value })}/><FieldError msg={fe.errors.validTo}/></label>
           <label>Max Uses<input type="number" min={0} value={form.maxUses} placeholder="unlimited" onChange={e => setForm({ ...form, maxUses: e.target.value })}/></label>
           <label>Status<select value={form.active ? 'Active' : 'Paused'} onChange={e => setForm({ ...form, active: e.target.value === 'Active' })}><option>Active</option><option>Paused</option></select></label>
         </div>

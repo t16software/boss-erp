@@ -19,6 +19,11 @@ const localDay = (iso: string) => {
     : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 import { api } from '../../services/api'
+import { useFieldErrors, FieldError, EMAIL_RE, isPhone } from '../shared/fieldErrors'
+import PhoneInput from '../shared/PhoneInput'
+
+/** Settings text placed into the printed receipt HTML */
+const escHtml = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!))
 
 type Props = {
   products: Product[]
@@ -284,6 +289,7 @@ export default function POSPage({
   const [splitEnabled,   setSplitEnabled]   = useState(false)
   const [splitMethod,    setSplitMethod]    = useState<PosPaymentMethod>('UPI')
   const [splitAmt,       setSplitAmt]       = useState('')
+  const payFe = useFieldErrors({ amountTendered, splitAmt })
 
   // cash drawer
   const [showOpenCash,     setShowOpenCash]     = useState(false)
@@ -318,6 +324,7 @@ export default function POSPage({
   const [newCustName,   setNewCustName]   = useState('')
   const [newCustPhone,  setNewCustPhone]  = useState('')
   const [newCustEmail,  setNewCustEmail]  = useState('')
+  const custFe = useFieldErrors({ newCustName, newCustPhone, newCustEmail })
 
   // POS config local editing state
   const [cfgUpiVpa,         setCfgUpiVpa]         = useState(posConfig.upi.vpa)
@@ -350,7 +357,7 @@ export default function POSPage({
   const handlePrintTest = () => {
     const win = window.open('', '_blank', 'width=420,height=680')
     if (!win) return
-    win.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Receipt Test</title><style>body{font-family:'Courier New',monospace;font-size:12px;margin:0;padding:12px;width:${cfgPaperWidth}}.c{text-align:center}.b{font-weight:700}hr{border:none;border-top:1px dashed #999;margin:5px 0}table{width:100%;border-collapse:collapse}td,th{font-size:11px;padding:2px 0}.r{text-align:right}.row{display:flex;justify-content:space-between}</style></head><body>${cfgShowHeader ? `<div class="c b">${brandName}</div>` : ''}${cfgHeaderText ? `<div class="c">${cfgHeaderText}</div>` : ''}<hr><div class="row"><span>Order</span><b>#TEST-001</b></div><div class="row"><span>Date</span><span>${new Date().toLocaleDateString()}</span></div><hr><table><thead><tr><th style="text-align:left">Item</th><th class="r">Qty</th><th class="r">Amt</th></tr></thead><tbody><tr><td>Sample Product</td><td class="r">2</td><td class="r">₹200.00</td></tr><tr><td>Another Item</td><td class="r">1</td><td class="r">₹150.00</td></tr></tbody></table><hr><div class="row b"><span>TOTAL</span><span>₹350.00</span></div><div class="row"><span>Cash</span><span>₹350.00</span></div><hr><div class="c">${cfgFooter || 'Thank you for your purchase!'}</div><script>window.onload=function(){window.print();window.close();}</script></body></html>`)
+    win.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Receipt Test</title><style>body{font-family:'Courier New',monospace;font-size:12px;margin:0;padding:12px;width:${cfgPaperWidth}}.c{text-align:center}.b{font-weight:700}hr{border:none;border-top:1px dashed #999;margin:5px 0}table{width:100%;border-collapse:collapse}td,th{font-size:11px;padding:2px 0}.r{text-align:right}.row{display:flex;justify-content:space-between}</style></head><body>${cfgShowHeader ? `<div class="c b">${escHtml(brandName)}</div>` : ''}${cfgHeaderText ? `<div class="c">${escHtml(cfgHeaderText)}</div>` : ''}<hr><div class="row"><span>Order</span><b>#TEST-001</b></div><div class="row"><span>Date</span><span>${new Date().toLocaleDateString()}</span></div><hr><table><thead><tr><th style="text-align:left">Item</th><th class="r">Qty</th><th class="r">Amt</th></tr></thead><tbody><tr><td>Sample Product</td><td class="r">2</td><td class="r">₹200.00</td></tr><tr><td>Another Item</td><td class="r">1</td><td class="r">₹150.00</td></tr></tbody></table><hr><div class="row b"><span>TOTAL</span><span>₹350.00</span></div><div class="row"><span>Cash</span><span>₹350.00</span></div><hr><div class="c">${escHtml(cfgFooter || 'Thank you for your purchase!')}</div><script>window.onload=function(){window.print();window.close();}</script></body></html>`)
     win.document.close()
   }
 
@@ -372,9 +379,12 @@ export default function POSPage({
   const openCashVisible = !hasActiveSession && (showOpenCash || (openCashRequired && !showCounterSelect))
   const openingError = openingBalance.trim() !== '' && (Number.isNaN(Number(openingBalance)) || Number(openingBalance) < 0)
     ? 'Opening balance cannot be negative.' : ''
-  const canOpenShift = openingBalance.trim() !== '' && !openingError && (counters.length === 0 || selectedCounterId !== null)
+  const shiftFe = useFieldErrors({ openingBalance, selectedCounterId })
   function openShift() {
-    if (!canOpenShift) return
+    if (!shiftFe.validate({
+      selectedCounterId: counters.length > 0 && selectedCounterId === null && 'Choose your counter.',
+      openingBalance:    openingBalance.trim() === '' ? 'Enter the cash in the drawer (0 if empty).' : openingError,
+    })) return
     const bal = Math.round(Number(openingBalance) * 100) / 100
     const counter = counters.find(c => c.id === selectedCounterId)
     const session: PosCashSession = {
@@ -526,18 +536,16 @@ export default function POSPage({
     setSplitEnabled(false)
     setSplitAmt('')
     setAmountTendered(String(grandTotal))
+    payFe.reset()
     setPayModal(true)
   }, [grandTotal])
 
   const handleConfirmPayment = async () => {
     if (!canWrite || cartItems.length === 0 || charging) return
-    if (payMethod === 'Cash' && !splitEnabled && tenderedNum < grandTotal) {
-      onError('Amount tendered is less than total'); return
-    }
-    if (splitEnabled) {
-      if (splitAmtNum <= 0) { onError('Enter a valid split amount'); return }
-      if (splitAmtNum >= grandTotal) { onError('Split amount must be less than the total'); return }
-    }
+    if (!payFe.validate({
+      amountTendered: payMethod === 'Cash' && !splitEnabled && tenderedNum < grandTotal && 'Amount tendered is less than the total.',
+      splitAmt:       splitEnabled && (splitAmtNum <= 0 ? 'Enter a valid split amount.' : splitAmtNum >= grandTotal && 'Split amount must be less than the total.'),
+    })) return
     const newId    = Math.max(0, ...orders.map(o => o.id)) + 1
     const orderNo  = `POS-${String(newId).padStart(5, '0')}`
     const customer = tenantCustomers.find(c => c.id === selectedCustomerId)
@@ -708,7 +716,7 @@ export default function POSPage({
             <div className="pos-search-row">
               <div className="pos-search-wrap">
                 <Barcode size={14} className="pos-search-icon"/>
-                <input
+                <input maxLength={100}
                   ref={searchRef}
                   className="pos-search-input"
                   placeholder="Search or scan barcode — Enter to quick-add (F2)"
@@ -791,7 +799,7 @@ export default function POSPage({
             <div className="pos-customer-row" ref={custRef}>
               <User size={13} className="pos-customer-icon"/>
               <div className="pos-cust-search-wrap">
-                <input
+                <input maxLength={100}
                   className={`pos-cust-search-input${selectedCustomerId ? ' has-customer' : ''}`}
                   placeholder={selectedCustomerId ? selectedCustName : 'Walk-in / search customer (F3)'}
                   value={custSearch}
@@ -827,7 +835,7 @@ export default function POSPage({
                   </div>
                 )}
               </div>
-              <button className="pos-add-cust-btn" title="Add new customer" onClick={() => { setNewCustName(''); setNewCustPhone(''); setNewCustEmail(''); setShowAddCust(true) }}>
+              <button className="pos-add-cust-btn" title="Add new customer" onClick={() => { setNewCustName(''); setNewCustPhone(''); setNewCustEmail(''); custFe.reset(); setShowAddCust(true) }}>
                 <Plus size={13}/>
               </button>
             </div>
@@ -987,7 +995,7 @@ export default function POSPage({
           <div className="pos-history-toolbar">
             <div className="pos-search-wrap pos-hist-search">
               <Search size={14} className="pos-search-icon"/>
-              <input className="pos-search-input" placeholder="Search by order no, customer, payment..."
+              <input maxLength={100} className="pos-search-input" placeholder="Search by order no, customer, payment..."
                 value={histSearch} onChange={e => setHistSearch(e.target.value)}/>
               {histSearch && <button className="pos-search-clear" onClick={() => setHistSearch('')}><X size={13}/></button>}
             </div>
@@ -1139,19 +1147,19 @@ export default function POSPage({
                   <div className="pos-cfg-field-col">
                     <label className="settings-field">
                       <span>UPI VPA</span>
-                      <input type="text" value={cfgUpiVpa}
+                      <input maxLength={80} type="text" value={cfgUpiVpa}
                         onChange={e => setCfgUpiVpa(e.target.value)}
                         placeholder="merchant@upi"/>
                     </label>
                     <label className="settings-field">
                       <span>Merchant Name</span>
-                      <input type="text" value={cfgUpiName}
+                      <input maxLength={80} type="text" value={cfgUpiName}
                         onChange={e => setCfgUpiName(e.target.value)}
                         placeholder="My Store"/>
                     </label>
                     <label className="settings-field">
                       <span>Payment Description</span>
-                      <input type="text" value={cfgUpiDesc}
+                      <input maxLength={160} type="text" value={cfgUpiDesc}
                         onChange={e => setCfgUpiDesc(e.target.value)}
                         placeholder="POS Payment"/>
                     </label>
@@ -1177,13 +1185,13 @@ export default function POSPage({
                   <div className="pos-cfg-field-col">
                     <label className="settings-field">
                       <span>Footer Text</span>
-                      <input type="text" value={cfgFooter}
+                      <input maxLength={255} type="text" value={cfgFooter}
                         onChange={e => setCfgFooter(e.target.value)}
                         placeholder="Thank you for your purchase!"/>
                     </label>
                     <label className="settings-field">
                       <span>Header / Store Tagline</span>
-                      <input type="text" value={cfgHeaderText}
+                      <input maxLength={2000} type="text" value={cfgHeaderText}
                         onChange={e => setCfgHeaderText(e.target.value)}
                         placeholder="Your trusted local store"/>
                     </label>
@@ -1257,7 +1265,7 @@ export default function POSPage({
                     )}
                   </div>
                   <div className="pos-cfg-counter-add-row" style={{ marginTop: '0.75rem' }}>
-                    <input className="pos-cfg-counter-input" type="text"
+                    <input maxLength={255} className="pos-cfg-counter-input" type="text"
                       placeholder="Counter name, e.g. Main Counter"
                       value={newCounterName} onChange={e => setNewCounterName(e.target.value)}
                       onKeyDown={e => {
@@ -1300,7 +1308,7 @@ export default function POSPage({
                     {cfgPrinterType === 'thermal' ? (
                       <label className="settings-field">
                         <span>Printer IP / Port</span>
-                        <input type="text" value={cfgPrinterIp}
+                        <input maxLength={255} type="text" value={cfgPrinterIp}
                           onChange={e => setCfgPrinterIp(e.target.value)}
                           placeholder="192.168.1.100:9100"/>
                       </label>
@@ -1335,7 +1343,7 @@ export default function POSPage({
                     {cfgScannerType === 'serial' ? (
                       <label className="settings-field">
                         <span>COM Port</span>
-                        <input type="text" value={cfgScannerPort}
+                        <input maxLength={255} type="text" value={cfgScannerPort}
                           onChange={e => setCfgScannerPort(e.target.value)}
                           placeholder="COM3 or /dev/ttyUSB0"/>
                       </label>
@@ -1456,11 +1464,12 @@ export default function POSPage({
               <div className="pos-pay-cash-section">
                 <div className="pos-pay-inline-cash-row">
                   <label className="pos-pay-label">Tendered</label>
-                  <input ref={tenderedRef} className="pos-pay-tendered"
+                  <input ref={tenderedRef} className={payFe.cls('amountTendered', 'pos-pay-tendered')}
                     type="number" min={grandTotal} step={0.01}
                     value={amountTendered} onChange={e => setAmountTendered(e.target.value)}
                     placeholder={grandTotal.toFixed(2)}/>
                 </div>
+                <FieldError msg={payFe.errors.amountTendered}/>
                 <div className="pos-quick-amounts">
                   {quickAmounts.map(val => (
                     <button key={val}
@@ -1510,20 +1519,17 @@ export default function POSPage({
                         <option key={m.value} value={m.value}>{m.label}</option>
                       ))}
                     </select>
-                    <input className="pos-split-input" type="number" placeholder="Amount"
+                    <input className={payFe.cls('splitAmt', 'pos-split-input')} type="number" placeholder="Amount"
                       min={0.01} max={grandTotal - 0.01} step={0.01}
                       value={splitAmt} onChange={e => setSplitAmt(e.target.value)}/>
                   </div>
+                  <FieldError msg={payFe.errors.splitAmt}/>
                 </div>
               </div>
             )}
 
             <button className="pos-pay-confirm-btn" onClick={() => void handleConfirmPayment()}
-              disabled={
-                charging ||
-                (payMethod === 'Cash' && !splitEnabled && amountTendered !== '' && tenderedNum < grandTotal) ||
-                (splitEnabled && (splitAmtNum <= 0 || splitAmtNum >= grandTotal))
-              }>
+              disabled={charging}>
               <CheckCircle2 size={16}/> Confirm Payment
             </button>
           </div>
@@ -1598,19 +1604,20 @@ export default function POSPage({
                       </button>
                     ))}
                   </div>
+                  <FieldError msg={shiftFe.errors.selectedCounterId}/>
                 </div>
               )}
               <label className="pos-cash-label" htmlFor="pos-opening-balance">Opening balance (₹) <span className="pos-req">*</span></label>
               <div className="pos-cash-input-wrap">
                 <span className="pos-cash-input-prefix">₹</span>
-                <input id="pos-opening-balance" className={`pos-cash-input${openingError ? ' invalid' : ''}`} type="number" min={0} step={0.01} inputMode="decimal"
-                  placeholder="Cash in the drawer now" value={openingBalance} autoFocus required
+                <input id="pos-opening-balance" className={`pos-cash-input${openingError || shiftFe.errors.openingBalance ? ' invalid input-error' : ''}`} type="number" min={0} step={0.01} inputMode="decimal"
+                  placeholder="Cash in the drawer now" value={openingBalance} autoFocus
                   onChange={e => setOpeningBalance(e.target.value)}/>
               </div>
-              {openingError
-                ? <div className="pos-open-cash-error">{openingError}</div>
+              {openingError || shiftFe.errors.openingBalance
+                ? <div className="pos-open-cash-error field-error">{openingError || shiftFe.errors.openingBalance}</div>
                 : <div className="pos-open-cash-hint">Enter 0 if the drawer is empty. Press Enter to open the shift.</div>}
-              <button type="submit" className="pos-pay-confirm-btn" style={{ margin: '0.6rem 0 0' }} disabled={!canOpenShift}>
+              <button type="submit" className="pos-pay-confirm-btn" style={{ margin: '0.6rem 0 0' }}>
                 <IndianRupee size={15}/> Open Shift &amp; Start Billing
               </button>
               {openCashRequired && (
@@ -1678,7 +1685,7 @@ export default function POSPage({
                 </div>
               )}
               <label className="pos-cash-label" style={{ marginTop: 12 }}>Notes (optional)</label>
-              <input className="pos-cash-input" type="text" placeholder="Any discrepancy notes..."
+              <input maxLength={2000} className="pos-cash-input" type="text" placeholder="Any discrepancy notes..."
                 value={sessionNotes} onChange={e => setSessionNotes(e.target.value)}/>
               <button className="pos-pay-confirm-btn" style={{ margin: '1rem 0 0' }} onClick={() => {
                 const updated = cashSessions.map(s =>
@@ -1897,21 +1904,28 @@ export default function POSPage({
             </div>
             <div className="pos-addcust-body">
               <label className="pos-addcust-label">Name <span className="pos-addcust-req">*</span></label>
-              <input className="pos-addcust-input" type="text" placeholder="Customer name"
+              <input className={custFe.cls('newCustName', 'pos-addcust-input')} type="text" placeholder="Customer name"
                 value={newCustName} onChange={e => setNewCustName(e.target.value)}
                 autoFocus maxLength={80}/>
+              <FieldError msg={custFe.errors.newCustName}/>
               <label className="pos-addcust-label">Phone <span className="pos-addcust-req">*</span></label>
-              <input className="pos-addcust-input" type="tel" placeholder="Phone number"
-                value={newCustPhone} onChange={e => setNewCustPhone(e.target.value)} maxLength={20}/>
+              <PhoneInput className={custFe.cls('newCustPhone', 'pos-addcust-input')}
+                value={newCustPhone} onChange={e => setNewCustPhone(e.target.value)}/>
+              <FieldError msg={custFe.errors.newCustPhone}/>
               <label className="pos-addcust-label">Email</label>
-              <input className="pos-addcust-input" type="email" placeholder="Email (optional)"
+              <input className={custFe.cls('newCustEmail', 'pos-addcust-input')} type="email" placeholder="Email (optional)"
                 value={newCustEmail} onChange={e => setNewCustEmail(e.target.value)} maxLength={80}/>
+              <FieldError msg={custFe.errors.newCustEmail}/>
             </div>
             <div className="pos-addcust-footer">
               <button className="pos-addcust-cancel" onClick={() => setShowAddCust(false)}>Cancel</button>
               <button className="pos-addcust-confirm"
-                disabled={!newCustName.trim() || !newCustPhone.trim()}
                 onClick={() => {
+                  if (!custFe.validate({
+                    newCustName:  !newCustName.trim() && 'Customer name is required.',
+                    newCustPhone: !newCustPhone ? 'Phone is required.' : !isPhone(newCustPhone) && 'Enter a 10-digit phone number.',
+                    newCustEmail: !!newCustEmail.trim() && !EMAIL_RE.test(newCustEmail.trim()) && 'Enter a valid email address.',
+                  })) return
                   const nc: Customer = {
                     id: Date.now(),
                     tenantId,

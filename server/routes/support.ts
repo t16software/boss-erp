@@ -70,7 +70,10 @@ router.post('/tickets', async (req, res) => {
     await client.query('BEGIN')
     await client.query('SELECT pg_advisory_xact_lock(hashtext(\'support_tickets\'))')
     const year = new Date().getFullYear()
-    const { rows: [n] } = await client.query(`SELECT COUNT(*)::int + 1 AS n FROM support_tickets WHERE ticket_no LIKE $1`, [`TKT-${year}-%`])
+    // Highest number this year + 1 — a count would repeat numbers after a ticket is removed
+    const { rows: [n] } = await client.query(
+      `SELECT COALESCE(MAX(NULLIF(split_part(ticket_no, '-', 3), '')::int), 0) + 1 AS n
+         FROM support_tickets WHERE ticket_no ~ $1`, [`^TKT-${year}-[0-9]+$`])
     const { rows: [tn] } = await client.query('SELECT name FROM tenants WHERE id = $1', [req.user!.tenantId])
     const { rows: [t] } = await client.query(
       `INSERT INTO support_tickets (tenant_id, tenant_name, ticket_no, subject, description, category, priority, created_by, created_by_email)

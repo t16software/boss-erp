@@ -1,7 +1,8 @@
 import { useState, useMemo, useEffect } from 'react'
 import { Plus, Search, Pencil, Trash2, ChevronLeft, ChevronRight, X, Building2 } from 'lucide-react'
 import { api } from '../../services/api'
-import { BusinessControlTabs } from '../shared/businessControl'
+import { useFieldErrors, FieldError } from '../shared/fieldErrors'
+import { usePageSize, RowsSelect } from '../shared/tableUtils'
 
 
 type Department = {
@@ -17,8 +18,6 @@ type Department = {
 const EMPTY_FORM: Omit<Department, 'id' | 'tenantId' | 'active'> = {
   code: '', name: '', head: '', description: '',
 }
-
-const PAGE_SIZE = 10
 
 function pageNums(cur: number, total: number): (number | '…')[] {
   if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1)
@@ -39,12 +38,14 @@ type Props = {
 }
 
 export default function DepartmentsPage({ canWrite, tenantId, onError, onSuccess }: Props) {
+  const [pageSize, setPageSize] = usePageSize()
   const [search, setSearch]   = useState('')
   const [page, setPage]       = useState(1)
   const [showForm, setShowForm] = useState(false)
   const [editId, setEditId]   = useState<number | null>(null)
   const [form, setForm]       = useState<Omit<Department, 'id' | 'tenantId' | 'active'>>(EMPTY_FORM)
   const [confirmDelete, setConfirmDelete] = useState<Department | null>(null)
+  const fe = useFieldErrors(form)
 
   // Saved per organisation (/api/departments)
   const [departments, setDepartments] = useState<Department[]>([])
@@ -68,20 +69,24 @@ export default function DepartmentsPage({ canWrite, tenantId, onError, onSuccess
       .sort((a, b) => a.code.localeCompare(b.code))
   }, [departments, search, tenantId])
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
-  const paged = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
+  const paged = filtered.slice((page - 1) * pageSize, page * pageSize)
 
   const openAdd = () => {
-    setEditId(null); setForm({ ...EMPTY_FORM }); setShowForm(true)
+    setEditId(null); setForm({ ...EMPTY_FORM }); fe.reset(); setShowForm(true)
   }
   const openEdit = (d: Department) => {
     setEditId(d.id)
     setForm({ code: d.code, name: d.name, head: d.head, description: d.description })
+    fe.reset()
     setShowForm(true)
   }
 
   const handleSubmit = async () => {
-    if (!form.code.trim() || !form.name.trim()) { onError('Code and Name are required'); return }
+    if (!fe.validate({
+      code: !form.code.trim() && 'Code is required.',
+      name: !form.name.trim() && 'Name is required.',
+    })) return
     if (saving) return
     setSaving(true)
     try {
@@ -120,12 +125,11 @@ export default function DepartmentsPage({ canWrite, tenantId, onError, onSuccess
 
   return (
     <div className="coa-page">
-      <BusinessControlTabs/>
 
       <div className="coa-toolbar">
         <div className="coa-search-wrap">
           <Search size={14} className="coa-search-icon"/>
-          <input className="coa-search" placeholder="Search code, name or head..." value={search} onChange={e => setSearch(e.target.value)}/>
+          <input maxLength={100} className="coa-search" placeholder="Search code, name or head..." value={search} onChange={e => setSearch(e.target.value)}/>
         </div>
         {canWrite && (
           <button className="coa-btn-primary" style={{ marginLeft: 'auto' }} onClick={openAdd}>
@@ -179,6 +183,7 @@ export default function DepartmentsPage({ canWrite, tenantId, onError, onSuccess
       </div>
 
       <div className="coa-pagination">
+        <RowsSelect value={pageSize} onChange={n => { setPageSize(n); setPage(1) }}/>
         <span className="coa-pagination-info">
           Page {page} of {totalPages} · {filtered.length} department{filtered.length !== 1 ? 's' : ''}
         </span>
@@ -206,16 +211,18 @@ export default function DepartmentsPage({ canWrite, tenantId, onError, onSuccess
             <div className="coa-modal-body">
               <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
                 <label>Code <span className="req">*</span>
-                  <input value={form.code} onChange={e => setForm(f => ({ ...f, code: e.target.value.toUpperCase() }))} placeholder="e.g. FIN" maxLength={10}/>
+                  <input className={fe.cls('code')} value={form.code} onChange={e => setForm(f => ({ ...f, code: e.target.value.toUpperCase() }))} placeholder="e.g. FIN" maxLength={10}/>
+                  <FieldError msg={fe.errors.code}/>
                 </label>
                 <label>Name <span className="req">*</span>
-                  <input value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} placeholder="e.g. Finance"/>
+                  <input maxLength={120} className={fe.cls('name')} value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} placeholder="e.g. Finance"/>
+                  <FieldError msg={fe.errors.name}/>
                 </label>
                 <label>Department Head
-                  <input value={form.head} onChange={e => setForm(f => ({ ...f, head: e.target.value }))} placeholder="Person's name"/>
+                  <input maxLength={120} value={form.head} onChange={e => setForm(f => ({ ...f, head: e.target.value }))} placeholder="Person's name"/>
                 </label>
                 <label>Description
-                  <input value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))} placeholder="Brief description"/>
+                  <input maxLength={2000} value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))} placeholder="Brief description"/>
                 </label>
               </div>
             </div>

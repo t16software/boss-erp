@@ -6,10 +6,12 @@ import { SortTh, useTableSort, applySortFilter, pageNums, PAGE_SIZES, type PageS
 import type { SalesProposal, SalesProposalItem, SalesProposalStatus, Customer, Branch, Product } from '../../types'
 import { api } from '../../services/api'
 import SearchCombo from '../shared/SearchCombo'
+import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import SalesPdfViewer, { type PdfDocData } from '../shared/SalesPdfViewer'
 import ActivityLogViewer from '../shared/ActivityLogViewer'
 import { logActivity, buildDiff, buildSummary } from '../../services/activity-log'
 import { localToday } from '../../services/dates'
+import { defaultBranch, canPickBranch, multiBranch } from '../../services/branchScope'
 
 const STATUSES: SalesProposalStatus[] = ['Draft', 'Sent', 'Accepted', 'Rejected', 'Cancelled']
 
@@ -90,7 +92,7 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
   const [showDetail, setShowDetail]   = useState<SalesProposal | null>(null)
   const [detailFullPage, setDetailFullPage] = useState(false)
   const [saving, setSaving]           = useState(false)
-  const [errors, setErrors]           = useState<{ customerId?: boolean; subject?: boolean; items?: boolean }>({})
+  const fe = useFieldErrors(form)
 
   const [custQuery, setCustQuery]     = useState('')
   const [pdfDoc, setPdfDoc]           = useState<PdfDocData | null>(null)
@@ -137,10 +139,10 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
 
   const openAdd = () => {
     setEditId(null)
-    setErrors({})
+    fe.reset()
     setForm({
       ...EMPTY_FORM,
-      branchCode: branches[0]?.code ?? '',
+      branchCode: defaultBranch(branches),
       date: today(), validUntil: in30(),
     })
     setCustQuery('')
@@ -150,7 +152,7 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
 
   const openEdit = (p: SalesProposal) => {
     setEditId(p.id)
-    setErrors({})
+    fe.reset()
     setForm({
       customerId: p.customerId, email: p.email ?? '', date: p.date, validUntil: p.validUntil,
       branchCode: p.branchCode, subject: p.subject ?? '', introText: p.introText ?? '',
@@ -196,19 +198,14 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
   }, [form.items])
 
   const handleSubmit = async () => {
-    const errs: { customerId?: boolean; subject?: boolean; items?: boolean } = {}
-    if (!form.customerId) errs.customerId = true
-    if (!form.subject.trim()) errs.subject = true
     const filledItems = form.items.filter(i => i.description.trim() !== '')
-    if (filledItems.length === 0) errs.items = true
-    if (Object.keys(errs).length > 0) {
-      setErrors(errs)
-      if (errs.customerId) onError('Please select a customer')
-      else if (errs.subject) onError('Subject / title is required')
-      else if (errs.items) onError('Add at least one line item with a description')
-      return
-    }
-    setErrors({})
+    if (!fe.validate({
+      customerId: !form.customerId && 'Please select a customer.',
+      date: !form.date && 'Proposal date is required.',
+      validUntil: !form.validUntil ? 'Valid until date is required.' : form.validUntil < form.date && 'Must be on or after the proposal date.',
+      subject: !form.subject.trim() && 'Subject / title is required.',
+      items: filledItems.length === 0 && 'Add at least one line item with a description.',
+    })) return
     const cleanForm = { ...form, items: filledItems }
     setSaving(true)
     try {
@@ -322,7 +319,7 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
       <div className="coa-toolbar">
         <div className="coa-search-wrap" style={{ flex: '1 1 180px', minWidth: 140 }}>
           <Search size={14} className="coa-search-icon"/>
-          <input className="coa-search" placeholder="Search no., subject, customer…" value={search} onChange={e => { setSearch(e.target.value); setPage(1) }}/>
+          <input maxLength={100} className="coa-search" placeholder="Search no., subject, customer…" value={search} onChange={e => { setSearch(e.target.value); setPage(1) }}/>
         </div>
         <div className="coa-date-range">
           <CalendarDays size={13} style={{ color: '#94a3b8', flexShrink: 0 }}/>
@@ -582,24 +579,25 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
                 <SearchCombo
                   options={tenantCustomers.map(c => ({ id: c.id, primary: c.name, secondary: c.code }))}
                   value={custQuery}
-                  onChange={(v) => { setCustQuery(v); if (errors.customerId) setErrors(p => ({ ...p, customerId: false })) }}
-                  onSelect={(opt) => { handleCustomerChange(opt.id as number); setErrors(p => ({ ...p, customerId: false })) }}
+                  onChange={(v) => { setCustQuery(v); if (fe.errors.customerId) fe.clear('customerId') }}
+                  onSelect={(opt) => { handleCustomerChange(opt.id as number); fe.clear('customerId') }}
                   selectedId={form.customerId || null}
                   placeholder="Type to search customer..."
-                  hasError={errors.customerId}
+                  hasError={!!fe.errors.customerId}
                 />
+                <FieldError msg={fe.errors.customerId}/>
               </label>
 
               <label>
                 Email Address
-                <input type="email" placeholder="customer@example.com" value={form.email} onChange={e => setForm(p => ({ ...p, email: e.target.value }))}/>
+                <input maxLength={120} type="email" placeholder="customer@example.com" value={form.email} onChange={e => setForm(p => ({ ...p, email: e.target.value }))}/>
               </label>
-              <label>
+              {multiBranch() && (<label>
                 Branch
-                <select value={form.branchCode} onChange={e => setForm(p => ({ ...p, branchCode: e.target.value }))}>
+                <select disabled={!canPickBranch()} value={form.branchCode} onChange={e => setForm(p => ({ ...p, branchCode: e.target.value }))}>
                   {branches.filter(b => b.tenantId === tenantId).map(b => <option key={b.code} value={b.code}>{b.code} - {b.name}</option>)}
                 </select>
-              </label>
+              </label>)}
               <label>
                 Status
                 <select value={form.status} onChange={e => setForm(p => ({ ...p, status: e.target.value as SalesProposalStatus }))}>
@@ -608,31 +606,32 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
               </label>
               <label>
                 Proposal Date <span className="req">*</span>
-                <input type="date" value={form.date} onChange={e => setForm(p => ({ ...p, date: e.target.value }))}/>
-              </label>
+                <input className={fe.cls('date')} type="date" value={form.date} onChange={e => setForm(p => ({ ...p, date: e.target.value }))}/>
+              <FieldError msg={fe.errors.date}/></label>
               <label>
                 Valid Until <span className="req">*</span>
-                <input type="date" value={form.validUntil} onChange={e => setForm(p => ({ ...p, validUntil: e.target.value }))}/>
-              </label>
+                <input className={fe.cls('validUntil')} type="date" value={form.validUntil} onChange={e => setForm(p => ({ ...p, validUntil: e.target.value }))}/>
+              <FieldError msg={fe.errors.validUntil}/></label>
               <label className="coa-form-full">
                 Subject / Title <span className="req">*</span>
-                <input type="text" placeholder="e.g. Annual Software Support Proposal" value={form.subject}
-                  style={errors.subject ? { borderColor: '#ef4444', boxShadow: '0 0 0 2px rgba(239,68,68,0.15)' } : undefined}
-                  onChange={e => { setForm(p => ({ ...p, subject: e.target.value })); if (errors.subject) setErrors(p => ({ ...p, subject: false })) }}/>
+                <input maxLength={200} type="text" placeholder="e.g. Annual Software Support Proposal" value={form.subject}
+                  style={fe.errors.subject ? { borderColor: '#ef4444', boxShadow: '0 0 0 2px rgba(239,68,68,0.15)' } : undefined}
+                  onChange={e => { setForm(p => ({ ...p, subject: e.target.value })); if (fe.errors.subject) fe.clear('subject') }}/>
               </label>
               <label className="coa-form-full">
                 Introduction (optional)
-                <textarea rows={2} placeholder="Brief cover text sent to the customer..." value={form.introText} onChange={e => setForm(p => ({ ...p, introText: e.target.value }))}/>
+                <textarea maxLength={2000} rows={2} placeholder="Brief cover text sent to the customer..." value={form.introText} onChange={e => setForm(p => ({ ...p, introText: e.target.value }))}/>
               </label>
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', margin: '0.75rem 0 0.3rem' }}>
               <strong style={{ fontSize: '0.82rem', color: '#0f172a' }}>Line Items <span className="req">*</span></strong>
-              <button className="coa-btn-outline" onClick={() => { addItem(); setErrors(p => ({ ...p, items: false })) }}><Plus size={12}/> Add Item</button>
+              <button className="coa-btn-outline" onClick={() => { addItem(); fe.clear('items') }}><Plus size={12}/> Add Item</button>
             </div>
             {form.items.length === 0 && (
-              <p style={{ fontSize: '0.8rem', color: errors.items ? '#ef4444' : '#94a3b8', textAlign: 'center', padding: '0.75rem', border: errors.items ? '1px solid #fca5a5' : undefined, borderRadius: 6 }}>No items yet. Click "Add Item".</p>
+              <p style={{ fontSize: '0.8rem', color: fe.errors.items ? '#ef4444' : '#94a3b8', textAlign: 'center', padding: '0.75rem', border: fe.errors.items ? '1px solid #fca5a5' : undefined, borderRadius: 6 }}>No items yet. Click "Add Item".</p>
             )}
+            <FieldError msg={fe.errors.items}/>
             {form.items.length > 0 && (
               <div className="po-item-row" style={{ fontWeight: 600, fontSize: '0.74rem', color: '#64748b', background: '#f8fafc', borderRadius: '4px 4px 0 0', padding: '0.3rem 0.4rem', marginBottom: '0.2rem' }}>
                 <span className="po-item-input wide" style={{ background: 'none', border: 'none', padding: 0 }}>Description</span>
@@ -650,7 +649,7 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
                 <SearchCombo
                   options={tenantProducts.map(p => ({ id: p.id, primary: p.name, secondary: p.code }))}
                   value={it.description}
-                  onChange={(v) => { updateItem(idx, 'description', v); if (errors.items) setErrors(p => ({ ...p, items: false })) }}
+                  onChange={(v) => { updateItem(idx, 'description', v); if (fe.errors.items) fe.clear('items') }}
                   onSelect={(opt) => {
                     const match = tenantProducts.find(p => p.id === opt.id)
                     if (!match) return
@@ -658,14 +657,14 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
                     updateItem(idx, 'unit', match.unit)
                     updateItem(idx, 'unitPrice', match.sellingPrice)
                     updateItem(idx, 'taxPct', match.taxPct)
-                    setErrors(p => ({ ...p, items: false }))
+                    fe.clear('items')
                   }}
                   placeholder="Description / product name"
                   inputClassName="po-item-input wide"
                   wrapperStyle={{ flex: '0 0 auto', width: 'var(--po-wide, 200px)', minWidth: 0 }}
                 />
                 <input className="po-item-input narrow" type="number" min={1} placeholder="Qty" value={it.qty} onChange={e => updateItem(idx, 'qty', Number(e.target.value))}/>
-                <input className="po-item-input narrow" placeholder="Unit" value={it.unit} onChange={e => updateItem(idx, 'unit', e.target.value)}/>
+                <input maxLength={20} className="po-item-input narrow" placeholder="Unit" value={it.unit} onChange={e => updateItem(idx, 'unit', e.target.value)}/>
                 <input className="po-item-input medium" type="number" min={0} placeholder="Price" value={it.unitPrice} onChange={e => updateItem(idx, 'unitPrice', Number(e.target.value))}/>
                 <input className="po-item-input narrow" type="number" min={0} max={100} placeholder="Disc%" value={it.discountPct} onChange={e => updateItem(idx, 'discountPct', Number(e.target.value))}/>
                 <input className="po-item-input narrow" type="number" min={0} max={100} placeholder="Tax%" value={it.taxPct} onChange={e => updateItem(idx, 'taxPct', Number(e.target.value))}/>
@@ -685,11 +684,11 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
             <div className="coa-form-grid" style={{ gridTemplateColumns: '1fr', marginTop: '0.75rem' }}>
               <label>
                 Terms & Conditions
-                <textarea rows={2} value={form.terms} onChange={e => setForm(p => ({ ...p, terms: e.target.value }))}/>
+                <textarea maxLength={2000} rows={2} value={form.terms} onChange={e => setForm(p => ({ ...p, terms: e.target.value }))}/>
               </label>
               <label>
                 Internal Notes
-                <textarea rows={2} value={form.notes} onChange={e => setForm(p => ({ ...p, notes: e.target.value }))}/>
+                <textarea maxLength={2000} rows={2} value={form.notes} onChange={e => setForm(p => ({ ...p, notes: e.target.value }))}/>
               </label>
             </div>
           </div>

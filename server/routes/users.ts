@@ -2,7 +2,7 @@ import { Router } from 'express'
 import bcrypt from 'bcryptjs'
 import { randomBytes } from 'crypto'
 import pool, { masterPool, poolForTenant, currentTenantId, PLATFORM_TENANT_ID } from '../db.js'
-import { authenticate, requireRole, signToken, forgetAccessCache } from '../middleware/auth.js'
+import { authenticate, requireRole, signToken, forgetAccessCache, ALL_BRANCH_ROLES } from '../middleware/auth.js'
 import { toCamel } from '../lib/transform.js'
 import { sendPasswordResetEmail } from '../lib/mailer.js'
 import { limitUsers } from '../middleware/planLimits.js'
@@ -20,7 +20,15 @@ const router = Router()
 router.use(authenticate)
 
 /** Safe columns — never expose password_hash */
-const SAFE_COLS = 'id, tenant_id, name, email, role, status, last_login, created_at'
+const SAFE_COLS = 'id, tenant_id, name, email, role, status, last_login, created_at, branch_code'
+
+/** The branch a user works in: the one given if it exists in the organisation, else the main branch */
+async function userBranch(tenantId: number, requested: unknown): Promise<string> {
+  const { rows } = await poolForTenant(tenantId).query<{ code: string }>(
+    `SELECT code FROM branches WHERE tenant_id = $1 AND (code = $2 OR is_main) ORDER BY (code = $2) DESC LIMIT 1`,
+    [tenantId, String(requested ?? '').trim().toUpperCase()])
+  return rows[0]?.code ?? ''
+}
 
 const BCRYPT_ROUNDS = 12
 
@@ -50,6 +58,22 @@ router.get('/', async (req, res, next) => {
     const { rows } = await pool.query(sql, params)
     res.json(rows.map(toCamel))
   } catch (err) { next(err) }
+})
+
+/** GET /api/users/me/scope — the user's branch and the branch this session is limited to ('' = all) */
+router.get('/me/scope', async (req, res) => {
+  const { rows: [b] } = await pool.query<{ n: number; main: string | null }>(
+    `SELECT COUNT(*) FILTER (WHERE status = 'Active')::int AS n,
+            (SELECT code FROM branches WHERE tenant_id = $1 AND is_main LIMIT 1) AS main
+       FROM branches WHERE tenant_id = $1`, [req.user!.tenantId])
+  res.json({
+    branchCode: req.user!.branchCode ?? '',
+    branchScope: req.user!.branchScope ?? '',
+    allBranches: ALL_BRANCH_ROLES.includes(req.user!.role),
+    // Forms show a Branch field only when the organisation has more than one active branch
+    branchCount: b?.n ?? 0,
+    mainBranch: b?.main ?? '',
+  })
 })
 
 /** PUT /api/users/me — any authenticated user can update their own name */
@@ -171,9 +195,9 @@ router.post('/', requireRole('Super Admin', 'Admin'), limitUsers(), async (req, 
     if (!reserved) { res.status(409).json({ error: 'An account with this email already exists.' }); return }
     try {
       const { rows } = await poolForTenant(tenantId).query(
-        `INSERT INTO app_users (tenant_id, name, email, password_hash, role, status)
-         VALUES ($1,$2,$3,$4,$5,$6) RETURNING ${SAFE_COLS}`,
-        [tenantId, name, loginEmail, hash, role, status]
+        `INSERT INTO app_users (tenant_id, name, email, password_hash, role, status, branch_code)
+         VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING ${SAFE_COLS}`,
+        [tenantId, name, loginEmail, hash, role, status, await userBranch(tenantId, body.branchCode)]
       )
       await masterPool.query('UPDATE user_directory SET user_id = $1 WHERE email = $2', [rows[0].id, loginEmail])
       res.status(201).json(toCamel(rows[0]))
@@ -190,7 +214,7 @@ router.put('/:id', requireRole('Super Admin', 'Admin'), async (req, res, next) =
     const isSuperAdmin = req.user!.role === 'Super Admin'
     const tenantId = req.user!.tenantId
     const dirTenantId = currentTenantId() ?? PLATFORM_TENANT_ID
-    const { name, email, role, status, password } = req.body as Record<string, string>
+    const { name, email, role, status, password, branchCode } = req.body as Record<string, string>
     const fieldParams: unknown[] = []
     const updates: string[] = []
     let idx = isSuperAdmin ? 2 : 3   // $1=id, [$2=tenantId for non-SA], then fields
@@ -219,6 +243,11 @@ router.put('/:id', requireRole('Super Admin', 'Admin'), async (req, res, next) =
       updates.push(`password_hash = $${idx++}`)
       fieldParams.push(hash)
     }
+    if (branchCode) {
+      const code = await userBranch(dirTenantId, branchCode)
+      if (code !== branchCode.trim().toUpperCase()) { res.status(400).json({ error: `Branch "${branchCode}" does not exist.` }); return }
+      updates.push(`branch_code = $${idx++}`); fieldParams.push(code)
+    }
     if (!updates.length) { res.status(400).json({ error: 'Nothing to update' }); return }
     const { rows } = isSuperAdmin
       ? await pool.query(
@@ -230,7 +259,7 @@ router.put('/:id', requireRole('Super Admin', 'Admin'), async (req, res, next) =
           [req.params.id, tenantId, ...fieldParams]
         )
     if (!rows[0]) { res.status(404).json({ error: 'Not found' }); return }
-    if (status) forgetAccessCache()
+    if (status || branchCode) forgetAccessCache()   // takes effect on the user's next request
     if (email && rows[0].tenant_id === dirTenantId) {
       await masterPool.query(
         'UPDATE user_directory SET email = $1 WHERE tenant_id = $2 AND user_id = $3',

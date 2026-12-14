@@ -112,6 +112,7 @@ router.post('/login', async (req, res) => {
   const sessionUser = {
     id: user.id as number, tenantId: user.tenant_id as number, name: user.name as string,
     email: user.email as string, role: user.role as string, mustChangePassword: user.must_change_password === true,
+    branchCode: (user.branch_code as string | undefined) ?? '',
   }
   res.json({ token: signToken(sessionUser), user: sessionUser })
 })

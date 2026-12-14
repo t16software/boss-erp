@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Download, Info } from 'lucide-react'
 import { api } from '../../services/api'
+import { csvRow } from '../../services/csv'
 import { INR, Segmented, errMsg } from '../travel/travelUi'
 import { monthLabel } from '../hrm/hrTypes'
 import type { Run } from './payTypes'
@@ -18,7 +19,7 @@ function save(name: string, text: string, type = 'text/csv;charset=utf-8') {
   const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove()
   window.setTimeout(() => URL.revokeObjectURL(url), 5000)
 }
-const csv = (head: string[], rows: (string | number)[][]) => [head, ...rows].map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n')
+const csv = (head: string[], rows: (string | number)[][]) => [head, ...rows].map(csvRow).join('\r\n')
 
 export default function Statutory({ onError }: { onError: (m: string) => void }) {
   const [runs, setRuns] = useState<Run[]>([])

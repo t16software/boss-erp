@@ -5,7 +5,9 @@
 import { useEffect, useState } from 'react'
 import { Building2, Save, RotateCcw } from 'lucide-react'
 import { api } from '../../services/api'
+import { useFieldErrors, FieldError, EMAIL_RE, isPhone, GST_RE } from '../shared/fieldErrors'
 import { clearTemplateCache } from '../../services/docTemplates'
+import PhoneInput from '../shared/PhoneInput'
 import { clearInvoiceBranding } from '../print/InvoiceSheet'
 import type { Tenant } from '../../types'
 
@@ -27,13 +29,19 @@ export default function CompanyProfileSection({ tenant, canEdit, onSaved, onSucc
   const [saved, setSaved] = useState<Profile>(() => fromTenant(tenant))
   const [draft, setDraft] = useState<Profile>(() => fromTenant(tenant))
   const [saving, setSaving] = useState(false)
+  const fe = useFieldErrors(draft)
   useEffect(() => { const p = fromTenant(tenant); setSaved(p); setDraft(p) }, [tenant])
 
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved)
   const set = (k: keyof Profile, v: string) => setDraft(d => ({ ...d, [k]: v }))
 
   const save = async () => {
-    if (!draft.name.trim()) { onError('Company name is required.'); return }
+    if (!fe.validate({
+      name:  !draft.name.trim() && 'Company name is required.',
+      gstNo: !!draft.gstNo.trim() && !GST_RE.test(draft.gstNo.trim().toUpperCase()) && 'GST must be 15-char format (e.g. 33AABCS0001N1Z2).',
+      phone: !!draft.phone.trim() && !isPhone(draft.phone.trim()) && 'Enter a 10-digit phone number.',
+      email: !!draft.email.trim() && !EMAIL_RE.test(draft.email.trim()) && 'Enter a valid email address.',
+    })) return
     setSaving(true)
     try {
       const t = await api.put<Tenant>('/tenants/me/profile', { ...draft, gstNo: draft.gstNo.trim().toUpperCase() })
@@ -47,11 +55,12 @@ export default function CompanyProfileSection({ tenant, canEdit, onSaved, onSucc
     }
   }
 
-  const field = (k: keyof Profile, label: string, opts: { placeholder?: string; max?: number; upper?: boolean } = {}) => (
+  const field = (k: keyof Profile, label: string, opts: { placeholder?: string; max?: number; upper?: boolean; required?: boolean } = {}) => (
     <label className="settings-field">
-      <span>{label}</span>
-      <input value={draft[k]} maxLength={opts.max ?? 120} disabled={!canEdit} placeholder={opts.placeholder}
+      <span>{label}{opts.required && <> <span className="req">*</span></>}</span>
+      <input className={fe.cls(k)} value={draft[k]} maxLength={opts.max ?? 120} disabled={!canEdit} placeholder={opts.placeholder}
         onChange={e => set(k, opts.upper ? e.target.value.toUpperCase() : e.target.value)}/>
+      <FieldError msg={fe.errors[k]}/>
     </label>
   )
 
@@ -62,7 +71,7 @@ export default function CompanyProfileSection({ tenant, canEdit, onSaved, onSucc
         <span>Company Details</span>
       </div>
       <div className="settings-grid-2">
-        {field('name', 'Company name', { placeholder: 'e.g. Demo Traders Pvt Ltd' })}
+        {field('name', 'Company name', { placeholder: 'e.g. Demo Traders Pvt Ltd', required: true })}
         {field('tagline', 'Tagline', { placeholder: 'e.g. Quality you can trust' })}
         <label className="settings-field" style={{ gridColumn: '1 / -1' }}>
           <span>Address</span>
@@ -70,7 +79,11 @@ export default function CompanyProfileSection({ tenant, canEdit, onSaved, onSucc
             placeholder="Street, City, State – PIN"/>
         </label>
         {field('gstNo', 'GSTIN', { placeholder: '33AAACD1234F1Z5', max: 15, upper: true })}
-        {field('phone', 'Phone', { placeholder: '+91 44 2345 6789', max: 30 })}
+        <label className="settings-field">
+          <span>Phone</span>
+          <PhoneInput className={fe.cls('phone')} value={draft.phone} disabled={!canEdit} onChange={e => set('phone', e.target.value)}/>
+          <FieldError msg={fe.errors.phone}/>
+        </label>
         {field('email', 'Email', { placeholder: 'accounts@company.in' })}
         {field('website', 'Website', { placeholder: 'https://www.company.in', max: 200 })}
       </div>

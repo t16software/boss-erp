@@ -65,12 +65,12 @@ export default function FleetMap({ vehicles = [], path, stops = [], zones = [], 
     if (!g) return
     g.clearLayers()
     zones.forEach(z => L.circle([z.lat, z.lng], { radius: z.radiusM, color: z.active === false ? '#94a3b8' : '#d97706', weight: 2, fillOpacity: 0.08, dashArray: z.active === false ? '4 4' : undefined })
-      .bindTooltip(z.name).addTo(g))
+      .bindTooltip(esc(z.name)).addTo(g))
     if (path && path.length > 1) {
       L.polyline(path, { color: '#2f55e6', weight: 4, opacity: 0.85 }).addTo(g)
       L.circleMarker(path[0], { radius: 6, color: '#16a34a', fillColor: '#16a34a', fillOpacity: 1 }).bindTooltip('Start').addTo(g)
     }
-    stops.forEach((s, i) => L.marker([s.lat, s.lng], { icon: stopIcon(i + 1) }).bindTooltip(s.name || `Stop ${i + 1}`).addTo(g))
+    stops.forEach((s, i) => L.marker([s.lat, s.lng], { icon: stopIcon(i + 1) }).bindTooltip(esc(s.name || `Stop ${i + 1}`)).addTo(g))
     vehicles.forEach(v => {
       const mk = L.marker([v.lat, v.lng], { icon: vehicleIcon(v), zIndexOffset: v.selected ? 1000 : 0 }).bindPopup(v.popup).addTo(g)
       mk.on('click', () => clickRef.current?.(v.id))

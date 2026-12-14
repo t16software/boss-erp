@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { X, User, Lock, MoreHorizontal, Save, Eye, EyeOff, Mail, Shield, Building2, Clock, CheckCircle2 } from 'lucide-react'
 import type { AppUser, Tenant } from '../../types'
 import { api } from '../../services/api'
+import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 
 type Tab = 'profile' | 'password' | 'more'
 
@@ -24,11 +25,13 @@ export default function ProfileModal({ user, tenants, onClose, onSave, onSuccess
 
   // Profile tab state
   const [displayName, setDisplayName] = useState(user.name)
+  const fe = useFieldErrors({ displayName })
 
   // Password tab state
   const [currentPwd, setCurrentPwd]   = useState('')
   const [newPwd,     setNewPwd]       = useState('')
   const [confirmPwd, setConfirmPwd]   = useState('')
+  const pwFe = useFieldErrors({ currentPwd, newPwd, confirmPwd })
   const [showCurrent, setShowCurrent] = useState(false)
   const [showNew,     setShowNew]     = useState(false)
   const [showConfirm, setShowConfirm] = useState(false)
@@ -43,7 +46,7 @@ export default function ProfileModal({ user, tenants, onClose, onSave, onSuccess
 
   const handleSaveProfile = () => {
     const trimmed = displayName.trim()
-    if (!trimmed) return
+    if (!fe.validate({ displayName: !trimmed && 'Display name is required.' })) return
     api.put<AppUser>('/users/me', { name: trimmed })
       .then(() => {
         onSave({ name: trimmed })
@@ -55,9 +58,12 @@ export default function ProfileModal({ user, tenants, onClose, onSave, onSuccess
 
   const handleChangePassword = () => {
     setPwdError('')
-    if (!currentPwd) { setPwdError('Please enter your current password.'); return }
-    if (newPwd.length < 6) { setPwdError('New password must be at least 6 characters.'); return }
-    if (newPwd !== confirmPwd) { setPwdError('Passwords do not match.'); return }
+    // Same minimum as the server (server/routes/users.ts)
+    if (!pwFe.validate({
+      currentPwd: !currentPwd && 'Please enter your current password.',
+      newPwd:     newPwd.length < 8 ? 'New password must be at least 8 characters.' : newPwd === currentPwd && 'Choose a password different from the current one.',
+      confirmPwd: newPwd !== confirmPwd && 'Passwords do not match.',
+    })) return
     api.post<{ ok: boolean }>('/users/me/password', { currentPassword: currentPwd, newPassword: newPwd })
       .then(() => {
         onSuccess('Password changed successfully')
@@ -113,13 +119,14 @@ export default function ProfileModal({ user, tenants, onClose, onSave, onSuccess
                 <label className="prof-field">
                   <span className="prof-field-label"><User size={12}/> Display Name</span>
                   <input
-                    className="prof-input"
+                    className={fe.cls('displayName', 'prof-input')}
                     type="text"
                     value={displayName}
                     onChange={e => setDisplayName(e.target.value)}
                     placeholder="Your full name"
                     maxLength={60}
                   />
+                  <FieldError msg={fe.errors.displayName}/>
                 </label>
                 <label className="prof-field">
                   <span className="prof-field-label"><Mail size={12}/> Email Address</span>
@@ -139,7 +146,7 @@ export default function ProfileModal({ user, tenants, onClose, onSave, onSuccess
                 <button
                   className="prof-btn-primary"
                   onClick={handleSaveProfile}
-                  disabled={!displayName.trim() || displayName.trim() === user.name}
+                  disabled={displayName.trim() === user.name}
                 >
                   <Save size={13}/> Save Profile
                 </button>
@@ -154,8 +161,8 @@ export default function ProfileModal({ user, tenants, onClose, onSave, onSuccess
                 <label className="prof-field">
                   <span className="prof-field-label">Current Password</span>
                   <div className="prof-pwd-wrap">
-                    <input
-                      className="prof-input"
+                    <input maxLength={128}
+                      className={pwFe.cls('currentPwd', 'prof-input')}
                       type={showCurrent ? 'text' : 'password'}
                       value={currentPwd}
                       onChange={e => setCurrentPwd(e.target.value)}
@@ -165,27 +172,27 @@ export default function ProfileModal({ user, tenants, onClose, onSave, onSuccess
                       {showCurrent ? <EyeOff size={14}/> : <Eye size={14}/>}
                     </button>
                   </div>
-                </label>
+                <FieldError msg={pwFe.errors.currentPwd}/></label>
                 <label className="prof-field">
                   <span className="prof-field-label">New Password</span>
                   <div className="prof-pwd-wrap">
-                    <input
-                      className="prof-input"
+                    <input maxLength={128}
+                      className={pwFe.cls('newPwd', 'prof-input')}
                       type={showNew ? 'text' : 'password'}
                       value={newPwd}
                       onChange={e => setNewPwd(e.target.value)}
-                      placeholder="At least 6 characters"
+                      placeholder="At least 8 characters"
                     />
                     <button type="button" className="prof-pwd-eye" onClick={() => setShowNew(v => !v)} tabIndex={-1}>
                       {showNew ? <EyeOff size={14}/> : <Eye size={14}/>}
                     </button>
                   </div>
-                </label>
+                <FieldError msg={pwFe.errors.newPwd}/></label>
                 <label className="prof-field">
                   <span className="prof-field-label">Confirm New Password</span>
                   <div className="prof-pwd-wrap">
-                    <input
-                      className="prof-input"
+                    <input maxLength={128}
+                      className={pwFe.cls('confirmPwd', 'prof-input')}
                       type={showConfirm ? 'text' : 'password'}
                       value={confirmPwd}
                       onChange={e => setConfirmPwd(e.target.value)}
@@ -195,7 +202,7 @@ export default function ProfileModal({ user, tenants, onClose, onSave, onSuccess
                       {showConfirm ? <EyeOff size={14}/> : <Eye size={14}/>}
                     </button>
                   </div>
-                </label>
+                <FieldError msg={pwFe.errors.confirmPwd}/></label>
                 {pwdError && <p className="prof-error">{pwdError}</p>}
 
                 {/* Strength indicator */}
@@ -208,13 +215,13 @@ export default function ProfileModal({ user, tenants, onClose, onSave, onSuccess
                           key={n}
                           className={`prof-strength-bar${newPwd.length >= n * 3 ? ' filled' : ''}`}
                           style={{ background: newPwd.length >= n * 3
-                            ? newPwd.length < 6 ? '#f59e0b' : newPwd.length < 10 ? '#3b82f6' : '#16a34a'
+                            ? newPwd.length < 8 ? '#f59e0b' : newPwd.length < 10 ? '#3b82f6' : '#16a34a'
                             : undefined }}
                         />
                       ))}
                     </div>
                     <span className="prof-strength-hint">
-                      {newPwd.length < 6 ? 'Weak' : newPwd.length < 10 ? 'Medium' : 'Strong'}
+                      {newPwd.length < 8 ? 'Weak' : newPwd.length < 10 ? 'Medium' : 'Strong'}
                     </span>
                   </div>
                 )}
@@ -224,7 +231,6 @@ export default function ProfileModal({ user, tenants, onClose, onSave, onSuccess
                 <button
                   className="prof-btn-primary"
                   onClick={handleChangePassword}
-                  disabled={!currentPwd || !newPwd || !confirmPwd}
                 >
                   <Lock size={13}/> Change Password
                 </button>

@@ -3,9 +3,7 @@ import { Search, ChevronLeft, ChevronRight, X } from 'lucide-react'
 import type { Permission, RoleRecord } from '../../types'
 import { ROLE_PERMISSIONS } from '../../services/rbac'
 import { api } from '../../services/api'
-import { BusinessControlTabs } from '../shared/businessControl'
-
-const PAGE_SIZE = 10
+import { usePageSize, RowsSelect } from '../shared/tableUtils'
 const PLATFORM_ROLE_NAMES = new Set(['Super Admin', 'Admin'])
 
 function pageNums(cur: number, total: number): (number | '…')[] {
@@ -58,6 +56,7 @@ type Props = {
 }
 
 export default function RolesPage({ canManage, currentUserRole, roleRecords = [], onRolesUpdate }: Props) {
+  const [pageSize, setPageSize] = usePageSize()
   const isSuperAdmin = currentUserRole === 'Super Admin'
 
   // Permissions this user is allowed to grant (Super Admin = all, others = their role's subset)
@@ -104,8 +103,8 @@ export default function RolesPage({ canManage, currentUserRole, roleRecords = []
   const platformRoles = useMemo(() => filtered.filter(r => PLATFORM_ROLE_NAMES.has(r.name)), [filtered])
   const tenantRoles   = useMemo(() => filtered.filter(r => !PLATFORM_ROLE_NAMES.has(r.name)), [filtered])
 
-  const totalPages = Math.max(1, Math.ceil(tenantRoles.length / PAGE_SIZE))
-  const pagedTenant = tenantRoles.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+  const totalPages = Math.max(1, Math.ceil(tenantRoles.length / pageSize))
+  const pagedTenant = tenantRoles.slice((page - 1) * pageSize, page * pageSize)
 
   const openEdit = (r: RoleRecord) => {
     setEditing(r.name)
@@ -160,14 +159,13 @@ export default function RolesPage({ canManage, currentUserRole, roleRecords = []
 
   return (
     <div className="coa-page">
-      <BusinessControlTabs/>
       {!canManage && <p className="notice">You need Roles Management permission to view this section.</p>}
 
       {canManage && (
         <div className="coa-toolbar">
           <div className="coa-search-wrap">
             <Search size={14} className="coa-search-icon"/>
-            <input className="coa-search" placeholder="Search role name or description…"
+            <input maxLength={100} className="coa-search" placeholder="Search role name or description…"
               value={search} onChange={e => { setSearch(e.target.value); setPage(1) }}/>
           </div>
         </div>
@@ -261,6 +259,7 @@ export default function RolesPage({ canManage, currentUserRole, roleRecords = []
       </div>
 
       <div className="coa-pagination">
+        <RowsSelect value={pageSize} onChange={n => { setPageSize(n); setPage(1) }}/>
         <span className="coa-pagination-info">
           {tenantRoles.length} tenant role{tenantRoles.length !== 1 ? 's' : ''}{totalPages > 1 ? ` · Page ${page} of ${totalPages}` : ''}
         </span>
@@ -298,7 +297,7 @@ export default function RolesPage({ canManage, currentUserRole, roleRecords = []
                 </label>
                 <label>
                   Description
-                  <input
+                  <input maxLength={2000}
                     value={form.description}
                     onChange={e => setForm(f => ({ ...f, description: e.target.value }))}
                     placeholder="Brief description of this role"

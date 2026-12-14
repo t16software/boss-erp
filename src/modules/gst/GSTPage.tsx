@@ -1,8 +1,7 @@
 import { useState, useEffect, useMemo } from 'react'
 import {
-  Download, FileText, Settings2, BarChart2, ArrowDownCircle,
-  Search, CalendarDays, X, Tag, ChevronLeft, ChevronRight,
-  Plus, Trash2, Star, BadgePercent, Truck, ShieldCheck, AlertCircle,
+  Download, FileText, Search, CalendarDays, X, Tag, ChevronLeft, ChevronRight,
+  Plus, Trash2, Star, BadgePercent, Truck, AlertCircle,
 } from 'lucide-react'
 import type { SystemConfig, GstRate } from '../../types'
 import type { Product } from '../../types/trade'
@@ -13,7 +12,10 @@ import {
   validateEwayBill,
   type ApiInvoiceForGst, type EwayBillPayload,
 } from '../../services/gst.service'
-import { localToday } from '../../services/dates'
+import { localToday, fromMax, clampFrom, clampTo } from '../../services/dates'
+import { useFieldErrors, FieldError } from '../shared/fieldErrors'
+import { usePageSize, RowsSelect, usePagedRows } from '../shared/tableUtils'
+import { csvCell } from '../../services/csv'
 
 export type GstTab = 'settings' | 'report' | 'gstr1' | 'gstr2' | 'hsn' | 'slabs' | 'gstr3b' | 'itc' | 'ewb'
 
@@ -37,20 +39,8 @@ export const DEFAULT_GST_SLABS: GstRate[] = [
   { id: 'slab-28', label: 'Luxury',    rate: 28, isDefault: false },
 ]
 
-const TABS: { key: GstTab; label: string; icon: React.ReactNode }[] = [
-  { key: 'settings', label: 'GST Settings',  icon: <Settings2 size={14} /> },
-  { key: 'slabs',    label: 'Rate Slabs',    icon: <Tag size={14} /> },
-  { key: 'report',   label: 'GST Report',    icon: <BarChart2 size={14} /> },
-  { key: 'gstr1',    label: 'GSTR-1',        icon: <FileText size={14} /> },
-  { key: 'gstr3b',   label: 'GSTR-3B',       icon: <ShieldCheck size={14} /> },
-  { key: 'gstr2',    label: 'GSTR-2 / ITC',  icon: <ArrowDownCircle size={14} /> },
-  { key: 'itc',      label: 'ITC Tracker',   icon: <ArrowDownCircle size={14} /> },
-  { key: 'hsn',      label: 'HSN / Rates',   icon: <Tag size={14} /> },
-  { key: 'ewb',      label: 'E-way Bill',    icon: <Truck size={14} /> },
-]
 
 const INR = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-const PAGE_SIZE = 20
 
 function pageNums(cur: number, total: number): (number | '…')[] {
   if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1)
@@ -74,20 +64,9 @@ interface GstRow {
   total: number
 }
 
-export default function GSTPage({ activeTab, onTabChange, sysConfig, onConfigChange, canWrite, products = [], onProductsUpdate, tenantId = 0 }: Props) {
+export default function GSTPage({ activeTab, sysConfig, onConfigChange, canWrite, products = [], onProductsUpdate, tenantId = 0 }: Props) {
   return (
     <div className="coa-page">
-      <div className="coa-tab-nav" style={{ alignItems: 'center' }}>
-        {TABS.map(t => (
-          <button
-            key={t.key}
-            className={`coa-tab-btn${activeTab === t.key ? ' active' : ''}`}
-            onClick={() => onTabChange(t.key)}
-          >
-            {t.icon} {t.label}
-          </button>
-        ))}
-      </div>
       {activeTab === 'settings' && <GstSettings sysConfig={sysConfig} onConfigChange={onConfigChange} canWrite={canWrite} />}
       {activeTab === 'slabs'    && <GstRateManager
         rates={sysConfig.gstRates ?? DEFAULT_GST_SLABS}
@@ -122,12 +101,16 @@ function GstRateManager({ rates, onSave, canWrite }: {
   const [saved, setSaved] = useState(false)
   const [newLabel, setNewLabel] = useState('')
   const [newRate, setNewRate] = useState<number | ''>(18)
+  const rateFe = useFieldErrors({ newLabel, newRate })
 
   useEffect(() => { setList(rates) }, [rates])
 
   const handleAdd = () => {
     const label = newLabel.trim()
-    if (!label || newRate === '') return
+    if (!rateFe.validate({
+      newLabel: !label ? 'Enter a label.' : list.some(r => r.label.toLowerCase() === label.toLowerCase()) && `"${label}" already exists.`,
+      newRate:  newRate === '' ? 'Enter the rate.' : (newRate < 0 || newRate > 100) && 'Rate must be between 0 and 100.',
+    }) || newRate === '') return
     setList(prev => [...prev, { id: nanoid(), label, rate: Number(newRate), isDefault: prev.length === 0 }])
     setNewLabel(''); setNewRate(18)
   }
@@ -148,6 +131,8 @@ function GstRateManager({ rates, onSave, canWrite }: {
     await onSave(list)
     setSaving(false); setSaved(true); setTimeout(() => setSaved(false), 2000)
   }
+
+  const { paged: pagedRates, pager: pagerRates } = usePagedRows(list, 'GST rate')
 
   return (
     <section className="settings-section">
@@ -182,11 +167,11 @@ function GstRateManager({ rates, onSave, canWrite }: {
             {list.length === 0 && (
               <tr><td colSpan={canWrite ? 4 : 3} className="coa-empty-row">No rates configured. Add one below.</td></tr>
             )}
-            {list.map(r => (
+            {pagedRates.map(r => (
               <tr key={r.id}>
                 <td>
                   {canWrite ? (
-                    <input className="coa-input"
+                    <input maxLength={255} className="coa-input"
                       style={{ fontSize: '0.8rem', padding: '0.2rem 0.5rem' }}
                       value={r.label}
                       onChange={e => handleChangeLabel(r.id, e.target.value)} />
@@ -232,17 +217,18 @@ function GstRateManager({ rates, onSave, canWrite }: {
           </tbody>
         </table>
       </div>
+      {pagerRates}
 
       {/* Add new rate */}
       {canWrite && (
         <div className="coa-toolbar">
-          <input className="coa-input"
+          <input maxLength={255} className={rateFe.cls('newLabel', 'coa-input')}
             style={{ flex: '1 1 150px', fontSize: '0.8rem', padding: '0.25rem 0.5rem' }}
             placeholder="Label (e.g. Standard)"
             value={newLabel} onChange={e => setNewLabel(e.target.value)}
             onKeyDown={e => e.key === 'Enter' && handleAdd()} />
           <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-            <input className="coa-input"
+            <input className={rateFe.cls('newRate', 'coa-input')}
               style={{ width: 70, fontSize: '0.8rem', padding: '0.25rem 0.4rem' }}
               type="number" min={0} max={100} placeholder="%"
               value={newRate} onChange={e => setNewRate(e.target.value === '' ? '' : Number(e.target.value))}
@@ -251,10 +237,16 @@ function GstRateManager({ rates, onSave, canWrite }: {
           </div>
           <button className="coa-btn-primary"
             style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: '0.78rem', whiteSpace: 'nowrap' }}
-            onClick={handleAdd} disabled={!newLabel.trim() || newRate === ''}>
+            onClick={handleAdd}>
             <Plus size={13} /> Add Rate
           </button>
         </div>
+      )}
+      {canWrite && (
+        <>
+          <FieldError msg={rateFe.errors.newLabel}/>
+          <FieldError msg={rateFe.errors.newRate}/>
+        </>
       )}
     </section>
   )
@@ -644,6 +636,7 @@ function GstReport({ gstEnabled }: { gstEnabled: boolean }) {
 
 /* ─── GSTR-1 (Outward Supplies — Sales) ───────────────────────────────── */
 function Gstr1({ gstEnabled, gstin }: { gstEnabled: boolean; gstin: string }) {
+  const [pageSize, setPageSize] = usePageSize()
   const [allDocs, setAllDocs] = useState<ApiInvoice[]>([])
   const [loading, setLoading] = useState(true)
   const [search,   setSearch]   = useState('')
@@ -677,8 +670,8 @@ function Gstr1({ gstEnabled, gstin }: { gstEnabled: boolean; gstin: string }) {
     return true
   }), [allDocs, search, dateFrom, dateTo])
 
-  const totalPages = Math.max(1, Math.ceil(docs.length / PAGE_SIZE))
-  const paged = docs.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+  const totalPages = Math.max(1, Math.ceil(docs.length / pageSize))
+  const paged = docs.slice((page - 1) * pageSize, page * pageSize)
 
   const downloadCsv = () => {
     const header = 'Invoice No,Date,Party,Subtotal,CGST,SGST,IGST,Total'
@@ -687,7 +680,7 @@ function Gstr1({ gstEnabled, gstin }: { gstEnabled: boolean; gstin: string }) {
       const cgst = d.gstType === 'igst' ? 0 : tax / 2
       const sgst = d.gstType === 'igst' ? 0 : tax / 2
       const igst = d.gstType === 'igst' ? tax : 0
-      return `${d.invoiceNumber ?? d.docNo ?? d.id ?? ''},${(d.invoiceDate ?? d.date ?? d.createdAt ?? '').slice(0, 10)},${d.partyName ?? ''},${(d.subtotal ?? 0).toFixed(2)},${cgst.toFixed(2)},${sgst.toFixed(2)},${igst.toFixed(2)},${(d.amount ?? 0).toFixed(2)}`
+      return `${d.invoiceNumber ?? d.docNo ?? d.id ?? ''},${(d.invoiceDate ?? d.date ?? d.createdAt ?? '').slice(0, 10)},${csvCell(d.partyName ?? '')},${(d.subtotal ?? 0).toFixed(2)},${cgst.toFixed(2)},${sgst.toFixed(2)},${igst.toFixed(2)},${(d.amount ?? 0).toFixed(2)}`
     })
     const blob = new Blob([[header, ...lines].join('\n')], { type: 'text/csv' })
     const url = URL.createObjectURL(blob)
@@ -711,14 +704,14 @@ function Gstr1({ gstEnabled, gstin }: { gstEnabled: boolean; gstin: string }) {
       <div className="coa-toolbar">
         <div className="coa-search-wrap" style={{ flex: '1 1 180px', minWidth: 140 }}>
           <Search size={14} className="coa-search-icon" />
-          <input className="coa-search" placeholder="Search party or invoice…"
+          <input maxLength={100} className="coa-search" placeholder="Search party or invoice…"
             value={search} onChange={e => setSearch(e.target.value)} />
         </div>
         <div className="coa-date-range">
           <CalendarDays size={13} style={{ color: '#94a3b8', flexShrink: 0 }} />
-          <input type="date" className="coa-date-range-input" value={dateFrom} onChange={e => setDateFrom(e.target.value)} />
+          <input max={fromMax(dateTo)} type="date" className="coa-date-range-input" value={dateFrom} onChange={e => setDateFrom(clampFrom(e.target.value, dateTo))} />
           <span className="coa-date-range-sep">–</span>
-          <input type="date" className="coa-date-range-input" value={dateTo}   onChange={e => setDateTo(e.target.value)} />
+          <input min={dateFrom || undefined} max={localToday()} type="date" className="coa-date-range-input" value={dateTo}   onChange={e => setDateTo(clampTo(e.target.value, dateFrom))} />
           {(dateFrom || dateTo) && (
             <button className="coa-date-range-clear" onClick={() => { setDateFrom(''); setDateTo('') }}><X size={11} /></button>
           )}
@@ -739,6 +732,7 @@ function Gstr1({ gstEnabled, gstin }: { gstEnabled: boolean; gstin: string }) {
       <InvoiceTable docs={paged} loading={loading} />
       {totalPages > 1 && (
         <div className="coa-pagination">
+          <RowsSelect value={pageSize} onChange={n => { setPageSize(n); setPage(1) }}/>
           <span className="coa-pagination-info">Page {page} of {totalPages} · {docs.length} record{docs.length !== 1 ? 's' : ''}</span>
           <div className="coa-pagination-controls">
             <button className="coa-pg-btn" onClick={() => setPage(1)} disabled={page === 1} title="First">«</button>
@@ -758,6 +752,7 @@ function Gstr1({ gstEnabled, gstin }: { gstEnabled: boolean; gstin: string }) {
 
 /* ─── GSTR-2 (Inward Supplies — Purchases) ────────────────────────────── */
 function Gstr2({ gstEnabled }: { gstEnabled: boolean }) {
+  const [pageSize, setPageSize] = usePageSize()
   const [allDocs, setAllDocs] = useState<ApiInvoice[]>([])
   const [loading, setLoading] = useState(true)
   const [search,   setSearch]   = useState('')
@@ -791,8 +786,8 @@ function Gstr2({ gstEnabled }: { gstEnabled: boolean }) {
     return true
   }), [allDocs, search, dateFrom, dateTo])
 
-  const totalPages = Math.max(1, Math.ceil(docs.length / PAGE_SIZE))
-  const paged = docs.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+  const totalPages = Math.max(1, Math.ceil(docs.length / pageSize))
+  const paged = docs.slice((page - 1) * pageSize, page * pageSize)
 
   const downloadCsv = () => {
     const header = 'Invoice No,Date,Party,Subtotal,CGST,SGST,IGST,Total'
@@ -801,7 +796,7 @@ function Gstr2({ gstEnabled }: { gstEnabled: boolean }) {
       const cgst = d.gstType === 'igst' ? 0 : tax / 2
       const sgst = d.gstType === 'igst' ? 0 : tax / 2
       const igst = d.gstType === 'igst' ? tax : 0
-      return `${d.invoiceNumber ?? d.id ?? ''},${(d.invoiceDate ?? d.createdAt ?? '').slice(0, 10)},${d.partyName ?? ''},${(d.subtotal ?? 0).toFixed(2)},${cgst.toFixed(2)},${sgst.toFixed(2)},${igst.toFixed(2)},${(d.amount ?? 0).toFixed(2)}`
+      return `${d.invoiceNumber ?? d.id ?? ''},${(d.invoiceDate ?? d.createdAt ?? '').slice(0, 10)},${csvCell(d.partyName ?? '')},${(d.subtotal ?? 0).toFixed(2)},${cgst.toFixed(2)},${sgst.toFixed(2)},${igst.toFixed(2)},${(d.amount ?? 0).toFixed(2)}`
     })
     const blob = new Blob([[header, ...lines].join('\n')], { type: 'text/csv' })
     const url = URL.createObjectURL(blob)
@@ -816,14 +811,14 @@ function Gstr2({ gstEnabled }: { gstEnabled: boolean }) {
       <div className="coa-toolbar">
         <div className="coa-search-wrap" style={{ flex: '1 1 180px', minWidth: 140 }}>
           <Search size={14} className="coa-search-icon" />
-          <input className="coa-search" placeholder="Search party or invoice…"
+          <input maxLength={100} className="coa-search" placeholder="Search party or invoice…"
             value={search} onChange={e => setSearch(e.target.value)} />
         </div>
         <div className="coa-date-range">
           <CalendarDays size={13} style={{ color: '#94a3b8', flexShrink: 0 }} />
-          <input type="date" className="coa-date-range-input" value={dateFrom} onChange={e => setDateFrom(e.target.value)} />
+          <input max={fromMax(dateTo)} type="date" className="coa-date-range-input" value={dateFrom} onChange={e => setDateFrom(clampFrom(e.target.value, dateTo))} />
           <span className="coa-date-range-sep">–</span>
-          <input type="date" className="coa-date-range-input" value={dateTo}   onChange={e => setDateTo(e.target.value)} />
+          <input min={dateFrom || undefined} max={localToday()} type="date" className="coa-date-range-input" value={dateTo}   onChange={e => setDateTo(clampTo(e.target.value, dateFrom))} />
           {(dateFrom || dateTo) && (
             <button className="coa-date-range-clear" onClick={() => { setDateFrom(''); setDateTo('') }}><X size={11} /></button>
           )}
@@ -841,6 +836,7 @@ function Gstr2({ gstEnabled }: { gstEnabled: boolean }) {
       <InvoiceTable docs={paged} loading={loading} />
       {totalPages > 1 && (
         <div className="coa-pagination">
+          <RowsSelect value={pageSize} onChange={n => { setPageSize(n); setPage(1) }}/>
           <span className="coa-pagination-info">Page {page} of {totalPages} · {docs.length} record{docs.length !== 1 ? 's' : ''}</span>
           <div className="coa-pagination-controls">
             <button className="coa-pg-btn" onClick={() => setPage(1)} disabled={page === 1} title="First">«</button>
@@ -957,6 +953,7 @@ function Gstr3b({ gstEnabled }: { gstEnabled: boolean }) {
 
 /* ─── ITC Tracker ─────────────────────────────────────────────────────────── */
 function ItcTracker({ gstEnabled }: { gstEnabled: boolean }) {
+  const [pageSize, setPageSize] = usePageSize()
   const [allDocs, setAllDocs] = useState<ApiInvoice[]>([])
   const [loading, setLoading] = useState(true)
   const [search,   setSearch]   = useState('')
@@ -990,8 +987,8 @@ function ItcTracker({ gstEnabled }: { gstEnabled: boolean }) {
     return true
   }), [allDocs, search, dateFrom, dateTo])
 
-  const totalPages = Math.max(1, Math.ceil(docs.length / PAGE_SIZE))
-  const paged = docs.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+  const totalPages = Math.max(1, Math.ceil(docs.length / pageSize))
+  const paged = docs.slice((page - 1) * pageSize, page * pageSize)
 
   const totalCgst = docs.reduce((s, d) => s + (d.gstType === 'igst' ? 0 : (d.totalTax ?? 0) / 2), 0)
   const totalSgst = docs.reduce((s, d) => s + (d.gstType === 'igst' ? 0 : (d.totalTax ?? 0) / 2), 0)
@@ -1023,14 +1020,14 @@ function ItcTracker({ gstEnabled }: { gstEnabled: boolean }) {
       <div className="coa-toolbar">
         <div className="coa-search-wrap" style={{ flex: '1 1 180px', minWidth: 140 }}>
           <Search size={14} className="coa-search-icon" />
-          <input className="coa-search" placeholder="Search vendor or invoice…"
+          <input maxLength={100} className="coa-search" placeholder="Search vendor or invoice…"
             value={search} onChange={e => setSearch(e.target.value)} />
         </div>
         <div className="coa-date-range">
           <CalendarDays size={13} style={{ color: '#94a3b8', flexShrink: 0 }} />
-          <input type="date" className="coa-date-range-input" value={dateFrom} onChange={e => setDateFrom(e.target.value)} />
+          <input max={fromMax(dateTo)} type="date" className="coa-date-range-input" value={dateFrom} onChange={e => setDateFrom(clampFrom(e.target.value, dateTo))} />
           <span className="coa-date-range-sep">–</span>
-          <input type="date" className="coa-date-range-input" value={dateTo}   onChange={e => setDateTo(e.target.value)} />
+          <input min={dateFrom || undefined} max={localToday()} type="date" className="coa-date-range-input" value={dateTo}   onChange={e => setDateTo(clampTo(e.target.value, dateFrom))} />
           {(dateFrom || dateTo) && (
             <button className="coa-date-range-clear" onClick={() => { setDateFrom(''); setDateTo('') }}><X size={11} /></button>
           )}
@@ -1081,6 +1078,7 @@ function ItcTracker({ gstEnabled }: { gstEnabled: boolean }) {
 
       {totalPages > 1 && (
         <div className="coa-pagination">
+          <RowsSelect value={pageSize} onChange={n => { setPageSize(n); setPage(1) }}/>
           <span className="coa-pagination-info">Page {page} of {totalPages} · {docs.length} record{docs.length !== 1 ? 's' : ''}</span>
           <div className="coa-pagination-controls">
             <button className="coa-pg-btn" onClick={() => setPage(1)} disabled={page === 1} title="First">«</button>
@@ -1185,7 +1183,7 @@ function EwayBill({ sysConfig, canWrite }: { sysConfig: SystemConfig; canWrite: 
           </div>
           <div className="settings-field">
             <label>Doc No</label>
-            <input value={form.docNo} onChange={e => set('docNo', e.target.value)} placeholder="e.g. INV-2024-001" />
+            <input maxLength={255} value={form.docNo} onChange={e => set('docNo', e.target.value)} placeholder="e.g. INV-2024-001" />
           </div>
           <div className="settings-field">
             <label>Doc Date</label>
@@ -1199,19 +1197,19 @@ function EwayBill({ sysConfig, canWrite }: { sysConfig: SystemConfig; canWrite: 
         <div className="settings-grid-2">
           <div className="settings-field">
             <label>GSTIN</label>
-            <input value={form.fromGstin} onChange={e => set('fromGstin', e.target.value)} placeholder="15-char GSTIN" />
+            <input maxLength={15} value={form.fromGstin} onChange={e => set('fromGstin', e.target.value)} placeholder="15-char GSTIN" />
           </div>
           <div className="settings-field">
             <label>Trade Name</label>
-            <input value={form.fromTrdName} onChange={e => set('fromTrdName', e.target.value)} />
+            <input maxLength={255} value={form.fromTrdName} onChange={e => set('fromTrdName', e.target.value)} />
           </div>
           <div className="settings-field">
             <label>Address</label>
-            <input value={form.fromAddr1} onChange={e => set('fromAddr1', e.target.value)} />
+            <input maxLength={255} value={form.fromAddr1} onChange={e => set('fromAddr1', e.target.value)} />
           </div>
           <div className="settings-field">
             <label>Place</label>
-            <input value={form.fromPlace} onChange={e => set('fromPlace', e.target.value)} />
+            <input maxLength={255} value={form.fromPlace} onChange={e => set('fromPlace', e.target.value)} />
           </div>
           <div className="settings-field">
             <label>Pincode</label>
@@ -1229,19 +1227,19 @@ function EwayBill({ sysConfig, canWrite }: { sysConfig: SystemConfig; canWrite: 
         <div className="settings-grid-2">
           <div className="settings-field">
             <label>GSTIN</label>
-            <input value={form.toGstin} onChange={e => set('toGstin', e.target.value)} placeholder="15-char GSTIN" />
+            <input maxLength={15} value={form.toGstin} onChange={e => set('toGstin', e.target.value)} placeholder="15-char GSTIN" />
           </div>
           <div className="settings-field">
             <label>Trade Name</label>
-            <input value={form.toTrdName} onChange={e => set('toTrdName', e.target.value)} />
+            <input maxLength={255} value={form.toTrdName} onChange={e => set('toTrdName', e.target.value)} />
           </div>
           <div className="settings-field">
             <label>Address</label>
-            <input value={form.toAddr1} onChange={e => set('toAddr1', e.target.value)} />
+            <input maxLength={255} value={form.toAddr1} onChange={e => set('toAddr1', e.target.value)} />
           </div>
           <div className="settings-field">
             <label>Place</label>
-            <input value={form.toPlace} onChange={e => set('toPlace', e.target.value)} />
+            <input maxLength={255} value={form.toPlace} onChange={e => set('toPlace', e.target.value)} />
           </div>
           <div className="settings-field">
             <label>Pincode</label>
@@ -1269,7 +1267,7 @@ function EwayBill({ sysConfig, canWrite }: { sysConfig: SystemConfig; canWrite: 
           </div>
           <div className="settings-field">
             <label>Vehicle No</label>
-            <input value={form.vehicleNo ?? ''} onChange={e => set('vehicleNo', e.target.value)} placeholder="e.g. TN01AB1234" />
+            <input maxLength={255} value={form.vehicleNo ?? ''} onChange={e => set('vehicleNo', e.target.value)} placeholder="e.g. TN01AB1234" />
           </div>
           <div className="settings-field">
             <label>Vehicle Type</label>
@@ -1279,11 +1277,11 @@ function EwayBill({ sysConfig, canWrite }: { sysConfig: SystemConfig; canWrite: 
           </div>
           <div className="settings-field">
             <label>Transporter ID</label>
-            <input value={form.transporterId ?? ''} onChange={e => set('transporterId', e.target.value)} placeholder="Optional" />
+            <input maxLength={255} value={form.transporterId ?? ''} onChange={e => set('transporterId', e.target.value)} placeholder="Optional" />
           </div>
           <div className="settings-field">
             <label>Transporter Doc No</label>
-            <input value={form.transDocNo ?? ''} onChange={e => set('transDocNo', e.target.value)} placeholder="Optional" />
+            <input maxLength={255} value={form.transDocNo ?? ''} onChange={e => set('transDocNo', e.target.value)} placeholder="Optional" />
           </div>
         </div>
       </div>
@@ -1310,10 +1308,10 @@ function EwayBill({ sysConfig, canWrite }: { sysConfig: SystemConfig; canWrite: 
             <tbody>
               {items.map((it, i) => (
                 <tr key={i}>
-                  <td><input style={{ width: '100%', border: 'none', background: 'transparent', outline: 'none' }} value={it.name} onChange={e => setItem(i, 'name', e.target.value)} placeholder="Product name" /></td>
-                  <td><input style={{ width: 80, border: 'none', background: 'transparent', outline: 'none' }} value={it.hsn} onChange={e => setItem(i, 'hsn', e.target.value)} /></td>
+                  <td><input maxLength={255} style={{ width: '100%', border: 'none', background: 'transparent', outline: 'none' }} value={it.name} onChange={e => setItem(i, 'name', e.target.value)} placeholder="Product name" /></td>
+                  <td><input maxLength={8} style={{ width: 80, border: 'none', background: 'transparent', outline: 'none' }} value={it.hsn} onChange={e => setItem(i, 'hsn', e.target.value)} /></td>
                   <td><input type="number" style={{ width: 60, border: 'none', background: 'transparent', outline: 'none' }} value={it.qty} onChange={e => setItem(i, 'qty', Number(e.target.value))} /></td>
-                  <td><input style={{ width: 60, border: 'none', background: 'transparent', outline: 'none' }} value={it.unit} onChange={e => setItem(i, 'unit', e.target.value)} /></td>
+                  <td><input maxLength={255} style={{ width: 60, border: 'none', background: 'transparent', outline: 'none' }} value={it.unit} onChange={e => setItem(i, 'unit', e.target.value)} /></td>
                   <td style={{ textAlign: 'right' }}><input type="number" style={{ width: 100, border: 'none', background: 'transparent', outline: 'none', textAlign: 'right' }} value={it.taxable} onChange={e => setItem(i, 'taxable', Number(e.target.value))} /></td>
                   <td style={{ textAlign: 'right' }}>
                     <select value={it.taxPct} onChange={e => setItem(i, 'taxPct', Number(e.target.value))} style={{ border: 'none', background: 'transparent', outline: 'none' }}>
@@ -1361,7 +1359,10 @@ function GstDisabledBanner() {
 }
 
 function InvoiceTable({ docs, loading }: { docs: ApiInvoice[]; loading: boolean }) {
+  const { paged: pagedDocs, pager: pagerDocs } = usePagedRows(docs, 'invoice')
+
   return (
+    <>
     <div className="coa-table-wrap">
       <table className="coa-table">
         <thead>
@@ -1379,7 +1380,7 @@ function InvoiceTable({ docs, loading }: { docs: ApiInvoice[]; loading: boolean 
         <tbody>
           {loading && <tr><td colSpan={8} className="coa-empty-row">Loading…</td></tr>}
           {!loading && docs.length === 0 && <tr><td colSpan={8} className="coa-empty-row">No taxable invoices found.</td></tr>}
-          {docs.map((d, i) => {
+          {pagedDocs.map((d, i) => {
             const tax  = d.totalTax ?? 0
             const cgst = d.gstType === 'igst' ? 0 : tax / 2
             const sgst = d.gstType === 'igst' ? 0 : tax / 2
@@ -1400,6 +1401,8 @@ function InvoiceTable({ docs, loading }: { docs: ApiInvoice[]; loading: boolean 
         </tbody>
       </table>
     </div>
+    {pagerDocs}
+    </>
   )
 }
 
@@ -1412,6 +1415,7 @@ function HsnRates({ products, onProductsUpdate, tenantId, canWrite, gstRates }: 
   canWrite: boolean
   gstRates: GstRate[]
 }) {
+  const [pageSize, setPageSize] = usePageSize()
   const [search,     setSearch]     = useState('')
   const [typeFilter, setTypeFilter] = useState('All')
   const [edits,  setEdits]  = useState<Record<number, { hsn: string; taxPct: number }>>({})
@@ -1433,8 +1437,8 @@ function HsnRates({ products, onProductsUpdate, tenantId, canWrite, gstRates }: 
     return p.code.toLowerCase().includes(q) || p.name.toLowerCase().includes(q) || (p.hsn ?? '').toLowerCase().includes(q)
   }).sort((a, b) => a.code.localeCompare(b.code)), [tenantProds, search, typeFilter])
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
-  const paged = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
+  const paged = filtered.slice((page - 1) * pageSize, page * pageSize)
 
   const getHsn  = (p: Product) => edits[p.id]?.hsn    ?? p.hsn
   const getTax  = (p: Product) => edits[p.id]?.taxPct ?? p.taxPct
@@ -1485,7 +1489,7 @@ function HsnRates({ products, onProductsUpdate, tenantId, canWrite, gstRates }: 
       <div className="coa-toolbar">
         <div className="coa-search-wrap" style={{ flex: '1 1 180px', minWidth: 140 }}>
           <Search size={14} className="coa-search-icon" />
-          <input className="coa-search" placeholder="Search code, name or HSN…"
+          <input maxLength={100} className="coa-search" placeholder="Search code, name or HSN…"
             value={search} onChange={e => setSearch(e.target.value)} />
         </div>
         <select className="coa-filter-select" value={typeFilter}
@@ -1530,7 +1534,7 @@ function HsnRates({ products, onProductsUpdate, tenantId, canWrite, gstRates }: 
                   <td style={{ fontSize: '0.78rem', color: '#64748b' }}>{p.type}</td>
                   <td>
                     {canWrite ? (
-                      <input
+                      <input maxLength={8}
                         className="coa-input"
                         style={{ padding: '0.2rem 0.4rem', fontSize: '0.78rem' }}
                         value={getHsn(p)}
@@ -1588,6 +1592,7 @@ function HsnRates({ products, onProductsUpdate, tenantId, canWrite, gstRates }: 
       </div>
       {totalPages > 1 && (
         <div className="coa-pagination">
+          <RowsSelect value={pageSize} onChange={n => { setPageSize(n); setPage(1) }}/>
           <span className="coa-pagination-info">Page {page} of {totalPages} · {filtered.length} product{filtered.length !== 1 ? 's' : ''}</span>
           <div className="coa-pagination-controls">
             <button className="coa-pg-btn" onClick={() => setPage(1)} disabled={page === 1} title="First">«</button>

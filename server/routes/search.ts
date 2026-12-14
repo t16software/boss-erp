@@ -86,7 +86,7 @@ router.get('/', async (req, res, next) => {
       pool.query(PURCHASE_SQL, [tenantId, like]),
       pool.query(PRODUCT_SQL, [tenantId, like, starts]),
       pool.query(`SELECT ${PARTY_COLS} FROM customers WHERE tenant_id = $1 AND deleted_at IS NULL AND ${PARTY_WHERE} ORDER BY (name ILIKE $3) DESC, name LIMIT ${LIMIT}`, [tenantId, like, starts]),
-      pool.query(`SELECT ${PARTY_COLS} FROM vendors WHERE tenant_id = $1 AND ${PARTY_WHERE} ORDER BY (name ILIKE $3) DESC, name LIMIT ${LIMIT}`, [tenantId, like, starts]),
+      pool.query(`SELECT ${PARTY_COLS} FROM vendors WHERE tenant_id = $1 AND deleted_at IS NULL AND ${PARTY_WHERE} ORDER BY (name ILIKE $3) DESC, name LIMIT ${LIMIT}`, [tenantId, like, starts]),
     ])
     res.json({ sales: sales.rows, purchases: purchases.rows, products: products.rows, customers: customers.rows, vendors: vendors.rows })
   } catch (err) { next(err) }

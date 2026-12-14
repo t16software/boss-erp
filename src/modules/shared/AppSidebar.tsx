@@ -1,4 +1,5 @@
-import { Fragment, useEffect, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import {
   BookOpen,
   ReceiptText,
@@ -206,19 +207,52 @@ export function AppSidebar() {
   }, [])
   const isRail = isSidebarCollapsed && isDesktop
 
+  // ── Icon rail: a submenu opens as a floating panel beside its icon (the sidebar stays collapsed) ──
+  const [flyout, setFlyout] = useState<{ key: string; top: number; left: number } | null>(null)
+  const flyoutRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!flyout) return
+    const onDown = (e: MouseEvent) => {
+      const el = e.target as Element
+      if (flyoutRef.current?.contains(el) || el.closest?.(`[data-flyout-key="${flyout.key}"]`)) return
+      setFlyout(null)
+    }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setFlyout(null) }
+    const close = () => setFlyout(null)
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    window.addEventListener('resize', close)
+    window.addEventListener('scroll', close, true)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('keydown', onKey)
+      window.removeEventListener('resize', close)
+      window.removeEventListener('scroll', close, true)
+    }
+  }, [flyout])
+  // Keep the panel on screen when it would run past the bottom
+  useLayoutEffect(() => {
+    const el = flyoutRef.current
+    if (!flyout || !el) return
+    el.style.top = `${Math.max(8, Math.min(flyout.top, window.innerHeight - el.offsetHeight - 8))}px`
+  }, [flyout])
+
   const renderSubmenu = (key: string, icon: ReactNode, label: string, isActive: boolean, enabled: boolean, subItems: SubItem[]) => {
     const isOpen = !isRail && openSubmenu === key
     return (
       <div key={key} className={`nav-submenu-wrap${isOpen ? ' open' : ''}`}>
         <button
-          className={`nav-item${isActive ? ' active' : ''}${!enabled ? ' disabled' : ''}`}
+          className={`nav-item${isActive ? ' active' : ''}${!enabled ? ' disabled' : ''}${isRail && flyout?.key === key ? ' flyout-open' : ''}`}
           disabled={!enabled}
-          onClick={() => {
-            // In the rail, a submenu icon expands the sidebar with that submenu open
-            if (isRail) { setOpenSubmenu(key); onSidebarToggle() }
-            else toggleSubmenu(key)
+          data-flyout-key={key}
+          onClick={e => {
+            if (!isRail) { toggleSubmenu(key); return }
+            // In the rail, the submenu opens beside the icon; click again to close
+            const r = e.currentTarget.getBoundingClientRect()
+            setFlyout(f => (f?.key === key ? null : { key, top: r.top, left: r.right + 8 }))
           }}
-          aria-expanded={isOpen}
+          aria-expanded={isRail ? flyout?.key === key : isOpen}
+          aria-haspopup={isRail ? 'menu' : undefined}
           title={label}
         >
           <span className="nav-icon">{icon}</span>
@@ -244,6 +278,25 @@ export function AppSidebar() {
             </div>
           </div>
         </div>
+        {isRail && flyout?.key === key && createPortal(
+          <div ref={flyoutRef} className="nav-rail-flyout" role="menu" aria-label={label} style={{ top: flyout.top, left: flyout.left }}>
+            <div className="nav-rail-flyout-title">{label}</div>
+            {subItems.map(si => (
+              <Fragment key={si.label}>
+                {si.heading && <div className="nav-subgroup">{si.heading}</div>}
+                <button
+                  role="menuitem"
+                  className={`nav-subitem${si.isActive ? ' active' : ''}${!si.enabled ? ' disabled' : ''}`}
+                  disabled={!si.enabled}
+                  onClick={() => { setFlyout(null); si.action() }}
+                >
+                  {si.label}
+                </button>
+              </Fragment>
+            ))}
+          </div>,
+          document.body,
+        )}
       </div>
     )
   }
@@ -378,7 +431,7 @@ export function AppSidebar() {
     {isDesktop && (
       <button
         className="sidebar-edge-toggle"
-        onClick={onSidebarToggle}
+        onClick={() => { setFlyout(null); onSidebarToggle() }}
         title={isRail ? 'Expand sidebar' : 'Collapse sidebar'}
         aria-label={isRail ? 'Expand sidebar' : 'Collapse sidebar'}
         aria-expanded={!isRail}

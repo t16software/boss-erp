@@ -45,9 +45,11 @@ async function tableColumns(table: string): Promise<Set<string>> {
   }
   return cols
 }
+/** Set by the server only — a request body can't write them (deleted_at goes through DELETE / restore) */
+const SYSTEM_COLUMNS = new Set(['deleted_at', 'created_at', 'updated_at'])
 async function onlyColumns(table: string, body: Record<string, unknown>) {
   const cols = await tableColumns(table)
-  for (const k of Object.keys(body)) if (!cols.has(k)) delete body[k]
+  for (const k of Object.keys(body)) if (!cols.has(k) || SYSTEM_COLUMNS.has(k)) delete body[k]
   return body
 }
 
@@ -293,7 +295,13 @@ export function crudRouter(opts: CrudOptions) {
           : await pool.query(`UPDATE ${table} SET deleted_at = NULL WHERE ${idColumn} = $1 AND tenant_id = $2 RETURNING *`, [req.params.id, tenantId])
         if (!rows[0]) { res.status(404).json({ error: 'Not found' }); return }
         res.json(transformRow(rows[0]))
-      } catch (err) { next(err) }
+      } catch (err) {
+        // Live rows are unique by name / code; a new record may have taken this one's
+        if ((err as { code?: string }).code === '23505') {
+          res.status(409).json({ error: 'An active record already uses this name or code. Rename or delete that one first, then restore.' }); return
+        }
+        next(err)
+      }
     })
   }
 

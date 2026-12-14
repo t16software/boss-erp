@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react'
 import { Download, Plus } from 'lucide-react'
 import { api, downloadFile } from '../../services/api'
 import { Badge, INR, Modal, Segmented, errMsg, fmtDate } from '../travel/travelUi'
-import { LeaveForm, type LeaveFormValue } from './Leaves'
+import { LeaveForm, leaveChecks, type LeaveFormValue } from './Leaves'
+import { useFieldErrors } from '../shared/fieldErrors'
 import { ATT_LABEL, ATT_STYLE, monthLabel, type Balance, type DayCell, type Leave, type LeaveType } from './hrTypes'
 
 type Me = {
@@ -18,6 +19,7 @@ export default function MyHrDialog({ payrollOn, onClose, onSuccess, onError }: {
   const [tab, setTab] = useState<'leave' | 'payslips' | 'attendance' | 'profile'>('leave')
   const [apply, setApply] = useState<LeaveFormValue | null>(null)
   const [busy, setBusy] = useState(false)
+  const fe = useFieldErrors(apply)
   const load = () => api.get<Me>('/hrm/me').then(setMe).catch(e => { onError(errMsg(e, 'Could not load your HR details')); onClose() })
   useEffect(() => {
     void load()
@@ -27,7 +29,7 @@ export default function MyHrDialog({ payrollOn, onClose, onSuccess, onError }: {
   if (!me) return null
   const e = me.employee
   const submit = async () => {
-    if (!apply) return
+    if (!apply || !fe.validate(leaveChecks(apply, false))) return
     setBusy(true)
     try { await api.post('/hrm/me/leaves', { ...apply, leaveTypeId: Number(apply.leaveTypeId) }); setApply(null); await load(); onSuccess('Leave request sent for approval') }
     catch (err) { onError(errMsg(err, 'Could not apply')) } finally { setBusy(false) }
@@ -43,7 +45,7 @@ export default function MyHrDialog({ payrollOn, onClose, onSuccess, onError }: {
     </> : <button className="coa-btn-outline" onClick={onClose}>Close</button>}>
       <p className="trv-help" style={{ marginTop: 0 }}>{e.empCode} · {e.designation || '—'}{e.departmentName ? ` · ${e.departmentName}` : ''}{e.managerName ? ` · reports to ${e.managerName}` : ''}</p>
       {apply ? (
-        <LeaveForm types={me.leaveTypes} balances={me.balances} value={apply} onChange={setApply}/>
+        <LeaveForm types={me.leaveTypes} balances={me.balances} value={apply} onChange={setApply} errors={fe.errors}/>
       ) : (<>
         <div style={{ margin: '4px 0 12px' }}><Segmented value={tab} options={tabs} onChange={setTab}/></div>
 

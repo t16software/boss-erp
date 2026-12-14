@@ -1,15 +1,18 @@
 import { useState, useMemo, useEffect } from 'react'
-import { Plus, Search, Pencil, Trash2, ChevronLeft, ChevronRight, X, Truck, Tag, Maximize2, Minimize2, ArrowLeft, CalendarDays, Clock, BarChart2 } from 'lucide-react'
+import { Plus, Search, Pencil, Trash2, ChevronLeft, ChevronRight, X, Truck, Tag, Maximize2, Minimize2, ArrowLeft, CalendarDays, Clock } from 'lucide-react'
 import type { Vendor, VendorGroupDef } from '../../types'
 import * as VendorService from '../../services/vendor.service'
 import { logActivity, buildSummary, buildDiff } from '../../services/activity-log'
 import ActivityLogViewer from '../shared/ActivityLogViewer'
-import { useTableSort, applySortFilter, SortTh } from '../shared/tableUtils'
+import { useTableSort, applySortFilter, SortTh, usePageSize, RowsSelect, usePagedRows } from '../shared/tableUtils'
+import { useFieldErrors, FieldError, EMAIL_RE, isPhone, GST_RE } from '../shared/fieldErrors'
+import DeletedRecords, { ShowDeletedToggle } from '../shared/DeletedRecords'
+import PhoneInput from '../shared/PhoneInput'
+import { fromMax, clampFrom, clampTo, localToday } from '../../services/dates'
 
 const PAYMENT_TERMS = ['Immediate', '7 days', '15 days', '30 days', '45 days', '60 days', '90 days']
 const GROUP_PAYMENT_TERMS = ['Immediate', '7 days', '15 days', '30 days', '45 days', '60 days', '90 days']
 const PRESET_COLORS = ['#3b82f6','#8b5cf6','#025864','#f59e0b','#ec4899','#10b981','#ef4444','#6366f1','#f97316','#94a3b8']
-const PAGE_SIZE = 10
 
 function pageNums(cur: number, total: number): (number | '…')[] {
   if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1)
@@ -43,14 +46,19 @@ type Props = {
   groups: VendorGroupDef[]
   onUpdate: (vendors: Vendor[]) => void
   onGroupsUpdate: (groups: VendorGroupDef[]) => void
+  /** Re-read the live lists from the server (after a restore) */
+  onReload?: () => void
+  onReloadGroups?: () => void
   canWrite: boolean
   tenantId: number
   onError: (msg: string) => void
   onSuccess: (msg: string) => void
 }
 
-export default function VendorsPage({ vendors, groups, onUpdate, onGroupsUpdate, canWrite, tenantId, onError, onSuccess, activeTab = 'vendors', onTabChange }: Props) {
+export default function VendorsPage({ vendors, groups, onUpdate, onGroupsUpdate, onReload, onReloadGroups, canWrite, tenantId, onError, onSuccess, activeTab = 'vendors', onTabChange }: Props) {
+  const [pageSize, setPageSize] = usePageSize()
   const setActiveTab = (t: 'vendors' | 'groups') => onTabChange?.(t)
+  const [showDeleted, setShowDeleted]     = useState(false)
   const [search, setSearch]               = useState('')
   const [statusFilter, setStatus]         = useState<Vendor['status'] | 'All'>('All')
   const [groupFilter, setGroupFilter]     = useState<string>('All')
@@ -59,12 +67,12 @@ export default function VendorsPage({ vendors, groups, onUpdate, onGroupsUpdate,
   const [formFullPage, setFormFullPage]   = useState(false)
   const [editId, setEditId]               = useState<number | null>(null)
   const [form, setForm]                   = useState<FormDraft>({ ...EMPTY_FORM, tenantId })
+  const fe = useFieldErrors(form)
   const [showDetail, setShowDetail]       = useState<Vendor | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<Vendor | null>(null)
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo,   setDateTo]   = useState('')
   const [logDoc,   setLogDoc]   = useState<Vendor | null>(null)
-  const [showSummary, setShowSummary] = useState(true)
 
   const { sort: vendSort, onSort: onVendSort } = useTableSort<'code' | 'name' | 'group' | 'paymentTerms' | 'status'>('name', 'asc')
 
@@ -88,12 +96,13 @@ export default function VendorsPage({ vendors, groups, onUpdate, onGroupsUpdate,
 
   const sorted = useMemo(() => applySortFilter(filtered, vendSort, (a, b) => a.name.localeCompare(b.name)), [filtered, vendSort])
 
-  const totalPages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE))
-  const paged = sorted.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+  const totalPages = Math.max(1, Math.ceil(sorted.length / pageSize))
+  const paged = sorted.slice((page - 1) * pageSize, page * pageSize)
 
   const openAdd = () => {
     setEditId(null)
     setForm({ ...EMPTY_FORM, tenantId, group: normalGroups[0]?.name ?? '' })
+    fe.reset()
     setShowForm(true)
   }
 
@@ -101,6 +110,7 @@ export default function VendorsPage({ vendors, groups, onUpdate, onGroupsUpdate,
     setEditId(v.id)
     const { id: _id, ...rest } = v
     setForm(rest)
+    fe.reset()
     setShowForm(true)
     setShowDetail(null)
   }
@@ -108,10 +118,21 @@ export default function VendorsPage({ vendors, groups, onUpdate, onGroupsUpdate,
   const closeForm = () => { setShowForm(false); setFormFullPage(false) }
 
   const handleSave = () => {
+    if (!fe.validate({
+      code:  !form.code.trim() && 'Code is required.',
+      name:  !form.name.trim() && 'Name is required.',
+      phone: !!form.phone.trim() && !isPhone(form.phone.trim()) && 'Enter a 10-digit phone number.',
+      email: !!form.email.trim() && !EMAIL_RE.test(form.email.trim()) && 'Enter a valid email address.',
+      gstNo: !!form.gstNo.trim() && !GST_RE.test(form.gstNo.trim().toUpperCase()) && 'GST must be 15-char format (e.g. 33AABCS0001N1Z2).',
+    })) return
     const result = editId === null
       ? VendorService.addVendor(vendors, form)
       : VendorService.updateVendor(vendors, editId, form)
-    if (!result.ok) { onError(result.error); return }
+    if (!result.ok) {
+      if (/already exists/i.test(result.error)) fe.setErrors({ code: result.error })
+      else onError(result.error)
+      return
+    }
     onUpdate(result.data)
     if (editId === null) {
       const created = result.data.find(v => v.tenantId === tenantId && v.code === form.code)
@@ -142,26 +163,8 @@ export default function VendorsPage({ vendors, groups, onUpdate, onGroupsUpdate,
 
   return (
     <div className="module-card">
-      {/* Tab nav bar */}
-      <div className="coa-tab-nav" style={{ marginBottom: showSummary && activeTab === 'vendors' && tenanted.length > 0 ? '0.15rem' : '0.5rem', alignItems: 'center' }}>
-        <button className={`coa-tab-btn${activeTab === 'vendors' ? ' active' : ''}`} onClick={() => setActiveTab('vendors')}>
-          <Truck size={14}/> Vendors
-        </button>
-        <button className={`coa-tab-btn${activeTab === 'groups' ? ' active' : ''}`} onClick={() => setActiveTab('groups')}>
-          <Tag size={14}/> Groups
-        </button>
-        {activeTab === 'vendors' && tenanted.length > 0 && (
-        <span
-          onClick={() => setShowSummary(v => !v)}
-          title={showSummary ? 'Hide summary' : 'Show summary'}
-          style={{ marginLeft: 'auto', flexShrink: 0, cursor: 'pointer', display: 'flex', alignItems: 'center', padding: '0 4px', color: showSummary ? '#4f46e5' : '#cbd5e1' }}
-        >
-          <BarChart2 size={15} strokeWidth={2.5}/>
-        </span>
-        )}
-      </div>
       {/* Summary strip */}
-      {activeTab === 'vendors' && tenanted.length > 0 && showSummary && (
+      {activeTab === 'vendors' && tenanted.length > 0 && (
       <div className="summary-strip" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '3px 12px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 6, marginBottom: '0.2rem', flexWrap: 'wrap' }}>
         <span style={{ fontSize: '0.7rem', fontWeight: 600, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.06em', whiteSpace: 'nowrap', flexShrink: 0 }}>Summary</span>
         <span style={{ width: 1, height: 12, background: '#e2e8f0', flexShrink: 0 }}/>
@@ -190,13 +193,14 @@ export default function VendorsPage({ vendors, groups, onUpdate, onGroupsUpdate,
           canWrite={canWrite}
           tenantId={tenantId}
           onGroupsUpdate={onGroupsUpdate}
+          onReloadGroups={onReloadGroups}
           onError={onError}
           onSuccess={onSuccess}
-          onGroupClick={(groupName) => { setGroupFilter(groupName); setActiveTab('vendors') }}
+          onGroupClick={(groupName) => { setGroupFilter(groupName); setShowDeleted(false); setActiveTab('vendors') }}
         />
       )}
       {activeTab === 'vendors' && (<>
-      {tenanted.length === 0 && (
+      {tenanted.length === 0 && !showDeleted && (
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '3rem 1rem', gap: '1rem' }}>
           <div style={{ width: 64, height: 64, borderRadius: '50%', background: '#fefce8', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             <Truck size={28} style={{ color: '#ca8a04' }}/>
@@ -205,14 +209,34 @@ export default function VendorsPage({ vendors, groups, onUpdate, onGroupsUpdate,
             <div style={{ fontWeight: 700, fontSize: '1.05rem', color: '#1e293b', marginBottom: '0.35rem' }}>No vendors yet</div>
             <div style={{ fontSize: '0.82rem', color: '#64748b' }}>Add your first vendor to get started</div>
           </div>
-          {canWrite && <button className="coa-btn-primary" onClick={openAdd} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}><Plus size={14}/> Add First Vendor</button>}
+          <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', justifyContent: 'center' }}>
+            {canWrite && <button className="coa-btn-primary" onClick={openAdd} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}><Plus size={14}/> Add First Vendor</button>}
+            <ShowDeletedToggle on={false} onToggle={() => setShowDeleted(true)} noun="vendors"/>
+          </div>
         </div>
       )}
-      {tenanted.length > 0 && (<>
+      {showDeleted && (<>
+        <div className="coa-toolbar" style={{ justifyContent: 'flex-end' }}>
+          <ShowDeletedToggle on onToggle={() => setShowDeleted(false)} noun="vendors"/>
+        </div>
+        <DeletedRecords<Vendor>
+          endpoint="/vendors" tenantId={tenantId} noun="vendors" canWrite={canWrite}
+          label={v => v.name}
+          columns={[
+            { label: 'Code', render: v => <code style={{ fontSize: '0.75rem' }}>{v.code}</code> },
+            { label: 'Name', render: v => <span style={{ fontWeight: 600 }}>{v.name}</span> },
+            { label: 'Contact', render: v => v.contact || '—' },
+            { label: 'Phone', render: v => v.phone || '—' },
+          ]}
+          onRestored={() => onReload?.()}
+          onSuccess={onSuccess} onError={onError}
+        />
+      </>)}
+      {tenanted.length > 0 && !showDeleted && (<>
       <div className="coa-toolbar">
         <div className="coa-search-wrap" style={{ flex: '1 1 180px', minWidth: 140 }}>
           <Search size={14} className="coa-search-icon"/>
-          <input className="coa-search" placeholder="Search code, name, contact, email…" value={search}
+          <input maxLength={100} className="coa-search" placeholder="Search code, name, contact, email…" value={search}
             onChange={e => { setSearch(e.target.value); setPage(1) }}/>
         </div>
         <select className="coa-filter-select" value={statusFilter} onChange={e => { setStatus(e.target.value as typeof statusFilter); setPage(1) }}>
@@ -226,17 +250,18 @@ export default function VendorsPage({ vendors, groups, onUpdate, onGroupsUpdate,
         </select>
         <div className="coa-date-range">
           <CalendarDays size={13} style={{ color: '#94a3b8', flexShrink: 0 }}/>
-          <input type="date" className="coa-date-range-input" value={dateFrom}
-            onChange={e => { setDateFrom(e.target.value); setPage(1) }} title="From date"/>
+          <input max={fromMax(dateTo)} type="date" className="coa-date-range-input" value={dateFrom}
+            onChange={e => { setDateFrom(clampFrom(e.target.value, dateTo)); setPage(1) }} title="From date"/>
           <span className="coa-date-range-sep">–</span>
-          <input type="date" className="coa-date-range-input" value={dateTo}
-            onChange={e => { setDateTo(e.target.value); setPage(1) }} title="To date"/>
+          <input min={dateFrom || undefined} max={localToday()} type="date" className="coa-date-range-input" value={dateTo}
+            onChange={e => { setDateTo(clampTo(e.target.value, dateFrom)); setPage(1) }} title="To date"/>
           {(dateFrom || dateTo) && (
             <button className="coa-date-range-clear" onClick={() => { setDateFrom(''); setDateTo(''); setPage(1) }} title="Clear">
               <X size={11}/>
             </button>
           )}
         </div>
+        <ShowDeletedToggle on={false} onToggle={() => setShowDeleted(true)} noun="vendors"/>
         {canWrite && <button className="coa-btn-primary" style={{ flexShrink: 0 }} onClick={openAdd}><Plus size={14}/> Add Vendor</button>}
       </div>
 
@@ -305,6 +330,7 @@ export default function VendorsPage({ vendors, groups, onUpdate, onGroupsUpdate,
 
       {/* Pagination */}
       <div className="coa-pagination">
+        <RowsSelect value={pageSize} onChange={n => { setPageSize(n); setPage(1) }}/>
         <span className="coa-pagination-info">
           Page {page} of {totalPages} · {sorted.length} vendor{sorted.length !== 1 ? 's' : ''}
         </span>
@@ -391,12 +417,12 @@ export default function VendorsPage({ vendors, groups, onUpdate, onGroupsUpdate,
         const formTitle = editId === null ? 'Add Vendor' : 'Edit Vendor'
         const formBody = (
           <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2, 1fr)' }}>
-            <label className="coa-label">Code *<input className="coa-input" value={form.code} onChange={e => set('code', e.target.value)} placeholder="e.g. V005"/></label>
-            <label className="coa-label">Name *<input className="coa-input" value={form.name} onChange={e => set('name', e.target.value)} placeholder="Vendor company name"/></label>
-            <label className="coa-label">Contact Person<input className="coa-input" value={form.contact} onChange={e => set('contact', e.target.value)} placeholder="Primary contact name"/></label>
-            <label className="coa-label">Phone<input className="coa-input" value={form.phone} onChange={e => set('phone', e.target.value)} placeholder="+91-XXXXXXXXXX"/></label>
-            <label className="coa-label">Email<input className="coa-input" type="email" value={form.email} onChange={e => set('email', e.target.value)} placeholder="contact@vendor.com"/></label>
-            <label className="coa-label">GST No.<input className="coa-input" value={form.gstNo} onChange={e => set('gstNo', e.target.value)} placeholder="GSTIN (optional)"/></label>
+            <label className="coa-label">Code <span className="req">*</span><input maxLength={40} className={fe.cls('code', 'coa-input')} value={form.code} onChange={e => set('code', e.target.value)} placeholder="e.g. V005"/><FieldError msg={fe.errors.code}/></label>
+            <label className="coa-label">Name <span className="req">*</span><input maxLength={120} className={fe.cls('name', 'coa-input')} value={form.name} onChange={e => set('name', e.target.value)} placeholder="Vendor company name"/><FieldError msg={fe.errors.name}/></label>
+            <label className="coa-label">Contact Person<input maxLength={120} className="coa-input" value={form.contact} onChange={e => set('contact', e.target.value)} placeholder="Primary contact name"/></label>
+            <label className="coa-label">Phone<PhoneInput className={fe.cls('phone', 'coa-input')} value={form.phone} onChange={e => set('phone', e.target.value)}/><FieldError msg={fe.errors.phone}/></label>
+            <label className="coa-label">Email<input maxLength={120} className={fe.cls('email', 'coa-input')} type="email" value={form.email} onChange={e => set('email', e.target.value)} placeholder="contact@vendor.com"/><FieldError msg={fe.errors.email}/></label>
+            <label className="coa-label">GST No.<input maxLength={15} className={fe.cls('gstNo', 'coa-input')} value={form.gstNo} onChange={e => set('gstNo', e.target.value)} placeholder="GSTIN (optional)"/><FieldError msg={fe.errors.gstNo}/></label>
             <label className="coa-label">Group
               <select className="coa-input" value={form.group} onChange={e => set('group', e.target.value)}>
                 <option value="">— No Group —</option>
@@ -413,7 +439,7 @@ export default function VendorsPage({ vendors, groups, onUpdate, onGroupsUpdate,
                 <option>Active</option><option>Inactive</option>
               </select>
             </label>
-            <label className="coa-label" style={{ gridColumn: '1 / -1' }}>Address<input className="coa-input" value={form.address} onChange={e => set('address', e.target.value)} placeholder="Full address"/></label>
+            <label className="coa-label" style={{ gridColumn: '1 / -1' }}>Address<input maxLength={2000} className="coa-input" value={form.address} onChange={e => set('address', e.target.value)} placeholder="Full address"/></label>
           </div>
         )
         const formFooter = (
@@ -463,7 +489,7 @@ export default function VendorsPage({ vendors, groups, onUpdate, onGroupsUpdate,
               <button className="coa-modal-close" onClick={() => setConfirmDelete(null)}><X size={16}/></button>
             </div>
             <div className="coa-modal-body">
-              <p>Delete <strong>{confirmDelete.name}</strong> ({confirmDelete.code})? This cannot be undone.</p>
+              <p>Delete <strong>{confirmDelete.name}</strong> ({confirmDelete.code})? You can restore it later from <b>Show Deleted</b>.</p>
             </div>
             <div className="coa-modal-footer">
               <button className="coa-btn-outline" onClick={() => setConfirmDelete(null)}>Cancel</button>
@@ -495,15 +521,18 @@ type VendorGroupTabProps = {
   canWrite: boolean
   tenantId: number
   onGroupsUpdate: (g: VendorGroupDef[]) => void
+  onReloadGroups?: () => void
   onError: (msg: string) => void
   onSuccess: (msg: string) => void
   onGroupClick: (groupName: string) => void
 }
 
-function VendorGroupsTab({ groups, allGroups, vendors, canWrite, tenantId, onGroupsUpdate, onError, onSuccess, onGroupClick }: VendorGroupTabProps) {
+function VendorGroupsTab({ groups, allGroups, vendors, canWrite, tenantId, onGroupsUpdate, onReloadGroups, onError, onSuccess, onGroupClick }: VendorGroupTabProps) {
+  const [showDeleted, setShowDeleted] = useState(false)
   const [showForm, setShowForm]     = useState(false)
   const [editId, setEditId]         = useState<number | null>(null)
   const [form, setForm]             = useState<VendorGroupFormDraft>({ ...EMPTY_GROUP, tenantId })
+  const fe = useFieldErrors(form)
   const [confirmDel, setConfirmDel] = useState<VendorGroupDef | null>(null)
 
   const { sort: grpSort, onSort: onGrpSort } = useTableSort<'name' | 'paymentTerms' | 'creditLimit' | 'minPurchaseValue' | 'count'>('name', 'asc')
@@ -518,16 +547,18 @@ function VendorGroupsTab({ groups, allGroups, vendors, canWrite, tenantId, onGro
     (a, b) => a.name.localeCompare(b.name),
   ), [groupsWithCount, grpSort])
 
-  const openAdd = () => { setEditId(null); setForm({ ...EMPTY_GROUP, tenantId }); setShowForm(true) }
+  const openAdd = () => { setEditId(null); setForm({ ...EMPTY_GROUP, tenantId }); fe.reset(); setShowForm(true) }
   const openEdit = (g: VendorGroupDef) => {
     setEditId(g.id)
     const { id: _, ...rest } = g
     setForm({ ...rest, groupType: rest.groupType ?? ((rest.minPurchaseValue ?? 0) > 0 ? 'auto' : 'normal') })
+    fe.reset()
     setShowForm(true)
   }
   const closeForm = () => setShowForm(false)
 
   const handleSave = () => {
+    if (!fe.validate({ name: !form.name.trim() && 'Group name is required.' })) return
     const payload: VendorGroupFormDraft = {
       ...form,
       groupType: form.groupType ?? 'normal',
@@ -536,7 +567,11 @@ function VendorGroupsTab({ groups, allGroups, vendors, canWrite, tenantId, onGro
     const result = editId === null
       ? VendorService.addVendorGroup(allGroups, payload)
       : VendorService.updateVendorGroup(allGroups, editId, payload)
-    if (!result.ok) { onError(result.error); return }
+    if (!result.ok) {
+      if (/already exists/i.test(result.error)) fe.setErrors({ name: result.error })
+      else onError(result.error)
+      return
+    }
     onGroupsUpdate(result.data)
     onSuccess(editId === null ? `Group "${form.name}" added` : `Group "${form.name}" updated`)
     closeForm()
@@ -550,9 +585,11 @@ function VendorGroupsTab({ groups, allGroups, vendors, canWrite, tenantId, onGro
     setConfirmDel(null)
   }
 
+  const { paged: pagedGroups, pager: pagerGroups } = usePagedRows(sortedGroups, 'group')
+
   return (
     <>
-      {groups.length === 0 && (
+      {groups.length === 0 && !showDeleted && (
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '3rem 1rem', gap: '1rem' }}>
           <div style={{ width: 64, height: 64, borderRadius: '50%', background: '#eff6ff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             <Tag size={28} style={{ color: '#3b82f6' }}/>
@@ -561,15 +598,35 @@ function VendorGroupsTab({ groups, allGroups, vendors, canWrite, tenantId, onGro
             <div style={{ fontWeight: 700, fontSize: '1.05rem', color: '#1e293b', marginBottom: '0.35rem' }}>No vendor groups yet</div>
             <div style={{ fontSize: '0.82rem', color: '#64748b' }}>Organise your vendors by creating a group first</div>
           </div>
-          {canWrite && <button className="coa-btn-primary" onClick={openAdd} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}><Plus size={14}/> Add First Group</button>}
+          <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', justifyContent: 'center' }}>
+            {canWrite && <button className="coa-btn-primary" onClick={openAdd} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}><Plus size={14}/> Add First Group</button>}
+            <ShowDeletedToggle on={false} onToggle={() => setShowDeleted(true)} noun="vendor groups"/>
+          </div>
         </div>
       )}
-      {groups.length > 0 && (<>
+      {showDeleted && (<>
+        <div className="coa-toolbar" style={{ justifyContent: 'flex-end' }}>
+          <ShowDeletedToggle on onToggle={() => setShowDeleted(false)} noun="vendor groups"/>
+        </div>
+        <DeletedRecords<VendorGroupDef>
+          endpoint="/vendors/groups" tenantId={tenantId} noun="vendor groups" canWrite={canWrite}
+          label={g => g.name}
+          columns={[
+            { label: 'Group Name', render: g => <span className="badge" style={{ background: g.color + '20', color: g.color, border: 'none', fontWeight: 600 }}>{g.name}</span> },
+            { label: 'Default Payment Terms', render: g => g.paymentTerms },
+            { label: 'Default Credit Limit', align: 'right', render: g => `₹${Number(g.creditLimit || 0).toLocaleString('en-IN')}` },
+          ]}
+          onRestored={() => onReloadGroups?.()}
+          onSuccess={onSuccess} onError={onError}
+        />
+      </>)}
+      {groups.length > 0 && !showDeleted && (<>
       {/* Groups toolbar */}
       <div className="coa-toolbar">
-        <span style={{ fontSize: '0.8rem', color: '#64748b' }}>{groups.length} group{groups.length !== 1 ? 's' : ''} configured</span>
+        <span style={{ fontSize: '0.8rem', color: '#64748b', marginRight: 'auto' }}>{groups.length} group{groups.length !== 1 ? 's' : ''} configured</span>
+        <ShowDeletedToggle on={false} onToggle={() => setShowDeleted(true)} noun="vendor groups"/>
         {canWrite && (
-          <button className="coa-btn-primary" style={{ marginLeft: 'auto' }} onClick={openAdd}><Plus size={14}/> Add Group</button>
+          <button className="coa-btn-primary" onClick={openAdd}><Plus size={14}/> Add Group</button>
         )}
       </div>
 
@@ -591,7 +648,7 @@ function VendorGroupsTab({ groups, allGroups, vendors, canWrite, tenantId, onGro
           <tbody>
             {sortedGroups.length === 0 ? (
               <tr><td colSpan={canWrite ? 8 : 7} style={{ textAlign: 'center', padding: '2rem', color: '#94a3b8' }}>No groups defined. Add one to get started.</td></tr>
-            ) : sortedGroups.map(g => {
+            ) : pagedGroups.map(g => {
               const count = g.count
               return (
                 <tr key={g.id}>
@@ -637,6 +694,7 @@ function VendorGroupsTab({ groups, allGroups, vendors, canWrite, tenantId, onGro
           </tbody>
         </table>
       </div>
+      {pagerGroups}
       </>)}
 
       {/* Add/Edit Group modal */}
@@ -651,8 +709,9 @@ function VendorGroupsTab({ groups, allGroups, vendors, canWrite, tenantId, onGro
               <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2, 1fr)', gap: '0.85rem 1rem' }}>
                 {/* Group Name */}
                 <label className="coa-label" style={{ gridColumn: '1 / -1' }}>
-                  Group Name *
-                  <input className="coa-input" value={form.name} onChange={e => setForm(p => ({ ...p, name: e.target.value }))} placeholder="e.g. Premium"/>
+                  Group Name <span className="req">*</span>
+                  <input maxLength={80} className={fe.cls('name', 'coa-input')} value={form.name} onChange={e => setForm(p => ({ ...p, name: e.target.value }))} placeholder="e.g. Premium"/>
+                  <FieldError msg={fe.errors.name}/>
                 </label>
 
                 {/* Group Type card toggle */}
@@ -729,7 +788,7 @@ function VendorGroupsTab({ groups, allGroups, vendors, canWrite, tenantId, onGro
                 {/* Description */}
                 <label className="coa-label" style={{ gridColumn: '1 / -1' }}>
                   Description
-                  <input className="coa-input" value={form.description} onChange={e => setForm(p => ({ ...p, description: e.target.value }))} placeholder="Optional description"/>
+                  <input maxLength={2000} className="coa-input" value={form.description} onChange={e => setForm(p => ({ ...p, description: e.target.value }))} placeholder="Optional description"/>
                 </label>
               </div>
             </div>
@@ -750,7 +809,7 @@ function VendorGroupsTab({ groups, allGroups, vendors, canWrite, tenantId, onGro
               <button className="coa-modal-close" onClick={() => setConfirmDel(null)}><X size={16}/></button>
             </div>
             <div className="coa-modal-body">
-              <p>Delete group <strong>{confirmDel.name}</strong>? This cannot be undone.</p>
+              <p>Delete group <strong>{confirmDel.name}</strong>? You can restore it later from <b>Show Deleted</b>.</p>
             </div>
             <div className="coa-modal-footer">
               <button className="coa-btn-outline" onClick={() => setConfirmDel(null)}>Cancel</button>

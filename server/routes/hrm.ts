@@ -18,6 +18,7 @@ import pool from '../db.js'
 import { authenticate } from '../middleware/auth.js'
 import { toCamel } from '../lib/transform.js'
 import { RuleError, nextDocNo, sqlDate } from '../lib/sales-rules.js'
+import { assertSafeUpload } from '../lib/fileCheck.js'
 import { tenantToday } from '../lib/tenantTime.js'
 import {
   hrSettings, monthSheets, isMonth, balances, checkLeave, markLeaveAttendance, clearLeaveAttendance,
@@ -207,6 +208,8 @@ router.delete('/salaries/:sid', WRITE, async (req, res) => {
 
 // Documents (kept in the database; 5 MB each)
 const DOC_TYPES = /^(application\/pdf|image\/(png|jpeg|webp)|application\/msword|application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document)$/
+/** MIME → the extension whose signature the content must carry (see lib/fileCheck.ts) */
+const DOC_EXT: Record<string, string> = { 'application/pdf': 'pdf', 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'application/msword': 'doc', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx' }
 router.get('/employees/:id/documents', READ, async (req, res) => {
   const { rows } = await pool.query('SELECT id, name, doc_type, mime, size, uploaded_by, created_at FROM employee_documents WHERE tenant_id = $1 AND employee_id = $2 ORDER BY created_at DESC', [req.user!.tenantId, id(req.params.id)])
   res.json(rows.map(toCamel))
@@ -219,6 +222,7 @@ router.post('/employees/:id/documents', WRITE, async (req, res) => {
   const buf = Buffer.from(String(b.data ?? ''), 'base64')
   if (!buf.length) throw new RuleError('The file is empty.')
   if (buf.length > 5 * 1024 * 1024) throw new RuleError('Files can be up to 5 MB.')
+  assertSafeUpload(buf, DOC_EXT[mime])
   const { rows: [e] } = await pool.query('SELECT 1 FROM employees WHERE tenant_id = $1 AND id = $2', [t, eid])
   if (!e) { res.status(404).json({ error: 'Employee not found' }); return }
   const { rows: [d] } = await pool.query(
@@ -229,7 +233,9 @@ router.post('/employees/:id/documents', WRITE, async (req, res) => {
 router.get('/documents/:docId/file', READ, async (req, res) => {
   const { rows: [d] } = await pool.query('SELECT name, mime, content FROM employee_documents WHERE tenant_id = $1 AND id = $2', [req.user!.tenantId, id(req.params.docId)])
   if (!d) { res.status(404).json({ error: 'Not found' }); return }
-  res.setHeader('Content-Type', d.mime)
+  res.setHeader('Content-Type', DOC_TYPES.test(d.mime) ? d.mime : 'application/octet-stream')
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'")
   res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(d.name)}"`)
   res.send(d.content)
 })

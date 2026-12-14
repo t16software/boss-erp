@@ -8,6 +8,7 @@ import type { AppTheme, ModuleKey, Tenant } from '../../types'
 import * as TenantService from '../../services/tenant.service'
 import { THEME_PRESETS } from '../../services/themes'
 import { api } from '../../services/api'
+import { useFieldErrors, FieldError, GST_RE } from '../shared/fieldErrors'
 import { loadHostBranding } from '../../services/branding'
 import TenantUsersPanel, { type TenantSummary } from './TenantUsersPanel'
 import TenantControlsPanel from './TenantControlsPanel'
@@ -52,6 +53,7 @@ export default function TenantConfigPage({
     subdomain: tenant.subdomain ?? '',
   })
   const [savingOverview, setSavingOverview] = useState(false)
+  const fe = useFieldErrors(form)
   const [baseDomain, setBaseDomain] = useState<string | null>(null)
   useEffect(() => { loadHostBranding().then(b => setBaseDomain(b.baseDomain)) }, [])
 
@@ -59,6 +61,10 @@ export default function TenantConfigPage({
     setForm(p => ({ ...p, [k]: v }))
 
   const saveOverview = async () => {
+    if (!fe.validate({
+      name:  !form.name.trim() && 'Company name is required.',
+      gstNo: !!form.gstNo.trim() && !GST_RE.test(form.gstNo.trim().toUpperCase()) && 'GST must be 15-char format (e.g. 33AABCS0001N1Z2).',
+    })) return
     setSavingOverview(true)
     let next = form
     // The subdomain is checked by the server (format, reserved, taken) before anything else is saved
@@ -69,7 +75,7 @@ export default function TenantConfigPage({
         next = { ...form, subdomain: saved.subdomain ?? '' }
         setForm(next)
       } catch (err) {
-        onError(err instanceof Error ? err.message : 'Could not change the subdomain')
+        fe.setErrors({ subdomain: err instanceof Error ? err.message : 'Could not change the subdomain' })
         setSavingOverview(false)
         return
       }
@@ -208,14 +214,14 @@ export default function TenantConfigPage({
           <div className="tc-form-grid">
             <label className="coa-label">
               Tenant Code
-              <input className="coa-input" value={form.code} disabled
+              <input maxLength={20} className="coa-input" value={form.code} disabled
                 style={{ background: '#f8fafc', color: '#94a3b8', cursor: 'not-allowed' }} />
             </label>
             <label className="coa-label">
               Company Name <span className="req">*</span>
-              <input className="coa-input" value={form.name}
+              <input maxLength={120} className={fe.cls('name', 'coa-input')} value={form.name}
                 onChange={e => setField('name', e.target.value)} placeholder="Company name" />
-            </label>
+            <FieldError msg={fe.errors.name}/></label>
             <label className="coa-label">
               Currency
               <select className="coa-input" value={form.currency}
@@ -232,24 +238,24 @@ export default function TenantConfigPage({
             </label>
             <label className="coa-label">
               GST No.
-              <input className="coa-input" value={form.gstNo}
+              <input maxLength={15} className={fe.cls('gstNo', 'coa-input')} value={form.gstNo}
                 onChange={e => setField('gstNo', e.target.value)} placeholder="GSTIN (optional)" />
-            </label>
+            <FieldError msg={fe.errors.gstNo}/></label>
             {tenant.id !== 1 && (
               <label className="coa-label">
                 Sign-in address (subdomain)
-                <input className="coa-input" value={form.subdomain ?? ''} maxLength={40}
+                <input className={fe.cls('subdomain', 'coa-input')} value={form.subdomain ?? ''} maxLength={40}
                   onChange={e => setField('subdomain', e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))} placeholder="e.g. acme" />
                 <small style={{ color: '#64748b', fontWeight: 400 }}>
                   {form.subdomain
                     ? <>Opens at <b>{form.subdomain}.{baseDomain ?? 'localhost'}</b>{baseDomain ? '' : ' (set APP_BASE_DOMAIN on the server for your real domain)'}</>
                     : 'No own address — this organisation signs in on the main page'}
                 </small>
-              </label>
+              <FieldError msg={fe.errors.subdomain}/></label>
             )}
             <label className="coa-label">
               Created At
-              <input className="coa-input" value={tenant.createdAt} disabled
+              <input maxLength={40} className="coa-input" value={tenant.createdAt} disabled
                 style={{ background: '#f8fafc', color: '#94a3b8', cursor: 'not-allowed' }} />
             </label>
           </div>
@@ -304,7 +310,7 @@ export default function TenantConfigPage({
                   </label>
                   <label className="cfg-theme-color-row">
                     <span>Brand Name</span>
-                    <input type="text" placeholder="Acme Corp" value={brandName}
+                    <input maxLength={120} type="text" placeholder="Acme Corp" value={brandName}
                       onChange={e => setBrandName(e.target.value)} className="cfg-brand-text-input" />
                   </label>
                 </div>
@@ -462,7 +468,7 @@ export default function TenantConfigPage({
 
             {/* Search + filter */}
             <div className="tma-toolbar">
-              <input className="tma-search" type="search" placeholder="Search modules…" value={modQuery} onChange={e => setModQuery(e.target.value)} aria-label="Search modules"/>
+              <input maxLength={100} className="tma-search" type="search" placeholder="Search modules…" value={modQuery} onChange={e => setModQuery(e.target.value)} aria-label="Search modules"/>
               <div className="tma-filter" role="tablist" aria-label="Show">
                 {filters.map(f => (
                   <button key={f.key} type="button" role="tab" aria-selected={modFilter === f.key}

@@ -197,7 +197,7 @@ export default function StickerPrintPage() {
             <div style={{ position: 'relative', marginBottom: 12 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, border: '1.5px solid #e2e8f0', borderRadius: 8, padding: '7px 10px', background: '#f8fafc' }}>
                 <Search size={13} color="#94a3b8"/>
-                <input
+                <input maxLength={100}
                   ref={searchRef}
                   value={search}
                   onChange={e => { setSearch(e.target.value); setShowDropdown(true) }}

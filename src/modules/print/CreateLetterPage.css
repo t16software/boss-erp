@@ -261,3 +261,6 @@ textarea.lt-input { resize: vertical; line-height: 1.55; }
 /* Letter sheet embedded in another page (Templates editor / card previews) */
 .lt.lt-embed { height: auto; display: block; background: transparent; }
 .lt-embed .lt-sheet { margin: 0; box-shadow: none; }
+
+/* Saved letters list inside the standard modal */
+.coa-modal .lt-drawer-list { flex: none; max-height: min(60vh, 520px); }

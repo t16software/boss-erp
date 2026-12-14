@@ -17,7 +17,9 @@ import { useEffect, useState, type ReactNode } from 'react'
 import type { AppUser } from '../../types'
 import { useShell } from '../../contexts/ShellContext'
 import { api } from '../../services/api'
-import { localToday } from '../../services/dates'
+import { csvCell } from '../../services/csv'
+import { localToday, fromMax, clampFrom, clampTo } from '../../services/dates'
+import { multiBranch } from '../../services/branchScope'
 
 interface Props { activeUser: AppUser; gstEnabled?: boolean }
 type ReportTab = 'sales' | 'purchases' | 'inventory' | 'finance' | 'customers' | 'vendors' | 'gst'
@@ -136,12 +138,12 @@ export default function ReportsPage({ gstEnabled = true }: Props) {
           </select>
         </label>
         <label className="rpt-filter rpt-filter--date">From
-          <input type="date" value={filters.from} max={filters.to} onChange={e => setFilters(f => ({ ...f, preset: 'custom', from: e.target.value || f.from }))}/>
+          <input max={fromMax(filters.to)} type="date" value={filters.from} onChange={e => setFilters(f => ({ ...f, preset: 'custom', from: clampFrom(e.target.value, filters.to) || f.from }))}/>
         </label>
         <label className="rpt-filter rpt-filter--date">To
-          <input type="date" value={filters.to} min={filters.from} onChange={e => setFilters(f => ({ ...f, preset: 'custom', to: e.target.value || f.to }))}/>
+          <input min={filters.from || undefined} max={localToday()} type="date" value={filters.to} onChange={e => setFilters(f => ({ ...f, preset: 'custom', to: clampTo(e.target.value, filters.from) || f.to }))}/>
         </label>
-        {tab !== 'inventory' && (
+        {tab !== 'inventory' && multiBranch() && (
           <label className="rpt-filter"><GitBranch size={14}/>
             <select value={filters.branch} onChange={e => setFilters(f => ({ ...f, branch: e.target.value }))} aria-label="Branch">
               <option value="">All branches</option>
@@ -673,7 +675,7 @@ function GstView({ d, cmp }: { d: ReportData; cmp: boolean }) {
 
 /* ─── CSV export: KPIs then every table of the report ────────────────────── */
 function downloadCsv(tab: ReportTab, d: ReportData) {
-  const esc = (v: unknown) => { const s = v === null || v === undefined ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s }
+  const esc = csvCell
   const lines: string[] = [`${TABS.find(t => t.key === tab)?.label} report`, `Period,${d.period.from},to,${d.period.to}`, `Previous period,${d.period.prevFrom},to,${d.period.prevTo}`, '', 'KPI,Current,Previous']
   for (const [k, [c, p]] of Object.entries(d.kpis)) lines.push([k, c, p].map(esc).join(','))
   const tables = Object.entries(d).filter(([k, v]) => Array.isArray(v) && k !== 'balanceSheet' && (v as Row[]).length && typeof (v as Row[])[0] === 'object')

@@ -2,8 +2,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Plus, Pencil, Trash2, Check, CheckCheck, Gauge, LogIn, LogOut, SatelliteDish, MapPin } from 'lucide-react'
 import { api } from '../../services/api'
-import { Badge, Modal, Pagination, PAGE_SIZE, Segmented, errMsg, fmtDateTime } from '../travel/travelUi'
+import { useFieldErrors, FieldError } from '../shared/fieldErrors'
+import { Badge, Modal, Pagination, Segmented, errMsg, fmtDateTime } from '../travel/travelUi'
 import FleetMap, { type MapZone } from './FleetMap'
+import { usePageSize } from '../shared/tableUtils'
 
 type Alert = { id: number; vehicleId: number | null; regNo: string | null; driverId: number | null; tripId: number | null; kind: 'overspeed' | 'geofence_enter' | 'geofence_exit'; message: string; lat: number | null; lng: number | null; speed: number | null; createdAt: string; acknowledgedAt: string | null; acknowledgedBy: string | null }
 type Silent = { vehicleId: number; regNo: string; lastSeen: string | null; tripNo: string }
@@ -20,6 +22,7 @@ const parseLatLng = (s: string) => { const m = s.match(/(-?\d{1,2}\.\d+)\s*,\s*(
 type Props = { canWrite: boolean; live: LivePos[]; onSuccess: (m: string) => void; onError: (m: string) => void; onAlertsChanged?: (open: number) => void }
 
 export default function FleetAlerts({ canWrite, live, onSuccess, onError, onAlertsChanged }: Props) {
+  const [pageSize, setPageSize] = usePageSize()
   const [view, setView] = useState<'alerts' | 'zones' | 'settings'>('alerts')
   const [alerts, setAlerts] = useState<Alert[]>([])
   const [silent, setSilent] = useState<Silent[]>([])
@@ -50,7 +53,7 @@ export default function FleetAlerts({ canWrite, live, onSuccess, onError, onAler
   const fAlerts = useMemo(() => alerts.filter(a => kind === 'All' || a.kind === kind), [alerts, kind])
   const open = alerts.filter(a => !a.acknowledgedAt).length
   const list = view === 'alerts' ? fAlerts : zones
-  const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE))
+  const totalPages = Math.max(1, Math.ceil(list.length / pageSize))
 
   const ack = async (id?: number) => {
     try { await api.post(id ? `/fleet/alerts/${id}/ack` : '/fleet/alerts/ack-all', {}); if (!id) onSuccess('All alerts acknowledged'); await loadAlerts() }
@@ -60,11 +63,16 @@ export default function FleetAlerts({ canWrite, live, onSuccess, onError, onAler
   // ── Zone form ───────────────────────────────────────────────────────────────
   const [zForm, setZForm] = useState<{ name: string; lat: string; lng: string; radiusM: string; alertEnter: boolean; alertExit: boolean; active: boolean } | null>(null)
   const [zEdit, setZEdit] = useState<number | null>(null)
+  const zFe = useFieldErrors(zForm)
   const [zDel, setZDel] = useState<Zone | null>(null)
   const [saving, setSaving] = useState(false)
   const saveZone = async () => {
     if (!zForm) return
-    if (!zForm.name.trim()) { onError('Zone name is required'); return }
+    if (!zFe.validate({
+      name:    !zForm.name.trim() && 'Zone name is required.',
+      radiusM: !(Number(zForm.radiusM) > 0) && 'Enter the radius in metres.',
+      lat:     (!zForm.lat || !zForm.lng) && 'Paste the centre as “lat, lng” or pick a vehicle.',
+    })) return
     setSaving(true)
     try {
       const body = { ...zForm, lat: Number(zForm.lat), lng: Number(zForm.lng), radiusM: Number(zForm.radiusM) }
@@ -121,7 +129,7 @@ export default function FleetAlerts({ canWrite, live, onSuccess, onError, onAler
           <thead><tr><th>When</th><th>Vehicle</th><th>Alert</th><th style={{ textAlign: 'center' }}>Status</th>{canWrite && <th style={{ textAlign: 'center' }}>Actions</th>}</tr></thead>
           <tbody>
             {fAlerts.length === 0 && <tr><td colSpan={5} className="coa-empty-row">{loading ? 'Loading…' : showAll ? 'No alerts yet.' : '✓ No open alerts.'}</td></tr>}
-            {fAlerts.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map(a => {
+            {fAlerts.slice((page - 1) * pageSize, page * pageSize).map(a => {
               const k = KIND[a.kind], Icon = k.icon
               return (
                 <tr key={a.id} style={a.acknowledgedAt ? { opacity: 0.6 } : undefined}>
@@ -140,7 +148,7 @@ export default function FleetAlerts({ canWrite, live, onSuccess, onError, onAler
           </tbody>
         </table>
       </div>
-      <Pagination page={page} total={totalPages} count={fAlerts.length} noun="alert" onPage={setPage}/>
+      <Pagination pageSize={pageSize} onPageSize={setPageSize} page={page} total={totalPages} count={fAlerts.length} noun="alert" onPage={setPage}/>
     </>)}
 
     {view === 'zones' && (<>
@@ -154,7 +162,7 @@ export default function FleetAlerts({ canWrite, live, onSuccess, onError, onAler
           <thead><tr><th>Zone</th><th>Centre</th><th style={{ textAlign: 'right' }}>Radius</th><th>Alert On</th><th style={{ textAlign: 'center' }}>Status</th>{canWrite && <th style={{ textAlign: 'center' }}>Actions</th>}</tr></thead>
           <tbody>
             {zones.length === 0 && <tr><td colSpan={6} className="coa-empty-row">No zones yet — add your office yard or airport.</td></tr>}
-            {zones.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map(z => (
+            {zones.slice((page - 1) * pageSize, page * pageSize).map(z => (
               <tr key={z.id}>
                 <td style={{ fontWeight: 600 }}>{z.name}</td>
                 <td style={{ fontSize: '0.78rem', color: '#475569', fontFamily: 'monospace' }}>{z.lat.toFixed(5)}, {z.lng.toFixed(5)}</td>
@@ -172,7 +180,7 @@ export default function FleetAlerts({ canWrite, live, onSuccess, onError, onAler
           </tbody>
         </table>
       </div>
-      <Pagination page={page} total={totalPages} count={zones.length} noun="zone" onPage={setPage}/>
+      <Pagination pageSize={pageSize} onPageSize={setPageSize} page={page} total={totalPages} count={zones.length} noun="zone" onPage={setPage}/>
     </>)}
 
     {view === 'settings' && (
@@ -194,11 +202,12 @@ export default function FleetAlerts({ canWrite, live, onSuccess, onError, onAler
         <button className="coa-btn-primary" disabled={saving} onClick={() => void saveZone()}>{saving ? 'Saving…' : zEdit ? 'Update' : 'Add Zone'}</button>
       </>}>
         <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
-          <label>Zone Name <span className="req">*</span><input value={zForm.name} onChange={e => setZForm({ ...zForm, name: e.target.value })} placeholder="Office yard"/></label>
-          <label>Radius (metres)<input type="number" min={50} max={100000} value={zForm.radiusM} onChange={e => setZForm({ ...zForm, radiusM: e.target.value })}/></label>
-          <label className="coa-form-full">Centre — paste “lat, lng” from Google Maps
-            <input value={zForm.lat && zForm.lng ? `${zForm.lat}, ${zForm.lng}` : ''} placeholder="13.0827, 80.2707"
-              onChange={e => { const p = parseLatLng(e.target.value); setZForm(p ? { ...zForm, ...p } : { ...zForm, lat: '', lng: '' }) }}/></label>
+          <label>Zone Name <span className="req">*</span><input maxLength={80} className={zFe.cls('name')} value={zForm.name} onChange={e => setZForm({ ...zForm, name: e.target.value })} placeholder="Office yard"/><FieldError msg={zFe.errors.name}/></label>
+          <label>Radius (metres) <span className="req">*</span><input className={zFe.cls('radiusM')} type="number" min={50} max={100000} value={zForm.radiusM} onChange={e => setZForm({ ...zForm, radiusM: e.target.value })}/><FieldError msg={zFe.errors.radiusM}/></label>
+          <label className="coa-form-full">Centre — paste “lat, lng” from Google Maps <span className="req">*</span>
+            <input maxLength={60} className={zFe.cls('lat')} value={zForm.lat && zForm.lng ? `${zForm.lat}, ${zForm.lng}` : ''} placeholder="13.0827, 80.2707"
+              onChange={e => { const p = parseLatLng(e.target.value); setZForm(p ? { ...zForm, ...p } : { ...zForm, lat: '', lng: '' }) }}/>
+            <FieldError msg={zFe.errors.lat}/></label>
           {located.length > 0 && (
             <label className="coa-form-full">…or use a vehicle's current position
               <select value="" onChange={e => { const v = located.find(x => x.regNo === e.target.value); if (v) setZForm({ ...zForm, lat: String(v.lastLat), lng: String(v.lastLng) }) }}>
@@ -207,7 +216,7 @@ export default function FleetAlerts({ canWrite, live, onSuccess, onError, onAler
           )}
           <label className="trv-check"><input type="checkbox" checked={zForm.alertEnter} onChange={e => setZForm({ ...zForm, alertEnter: e.target.checked })}/> Alert when a vehicle enters</label>
           <label className="trv-check"><input type="checkbox" checked={zForm.alertExit} onChange={e => setZForm({ ...zForm, alertExit: e.target.checked })}/> Alert when a vehicle leaves</label>
-          <label className="trv-check"><input type="checkbox" checked={zForm.active} onChange={e => setZForm({ ...zForm, active: e.target.checked })}/> Active</label>
+          <label>Status<select value={zForm.active ? 'Active' : 'Inactive'} onChange={e => setZForm({ ...zForm, active: e.target.value === 'Active' })}><option>Active</option><option>Inactive</option></select></label>
         </div>
         {formZone.length > 0 && <div style={{ marginTop: '0.8rem' }}><FleetMap zones={formZone} height={240} fitKey={`${zForm.lat},${zForm.lng},${zForm.radiusM}`}/></div>}
       </Modal>

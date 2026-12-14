@@ -2,10 +2,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Plus, Search, Pencil, Trash2, Check, CheckCircle2, Ban, Ticket, Printer, Mail, FileText } from 'lucide-react'
 import { api } from '../../services/api'
+import { useFieldErrors, FieldError, EMAIL_RE, isPhone } from '../shared/fieldErrors'
 import { docAccent } from '../../services/docTemplates'
-import { Badge, CodeCell, INR, Modal, Pagination, PAGE_SIZE, CancelModal, DiscountPicker, NO_DISCOUNT, Segmented, errMsg, fmtDate } from './travelUi'
+import { Badge, CodeCell, INR, Modal, Pagination, CancelModal, DiscountPicker, NO_DISCOUNT, Segmented, errMsg, fmtDate } from './travelUi'
 import { printHtml, tourVoucherHtml } from './travelDocs'
 import EmailDocumentDialog from '../shared/EmailDocumentDialog'
+import PhoneInput from '../shared/PhoneInput'
+import { usePageSize } from '../shared/tableUtils'
 
 type Day = { day: number; title: string; details: string }
 export type Pkg = {
@@ -27,6 +30,7 @@ const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;
 type Props = { canWrite: boolean; companyName: string; onSuccess: (m: string) => void; onError: (m: string) => void }
 
 export default function TourPackages({ canWrite, companyName, onSuccess, onError }: Props) {
+  const [pageSize, setPageSize] = usePageSize()
   const [view, setView] = useState<'packages' | 'bookings'>('packages')
   const [pkgs, setPkgs] = useState<Pkg[]>([])
   const [bookings, setBookings] = useState<PkgBooking[]>([])
@@ -45,16 +49,16 @@ export default function TourPackages({ canWrite, companyName, onSuccess, onError
   const fPkgs = useMemo(() => pkgs.filter(p => (status === 'All' || (status === 'Active') === p.active) && (!q || [p.code, p.name, p.destination].some(s => s.toLowerCase().includes(q)))), [pkgs, status, q])
   const fBks = useMemo(() => bookings.filter(b => (status === 'All' || b.status === status) && (!q || [b.bookingNo, b.customerName, b.customerPhone, b.packageName].some(s => s.toLowerCase().includes(q)))), [bookings, status, q])
   const list = view === 'packages' ? fPkgs : fBks
-  const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE))
-  const slice = <T,>(l: T[]) => l.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+  const totalPages = Math.max(1, Math.ceil(list.length / pageSize))
+  const slice = <T,>(l: T[]) => l.slice((page - 1) * pageSize, page * pageSize)
 
   // ── Package form ────────────────────────────────────────────────────────────
   const [pForm, setPForm] = useState<typeof blankPkg | null>(null)
   const [pEdit, setPEdit] = useState<number | null>(null)
-  const [pErr, setPErr] = useState(false)
+  const pFe = useFieldErrors(pForm)
   const [saving, setSaving] = useState(false)
   const openPkg = (p?: Pkg) => {
-    setPEdit(p?.id ?? null); setPErr(false)
+    setPEdit(p?.id ?? null)
     setPForm(p ? { code: p.code, name: p.name, destination: p.destination, days: String(p.days), nights: String(p.nights), priceAdult: String(p.priceAdult), priceChild: String(p.priceChild),
       gstPct: String(p.gstPct), inclusions: p.inclusions, exclusions: p.exclusions, active: p.active, itinerary: p.itinerary.map(d => ({ title: d.title, details: d.details })) }
       : { ...blankPkg, itinerary: [{ title: '', details: '' }, { title: '', details: '' }, { title: '', details: '' }] })
@@ -69,7 +73,10 @@ export default function TourPackages({ canWrite, companyName, onSuccess, onError
   }
   const savePkg = async () => {
     if (!pForm) return
-    if (!pForm.code.trim() || !pForm.name.trim()) { setPErr(true); onError('Package code and name are required'); return }
+    if (!pFe.validate({
+      code: !pForm.code.trim() && 'Package code is required.',
+      name: !pForm.name.trim() && 'Package name is required.',
+    })) return
     setSaving(true)
     try {
       const saved = pEdit ? await api.put<Pkg>(`/travel/packages/${pEdit}`, pForm) : await api.post<Pkg>('/travel/packages', pForm)
@@ -85,7 +92,7 @@ export default function TourPackages({ canWrite, companyName, onSuccess, onError
 
   // ── Package booking form ────────────────────────────────────────────────────
   const [bForm, setBForm] = useState<typeof blankBk | null>(null)
-  const [bErr, setBErr] = useState(false)
+  const bFe = useFieldErrors(bForm)
   const pkgOf = (id: string | number | null) => pkgs.find(p => String(p.id) === String(id))
   const bPkg = pkgOf(bForm?.packageId ?? null)
   const bSubtotal = bPkg && bForm ? (Number(bForm.adults) || 0) * bPkg.priceAdult + (Number(bForm.children) || 0) * bPkg.priceChild : 0
@@ -106,7 +113,14 @@ export default function TourPackages({ canWrite, companyName, onSuccess, onError
   const bGst = bPkg ? Math.round((bSubtotal - bDiscount) * bPkg.gstPct) / 100 : 0
   const saveBk = async () => {
     if (!bForm) return
-    if (!bForm.packageId || !bForm.customerName.trim() || !bForm.travelDate) { setBErr(true); onError(!bForm.packageId ? 'Choose a package' : !bForm.customerName.trim() ? 'Customer name is required' : 'Travel date is required'); return }
+    if (!bFe.validate({
+      packageId:     !bForm.packageId && 'Choose a package.',
+      customerName:  !bForm.customerName.trim() && 'Customer name is required.',
+      customerPhone: !!bForm.customerPhone.trim() && !isPhone(bForm.customerPhone.trim()) && 'Enter a 10-digit phone number.',
+      customerEmail: !!bForm.customerEmail.trim() && !EMAIL_RE.test(bForm.customerEmail.trim()) && 'Enter a valid email address.',
+      travelDate:    !bForm.travelDate && 'Travel date is required.',
+      adults:        !(Number(bForm.adults) >= 1) && 'At least one adult.',
+    })) return
     setSaving(true)
     try {
       const saved = await api.post<PkgBooking>('/travel/package-bookings', { ...bForm, packageId: Number(bForm.packageId), discountValue: Number(bForm.discountValue) || 0 })
@@ -157,14 +171,14 @@ export default function TourPackages({ canWrite, companyName, onSuccess, onError
     <div className="coa-toolbar">
       <div className="coa-search-wrap" style={{ flex: '1 1 180px', minWidth: 140 }}>
         <Search size={14} className="coa-search-icon"/>
-        <input className="coa-search" placeholder={view === 'packages' ? 'Search code, package, destination…' : 'Search booking, customer, package…'} value={search} onChange={e => { setSearch(e.target.value); setPage(1) }}/>
+        <input maxLength={100} className="coa-search" placeholder={view === 'packages' ? 'Search code, package, destination…' : 'Search booking, customer, package…'} value={search} onChange={e => { setSearch(e.target.value); setPage(1) }}/>
       </div>
       <select className="coa-filter-select" value={status} onChange={e => { setStatus(e.target.value); setPage(1) }}>
         <option value="All">All Statuses</option>
         {(view === 'packages' ? ['Active', 'Inactive'] : ['Enquiry', 'Confirmed', 'Completed', 'Cancelled']).map(s => <option key={s}>{s}</option>)}
       </select>
       {canWrite && view === 'packages' && <button className="coa-btn-primary" style={{ flexShrink: 0 }} onClick={() => openPkg()}><Plus size={14}/> New Package</button>}
-      {canWrite && view === 'bookings' && <button className="coa-btn-primary" style={{ flexShrink: 0 }} disabled={!pkgs.some(p => p.active)} onClick={() => { setBErr(false); setBForm({ ...blankBk }) }}><Plus size={14}/> New Tour Booking</button>}
+      {canWrite && view === 'bookings' && <button className="coa-btn-primary" style={{ flexShrink: 0 }} disabled={!pkgs.some(p => p.active)} onClick={() => setBForm({ ...blankBk })}><Plus size={14}/> New Tour Booking</button>}
     </div>
 
     <div className="coa-table-wrap">
@@ -183,7 +197,7 @@ export default function TourPackages({ canWrite, companyName, onSuccess, onError
                 <td style={{ textAlign: 'center' }}><Badge s={p.active ? 'Active' : 'Inactive'}/></td>
                 <td className="coa-actions" style={{ justifyContent: 'center' }} onClick={e => e.stopPropagation()}>
                   <button className="coa-btn-edit" style={{ color: '#0891b2' }} title="Print itinerary" onClick={() => printItinerary(p)}><Printer size={13}/></button>
-                  {canWrite && p.active && <button className="coa-btn-edit" style={{ color: '#16a34a' }} title="Book this package" onClick={() => { setBErr(false); setBForm({ ...blankBk, packageId: String(p.id) }) }}><Ticket size={13}/></button>}
+                  {canWrite && p.active && <button className="coa-btn-edit" style={{ color: '#16a34a' }} title="Book this package" onClick={() => setBForm({ ...blankBk, packageId: String(p.id) })}><Ticket size={13}/></button>}
                   {canWrite && <button className="coa-btn-edit" title="Edit" onClick={() => openPkg(p)}><Pencil size={13}/></button>}
                   {canWrite && <button className="coa-btn-edit" style={{ color: '#dc2626' }} title="Delete" onClick={() => setConfirmDelete(p)}><Trash2 size={13}/></button>}
                 </td>
@@ -217,7 +231,7 @@ export default function TourPackages({ canWrite, companyName, onSuccess, onError
         </>)}
       </table>
     </div>
-    <Pagination page={page} total={totalPages} count={list.length} noun={view === 'packages' ? 'package' : 'booking'} onPage={setPage}/>
+    <Pagination pageSize={pageSize} onPageSize={setPageSize} page={page} total={totalPages} count={list.length} noun={view === 'packages' ? 'package' : 'booking'} onPage={setPage}/>
 
     {/* Package form */}
     {pForm && (
@@ -226,9 +240,9 @@ export default function TourPackages({ canWrite, companyName, onSuccess, onError
         <button className="coa-btn-primary" onClick={() => void savePkg()} disabled={saving}>{saving ? 'Saving…' : pEdit ? 'Update' : 'Add Package'}</button>
       </>}>
         <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(4,1fr)' }}>
-          <label>Code <span className="req">*</span><input value={pForm.code} onChange={e => setPForm({ ...pForm, code: e.target.value.toUpperCase() })} placeholder="OOTY3" style={pErr && !pForm.code.trim() ? { borderColor: '#fca5a5' } : undefined}/></label>
-          <label style={{ gridColumn: 'span 2' }}>Package Name <span className="req">*</span><input value={pForm.name} onChange={e => setPForm({ ...pForm, name: e.target.value })} placeholder="Ooty & Coonoor Getaway" style={pErr && !pForm.name.trim() ? { borderColor: '#fca5a5' } : undefined}/></label>
-          <label>Destination<input value={pForm.destination} onChange={e => setPForm({ ...pForm, destination: e.target.value })}/></label>
+          <label>Code <span className="req">*</span><input maxLength={20} value={pForm.code} onChange={e => setPForm({ ...pForm, code: e.target.value.toUpperCase() })} placeholder="OOTY3" className={pFe.cls('code')}/><FieldError msg={pFe.errors.code}/></label>
+          <label style={{ gridColumn: 'span 2' }}>Package Name <span className="req">*</span><input maxLength={120} value={pForm.name} onChange={e => setPForm({ ...pForm, name: e.target.value })} placeholder="Ooty & Coonoor Getaway" className={pFe.cls('name')}/><FieldError msg={pFe.errors.name}/></label>
+          <label>Destination<input maxLength={120} value={pForm.destination} onChange={e => setPForm({ ...pForm, destination: e.target.value })}/></label>
           <label>Days<input type="number" min={1} max={60} value={pForm.days} onChange={e => setDays(e.target.value)}/></label>
           <label>Nights<input type="number" min={0} max={60} value={pForm.nights} onChange={e => setPForm({ ...pForm, nights: e.target.value })}/></label>
           <label>Price / Adult (₹)<input type="number" min={0} value={pForm.priceAdult} onChange={e => setPForm({ ...pForm, priceAdult: e.target.value })}/></label>
@@ -243,16 +257,16 @@ export default function TourPackages({ canWrite, companyName, onSuccess, onError
               <div key={i} className="trv-itin-day">
                 <span className="trv-itin-no">Day {i + 1}</span>
                 <div className="trv-itin-fields">
-                  <input className="po-item-input" placeholder="Title, e.g. Chennai → Ooty" value={d.title} onChange={e => setPForm({ ...pForm, itinerary: pForm.itinerary.map((x, j) => j === i ? { ...x, title: e.target.value } : x) })}/>
-                  <textarea className="po-item-input" rows={2} placeholder="Plan for the day: sightseeing, meals, hotel…" value={d.details} onChange={e => setPForm({ ...pForm, itinerary: pForm.itinerary.map((x, j) => j === i ? { ...x, details: e.target.value } : x) })}/>
+                  <input maxLength={255} className="po-item-input" placeholder="Title, e.g. Chennai → Ooty" value={d.title} onChange={e => setPForm({ ...pForm, itinerary: pForm.itinerary.map((x, j) => j === i ? { ...x, title: e.target.value } : x) })}/>
+                  <textarea maxLength={2000} className="po-item-input" rows={2} placeholder="Plan for the day: sightseeing, meals, hotel…" value={d.details} onChange={e => setPForm({ ...pForm, itinerary: pForm.itinerary.map((x, j) => j === i ? { ...x, details: e.target.value } : x) })}/>
                 </div>
               </div>
             ))}
           </div>
         </div>
         <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)', marginTop: '0.75rem' }}>
-          <label>Inclusions <small style={{ fontWeight: 400, color: '#94a3b8' }}>one per line</small><textarea rows={4} value={pForm.inclusions} onChange={e => setPForm({ ...pForm, inclusions: e.target.value })} placeholder={'Hotel (2 nights)\nBreakfast\nAC cab for sightseeing'}/></label>
-          <label>Exclusions <small style={{ fontWeight: 400, color: '#94a3b8' }}>one per line</small><textarea rows={4} value={pForm.exclusions} onChange={e => setPForm({ ...pForm, exclusions: e.target.value })} placeholder={'Lunch & dinner\nEntry tickets'}/></label>
+          <label>Inclusions <small style={{ fontWeight: 400, color: '#94a3b8' }}>one per line</small><textarea maxLength={3000} rows={4} value={pForm.inclusions} onChange={e => setPForm({ ...pForm, inclusions: e.target.value })} placeholder={'Hotel (2 nights)\nBreakfast\nAC cab for sightseeing'}/></label>
+          <label>Exclusions <small style={{ fontWeight: 400, color: '#94a3b8' }}>one per line</small><textarea maxLength={3000} rows={4} value={pForm.exclusions} onChange={e => setPForm({ ...pForm, exclusions: e.target.value })} placeholder={'Lunch & dinner\nEntry tickets'}/></label>
         </div>
       </Modal>
     )}
@@ -265,20 +279,20 @@ export default function TourPackages({ canWrite, companyName, onSuccess, onError
       </>}>
         <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(3,1fr)' }}>
           <label className="coa-form-full">Package <span className="req">*</span>
-            <select value={bForm.packageId} onChange={e => setBForm({ ...bForm, packageId: e.target.value })} style={bErr && !bForm.packageId ? { borderColor: '#fca5a5' } : undefined}>
+            <select value={bForm.packageId} onChange={e => setBForm({ ...bForm, packageId: e.target.value })} className={bFe.cls('packageId')}>
               <option value="">Choose…</option>{pkgs.filter(p => p.active).map(p => <option key={p.id} value={p.id}>{p.code} · {p.name} ({p.days}D/{p.nights}N)</option>)}
-            </select></label>
-          <label>Customer <span className="req">*</span><input value={bForm.customerName} onChange={e => setBForm({ ...bForm, customerName: e.target.value })} style={bErr && !bForm.customerName.trim() ? { borderColor: '#fca5a5' } : undefined}/></label>
-          <label>Phone<input value={bForm.customerPhone} onChange={e => setBForm({ ...bForm, customerPhone: e.target.value })}/></label>
-          <label>Email<input value={bForm.customerEmail} onChange={e => setBForm({ ...bForm, customerEmail: e.target.value })}/></label>
-          <label>Travel Date <span className="req">*</span><input type="date" value={bForm.travelDate} onChange={e => setBForm({ ...bForm, travelDate: e.target.value })} style={bErr && !bForm.travelDate ? { borderColor: '#fca5a5' } : undefined}/></label>
-          <label>Adults<input type="number" min={1} value={bForm.adults} onChange={e => setBForm({ ...bForm, adults: e.target.value })}/></label>
+            </select><FieldError msg={bFe.errors.packageId}/></label>
+          <label>Customer <span className="req">*</span><input maxLength={120} value={bForm.customerName} onChange={e => setBForm({ ...bForm, customerName: e.target.value })} className={bFe.cls('customerName')}/><FieldError msg={bFe.errors.customerName}/></label>
+          <label>Phone<PhoneInput className={bFe.cls('customerPhone')} value={bForm.customerPhone} onChange={e => setBForm({ ...bForm, customerPhone: e.target.value })}/><FieldError msg={bFe.errors.customerPhone}/></label>
+          <label>Email<input maxLength={160} className={bFe.cls('customerEmail')} value={bForm.customerEmail} onChange={e => setBForm({ ...bForm, customerEmail: e.target.value })}/><FieldError msg={bFe.errors.customerEmail}/></label>
+          <label>Travel Date <span className="req">*</span><input type="date" value={bForm.travelDate} onChange={e => setBForm({ ...bForm, travelDate: e.target.value })} className={bFe.cls('travelDate')}/><FieldError msg={bFe.errors.travelDate}/></label>
+          <label>Adults<input type="number" min={1} className={bFe.cls('adults')} value={bForm.adults} onChange={e => setBForm({ ...bForm, adults: e.target.value })}/><FieldError msg={bFe.errors.adults}/></label>
           <label>Children<input type="number" min={0} value={bForm.children} onChange={e => setBForm({ ...bForm, children: e.target.value })}/></label>
           <label>Advance (₹)<input type="number" min={0} value={bForm.advance} onChange={e => setBForm({ ...bForm, advance: e.target.value })}/></label>
           <label>Status<select value={bForm.status} onChange={e => setBForm({ ...bForm, status: e.target.value })}><option>Enquiry</option><option>Confirmed</option></select></label>
           <DiscountPicker value={bForm} onChange={d => setBForm({ ...bForm, ...d })}
             hint={bForm.couponCode && coupon ? ('error' in coupon ? <span className="bad">{coupon.error}</span> : <span className="ok">✓ {coupon.label} — {INR(coupon.discount)} off</span>) : null}/>
-          <label className="coa-form-full">Notes<textarea rows={2} value={bForm.notes} onChange={e => setBForm({ ...bForm, notes: e.target.value })} placeholder="Room preference, pickup point, special requests…"/></label>
+          <label className="coa-form-full">Notes<textarea maxLength={1000} rows={2} value={bForm.notes} onChange={e => setBForm({ ...bForm, notes: e.target.value })} placeholder="Room preference, pickup point, special requests…"/></label>
         </div>
         {bPkg && (
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '0.2rem', fontSize: '0.83rem', color: '#475569', marginTop: '0.6rem' }}>

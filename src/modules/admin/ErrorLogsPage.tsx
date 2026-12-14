@@ -8,6 +8,7 @@ import {
   AlertOctagon, Server, Monitor, Building2, RefreshCw, Search, CheckCircle2, RotateCcw, Trash2, ChevronLeft, ChevronRight, X,
 } from 'lucide-react'
 import { api } from '../../services/api'
+import { usePageSize, RowsSelect } from '../shared/tableUtils'
 import '../shared/DashboardPage.css'   // standard headline cards (db-stat)
 
 type ErrorRow = {
@@ -19,7 +20,6 @@ type ErrorRow = {
 type Summary = { open: number; openServer: number; openBrowser: number; last24h: number; tenants: number; resolved: number; latest: string | null }
 type Status = 'open' | 'resolved' | 'all'
 
-const PAGE = 25
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—')
 function ago(iso: string) {
   const m = Math.round((Date.now() - Date.parse(iso)) / 60000)
@@ -41,6 +41,7 @@ export default function ErrorLogsPage({ onError, onSuccess }: { onError: (m: str
   const [q, setQ] = useState('')
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = usePageSize(25)
   const [openId, setOpenId] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
   const [tenants, setTenants] = useState<{ id: number; name: string }[]>([])
@@ -49,7 +50,7 @@ export default function ErrorLogsPage({ onError, onSuccess }: { onError: (m: str
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const p = new URLSearchParams({ status, limit: String(PAGE), offset: String((page - 1) * PAGE) })
+      const p = new URLSearchParams({ status, limit: String(pageSize), offset: String((page - 1) * pageSize) })
       if (source) p.set('source', source)
       if (tenant) p.set('tenantId', tenant)
       if (query) p.set('q', query)
@@ -60,7 +61,7 @@ export default function ErrorLogsPage({ onError, onSuccess }: { onError: (m: str
       setRows(list.rows); setTotal(list.total); setSummary(sum)
     } catch (e) { onError(errText(e)) }
     finally { setLoading(false) }
-  }, [status, source, tenant, query, page, onError])
+  }, [status, source, tenant, query, page, pageSize, onError])
   useEffect(() => { void load() }, [load])
   useEffect(() => { api.get<{ id: number; name: string }[]>('/tenants').then(t => setTenants(Array.isArray(t) ? t : [])).catch(() => {}) }, [])
   // Search as you type (short pause)
@@ -85,7 +86,7 @@ export default function ErrorLogsPage({ onError, onSuccess }: { onError: (m: str
     finally { setBusy(false) }
   }
 
-  const pages = Math.max(1, Math.ceil(total / PAGE))
+  const pages = Math.max(1, Math.ceil(total / pageSize))
   const cards = [
     { tone: 'rose', icon: <AlertOctagon size={16}/>, label: 'Open errors', value: summary?.open ?? '—', sub: summary?.latest ? `Latest ${ago(summary.latest)}` : 'Nothing logged yet' },
     { tone: 'amber', icon: <RefreshCw size={16}/>, label: 'Occurrences (24 h)', value: summary?.last24h ?? '—', sub: 'Times an error happened today' },
@@ -124,7 +125,7 @@ export default function ErrorLogsPage({ onError, onSuccess }: { onError: (m: str
       <div className="coa-toolbar">
         <div className="coa-search-wrap" style={{ flex: '1 1 220px', minWidth: 180 }}>
           <Search size={14} className="coa-search-icon"/>
-          <input className="coa-search" value={q} onChange={e => setQ(e.target.value)} placeholder="Search message, path, user, code…"/>
+          <input maxLength={100} className="coa-search" value={q} onChange={e => setQ(e.target.value)} placeholder="Search message, path, user, code…"/>
         </div>
         <select className="coa-filter-select" value={source} onChange={e => { setSource(e.target.value); setPage(1) }} aria-label="Source">
           <option value="">Server &amp; browser</option><option value="server">Server</option><option value="browser">Browser</option>
@@ -192,6 +193,7 @@ export default function ErrorLogsPage({ onError, onSuccess }: { onError: (m: str
       </div>
 
       <div className="coa-pagination">
+        <RowsSelect value={pageSize} onChange={n => { setPageSize(n); setPage(1) }}/>
         <span className="coa-pagination-info">Page {page} of {pages} · {total} entr{total === 1 ? 'y' : 'ies'}</span>
         <div className="coa-pagination-controls">
           <button className="coa-pg-btn" onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1}><ChevronLeft size={14}/></button>

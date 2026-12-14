@@ -6,6 +6,7 @@ import * as TenantService from '../../services/tenant.service'
 import ExtensionsPage from '../extensions/ExtensionsPage'
 import { THEME_PRESETS } from '../../services/themes'
 import { api } from '../../services/api'
+import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import { readLogo, LOGO_SHAPE_HINT } from '../../services/logo'
 
 type Props = {
@@ -99,6 +100,7 @@ export default function ConfigPage({ config, onChange, featureFlags, onToggleFla
   const [otSaving, setOtSaving]           = useState(false)
   const [otDeleting, setOtDeleting]       = useState<number | null>(null)
   const [otFormError, setOtFormError]     = useState('')
+  const otFe = useFieldErrors(otForm)
   const [otFormOpen, setOtFormOpen]       = useState(false)
 
   const loadOrgTypes = async () => {
@@ -120,19 +122,19 @@ export default function ConfigPage({ config, onChange, featureFlags, onToggleFla
   const openNew = () => {
     setEditingOt(null)
     setOtForm({ name:'', description:'', icon:'Building2', defaultModules:[], isActive:true })
-    setOtFormError('')
+    setOtFormError(''); otFe.reset()
     setOtFormOpen(true)
   }
   const openEdit = (ot: OrgTypeConfig) => {
     setEditingOt(ot)
     setOtForm({ name:ot.name, description:ot.description, icon:ot.icon, defaultModules:[...ot.defaultModules], isActive:ot.isActive })
-    setOtFormError('')
+    setOtFormError(''); otFe.reset()
     setOtFormOpen(true)
   }
   const cancelOt = () => { setEditingOt(null); setOtFormError(''); setOtFormOpen(false) }
 
   const saveOt = async () => {
-    if (!otForm.name.trim()) { setOtFormError('Name is required'); return }
+    if (!otFe.validate({ name: !otForm.name.trim() && 'Name is required.' })) return
     setOtSaving(true); setOtFormError('')
     try {
       if (editingOt) {
@@ -216,10 +218,10 @@ export default function ConfigPage({ config, onChange, featureFlags, onToggleFla
           </div>
           <form className="settings-grid" onSubmit={e => e.preventDefault()}>
             <label>Fiscal Year
-              <input value={config.fiscalYear} onChange={e => onChange({ ...config, fiscalYear: e.target.value })} />
+              <input maxLength={20} value={config.fiscalYear} onChange={e => onChange({ ...config, fiscalYear: e.target.value })} />
             </label>
             <label>Base Currency
-              <input value={config.baseCurrency} onChange={e => onChange({ ...config, baseCurrency: e.target.value.toUpperCase() })} />
+              <input maxLength={10} value={config.baseCurrency} onChange={e => onChange({ ...config, baseCurrency: e.target.value.toUpperCase() })} />
             </label>
             <label>Timezone
               <select value={config.timezone} onChange={e => onChange({ ...config, timezone: e.target.value })}>
@@ -388,7 +390,7 @@ export default function ConfigPage({ config, onChange, featureFlags, onToggleFla
                   </label>
                   <label className="cfg-theme-color-row">
                     <span>Brand Name</span>
-                    <input type="text" placeholder="Acme Corp" value={tenantBrandName} onChange={e => setTenantBrandName(e.target.value)} className="cfg-brand-text-input" />
+                    <input maxLength={100} type="text" placeholder="Acme Corp" value={tenantBrandName} onChange={e => setTenantBrandName(e.target.value)} className="cfg-brand-text-input" />
                   </label>
                   <button
                     className="cfg-theme-apply-btn"
@@ -594,7 +596,7 @@ export default function ConfigPage({ config, onChange, featureFlags, onToggleFla
           <div className="cfg-security-search-row">
             <div className="cfg-security-input-wrap">
               <Search size={14} className="cfg-security-search-icon" />
-              <input
+              <input maxLength={100}
                 className="cfg-security-input"
                 type="text"
                 placeholder="Search by name or email…"
@@ -688,14 +690,15 @@ export default function ConfigPage({ config, onChange, featureFlags, onToggleFla
             <div className="cfg-ot-form">
               <div className="cfg-ot-form-row">
                 <div className="cfg-ot-field">
-                  <label className="cfg-ot-label">Name *</label>
-                  <input className="cfg-ot-input" value={otForm.name}
+                  <label className="cfg-ot-label">Name <span className="req">*</span></label>
+                  <input maxLength={100} className={otFe.cls('name', 'cfg-ot-input')} value={otForm.name}
                     onChange={e => setOtForm(p => ({ ...p, name: e.target.value }))}
                     placeholder="e.g. Retail" />
+                  <FieldError msg={otFe.errors.name}/>
                 </div>
                 <div className="cfg-ot-field cfg-ot-field--desc">
                   <label className="cfg-ot-label">Description</label>
-                  <input className="cfg-ot-input" value={otForm.description}
+                  <input maxLength={2000} className="cfg-ot-input" value={otForm.description}
                     onChange={e => setOtForm(p => ({ ...p, description: e.target.value }))}
                     placeholder="Short description shown on signup card" />
                 </div>
@@ -706,13 +709,14 @@ export default function ConfigPage({ config, onChange, featureFlags, onToggleFla
                     {ICON_OPTIONS.map(ic => <option key={ic} value={ic}>{ic}</option>)}
                   </select>
                 </div>
-                <div className="cfg-ot-field cfg-ot-field--active">
-                  <label className="cfg-ot-label">Active on Signup</label>
-                  <label className="cfg-ot-toggle">
-                    <input type="checkbox" checked={otForm.isActive}
-                      onChange={e => setOtForm(p => ({ ...p, isActive: e.target.checked }))} />
-                    <span className="cfg-ot-toggle-track" />
-                  </label>
+                <div className="cfg-ot-field cfg-ot-field--icon">
+                  <label className="cfg-ot-label">Status</label>
+                  <select className="cfg-ot-input" value={otForm.isActive ? 'Active' : 'Inactive'}
+                    onChange={e => setOtForm(p => ({ ...p, isActive: e.target.value === 'Active' }))}
+                    title="Only Active types are offered on the sign-up page">
+                    <option>Active</option>
+                    <option>Inactive</option>
+                  </select>
                 </div>
               </div>
 

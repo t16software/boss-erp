@@ -6,14 +6,13 @@
  */
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
-  Plus, X, Search, Pencil, Trash2, Target, UserPlus, Users, CalendarCheck,
-  ChevronLeft, ChevronRight, UserCheck, CheckCircle2, Circle, AlertCircle, Link2, Radio, BarChart3,
-} from 'lucide-react'
+  Plus, X, Search, Pencil, Trash2, ChevronLeft, ChevronRight, UserCheck, CheckCircle2, Circle, AlertCircle, Link2, } from 'lucide-react'
 import type { CrmLeadStatus, CrmDealStage, CrmActivityType } from '../../types'
 import type { CrmTab } from '../../contexts/ShellContext'
 import { api } from '../../services/api'
+import { useFieldErrors, FieldError, EMAIL_RE, isPhone } from '../shared/fieldErrors'
 import { localToday } from '../../services/dates'
-import { useTableSort, applySortFilter, SortTh } from '../shared/tableUtils'
+import { useTableSort, applySortFilter, SortTh, usePageSize, RowsSelect } from '../shared/tableUtils'
 import {
   type Lead, type Deal, type Contact, type Activity, type CustomerRef, type DealPriority, type LeadChannel,
   LEAD_STATUSES, DEAL_STAGES, ACTIVITY_TYPES, SOURCES, PRIORITIES, LEAD_COLORS, TYPE_COLORS, PRIORITY_COLORS,
@@ -22,6 +21,7 @@ import {
 import { PipelineBoard, DealPage, WonDialog, LostDialog } from './PipelineBoard'
 import { LeadCapturePanel, SourceMark } from './LeadCapture'
 import { CrmReports } from './CrmReports'
+import PhoneInput from '../shared/PhoneInput'
 
 type Props = {
   canWrite: boolean
@@ -36,16 +36,7 @@ type Props = {
   onError: (msg: string) => void
 }
 
-const TABS: { key: CrmTab; label: string; icon: ReactNode }[] = [
-  { key: 'pipeline', label: 'Pipeline', icon: <Target size={14}/> },
-  { key: 'leads', label: 'Leads', icon: <UserPlus size={14}/> },
-  { key: 'contacts', label: 'Contacts', icon: <Users size={14}/> },
-  { key: 'activities', label: 'Activities', icon: <CalendarCheck size={14}/> },
-  { key: 'capture', label: 'Lead Capture', icon: <Radio size={14}/> },
-  { key: 'reports', label: 'Reports', icon: <BarChart3 size={14}/> },
-]
 const ENDPOINT: Record<CrmTab, string> = { pipeline: 'deals', leads: 'leads', contacts: 'contacts', activities: 'activities', capture: 'channels', reports: '' }
-const PAGE_SIZE = 10
 
 type LeadForm = Omit<Lead, 'id' | 'createdAt'> & { id?: number }
 type DealForm = Omit<Deal, 'id' | 'createdAt' | 'closedAt' | 'expectedCloseDate' | 'customerId'> & { id?: number; expectedCloseDate: string }
@@ -68,6 +59,7 @@ function pageNums(cur: number, total: number): (number | '…')[] {
 }
 
 export default function CrmPage({ canWrite, activeTab, onTabChange, customers = [], onCustomerCreated, userName = '', onSuccess, onError }: Props) {
+  const [pageSize, setPageSize] = usePageSize()
   const [localTab, setLocalTab] = useState<CrmTab>('pipeline')
   const tab = activeTab ?? localTab
   const setTab = (t: CrmTab) => {
@@ -92,6 +84,8 @@ export default function CrmPage({ canWrite, activeTab, onTabChange, customers = 
   const [dealForm, setDealForm] = useState<DealForm | null>(null)
   const [contactForm, setContactForm] = useState<ContactForm | null>(null)
   const [actForm, setActForm] = useState<ActivityForm | null>(null)
+  const leadFe = useFieldErrors(leadForm), dealFe = useFieldErrors(dealForm)
+  const contactFe = useFieldErrors(contactForm), actFe = useFieldErrors(actForm)
   const [convert, setConvert] = useState<{ lead: Lead; createDeal: boolean; dealTitle: string; value: number } | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<{ tab: CrmTab; id: number; name: string } | null>(null)
   const [openDealId, setOpenDealId] = useState<number | null>(null)
@@ -205,9 +199,9 @@ export default function CrmPage({ canWrite, activeTab, onTabChange, customers = 
   const dealRows = deals.filter(d => (filter === 'All' || d.priority === filter) && has(d.title, d.company, d.contactName, d.assignedTo))
 
   const rows = tab === 'leads' ? leadRows : tab === 'contacts' ? contactRows : tab === 'activities' ? actRows : []
-  const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE))
+  const totalPages = Math.max(1, Math.ceil(rows.length / pageSize))
   const cur = Math.min(page, totalPages)
-  const paged = <T,>(list: T[]) => list.slice((cur - 1) * PAGE_SIZE, cur * PAGE_SIZE)
+  const paged = <T,>(list: T[]) => list.slice((cur - 1) * pageSize, cur * pageSize)
 
   const openAdd = () => {
     if (tab === 'pipeline') setDealForm(blankDeal())
@@ -223,12 +217,6 @@ export default function CrmPage({ canWrite, activeTab, onTabChange, customers = 
 
   return (
     <div className="module-card crm">
-      {/* Tab nav (shown in the sidebar instead in Workspace mode) */}
-      <div className="coa-tab-nav" style={{ alignItems: 'center' }}>
-        {TABS.map(t => (
-          <button key={t.key} className={`coa-tab-btn${tab === t.key ? ' active' : ''}`} onClick={() => setTab(t.key)}>{t.icon} {t.label}</button>
-        ))}
-      </div>
 
       {loadError ? (
         <div className="crm-error"><AlertCircle size={16}/> {loadError}<button className="coa-btn-outline" onClick={() => void load()}>Try again</button></div>
@@ -237,7 +225,7 @@ export default function CrmPage({ canWrite, activeTab, onTabChange, customers = 
       {tab !== 'capture' && tab !== 'reports' && !(tab === 'pipeline' && openDeal) && <div className="coa-toolbar">
         <div className="coa-search-wrap" style={{ flex: '1 1 200px', minWidth: 160 }}>
           <Search size={14} className="coa-search-icon"/>
-          <input className="coa-search" value={search} onChange={e => { setSearch(e.target.value); setPage(1) }}
+          <input maxLength={100} className="coa-search" value={search} onChange={e => { setSearch(e.target.value); setPage(1) }}
             placeholder={tab === 'pipeline' ? 'Search deal, company, contact…' : tab === 'activities' ? 'Search subject, related to, owner…' : 'Search name, company, email, phone…'}/>
         </div>
         {filterOptions && (
@@ -395,6 +383,7 @@ export default function CrmPage({ canWrite, activeTab, onTabChange, customers = 
       {/* Pagination (tables) */}
       {(tab === 'leads' || tab === 'contacts' || tab === 'activities') && (
         <div className="coa-pagination">
+          <RowsSelect value={pageSize} onChange={n => { setPageSize(n); setPage(1) }}/>
           <span className="coa-pagination-info">Page {cur} of {totalPages} · {rows.length} {tab === 'leads' ? 'lead' : tab === 'contacts' ? 'contact' : 'activit'}{tab === 'activities' ? (rows.length === 1 ? 'y' : 'ies') : rows.length === 1 ? '' : 's'}</span>
           <div className="coa-pagination-controls">
             <button className="coa-pg-btn" onClick={() => setPage(1)} disabled={cur === 1} title="First">«</button>
@@ -413,34 +402,37 @@ export default function CrmPage({ canWrite, activeTab, onTabChange, customers = 
       {/* ── Forms ── */}
       {leadForm && (
         <FormModal title={leadForm.id ? 'Edit Lead' : 'Add Lead'} saving={saving} onClose={() => setLeadForm(null)}
-          onSave={() => void save('leads', { id: leadForm.id, name: leadForm.name, company: leadForm.company, email: leadForm.email, phone: leadForm.phone, source: leadForm.source, status: leadForm.status, assignedTo: leadForm.assignedTo, notes: leadForm.notes, campaign: leadForm.campaign ?? '', message: leadForm.message ?? '' }, 'Lead', upsert(setLeads), () => setLeadForm(null))}>
-          <label className="coa-label">Name *<input className="coa-input" value={leadForm.name} onChange={e => setLeadForm({ ...leadForm, name: e.target.value })} placeholder="Contact person" autoFocus/></label>
-          <label className="coa-label">Company *<input className="coa-input" value={leadForm.company} onChange={e => setLeadForm({ ...leadForm, company: e.target.value })} placeholder="Company name"/></label>
-          <label className="coa-label">Email<input className="coa-input" type="email" value={leadForm.email} onChange={e => setLeadForm({ ...leadForm, email: e.target.value })} placeholder="name@company.com"/></label>
-          <label className="coa-label">Phone<input className="coa-input" value={leadForm.phone} onChange={e => setLeadForm({ ...leadForm, phone: e.target.value })} placeholder="+91-XXXXXXXXXX"/></label>
+          onSave={() => leadFe.validate({
+            name: !leadForm.name.trim() && 'Name is required.', company: !leadForm.company.trim() && 'Company is required.',
+            email: !!leadForm.email.trim() && !EMAIL_RE.test(leadForm.email.trim()) && 'Enter a valid email address.', phone: !!leadForm.phone.trim() && !isPhone(leadForm.phone.trim()) && 'Enter a 10-digit phone number.',
+          }) && void save('leads', { id: leadForm.id, name: leadForm.name, company: leadForm.company, email: leadForm.email, phone: leadForm.phone, source: leadForm.source, status: leadForm.status, assignedTo: leadForm.assignedTo, notes: leadForm.notes, campaign: leadForm.campaign ?? '', message: leadForm.message ?? '' }, 'Lead', upsert(setLeads), () => setLeadForm(null))}>
+          <label className="coa-label">Name <span className="req">*</span><input maxLength={120} className={leadFe.cls('name', 'coa-input')} value={leadForm.name} onChange={e => setLeadForm({ ...leadForm, name: e.target.value })} placeholder="Contact person" autoFocus/><FieldError msg={leadFe.errors.name}/></label>
+          <label className="coa-label">Company <span className="req">*</span><input maxLength={160} className={leadFe.cls('company', 'coa-input')} value={leadForm.company} onChange={e => setLeadForm({ ...leadForm, company: e.target.value })} placeholder="Company name"/><FieldError msg={leadFe.errors.company}/></label>
+          <label className="coa-label">Email<input maxLength={200} className={leadFe.cls('email', 'coa-input')} type="email" value={leadForm.email} onChange={e => setLeadForm({ ...leadForm, email: e.target.value })} placeholder="name@company.com"/><FieldError msg={leadFe.errors.email}/></label>
+          <label className="coa-label">Phone<PhoneInput className={leadFe.cls('phone', 'coa-input')} value={leadForm.phone} onChange={e => setLeadForm({ ...leadForm, phone: e.target.value })}/><FieldError msg={leadFe.errors.phone}/></label>
           <label className="coa-label">Source<select className="coa-input" value={leadForm.source} onChange={e => setLeadForm({ ...leadForm, source: e.target.value })}>{SOURCES.map(s => <option key={s}>{s}</option>)}</select></label>
           <label className="coa-label">Status<select className="coa-input" value={leadForm.status} onChange={e => setLeadForm({ ...leadForm, status: e.target.value as CrmLeadStatus })}>{LEAD_STATUSES.map(s => <option key={s}>{s}</option>)}</select></label>
-          <label className="coa-label">Campaign<input className="coa-input" value={leadForm.campaign ?? ''} onChange={e => setLeadForm({ ...leadForm, campaign: e.target.value })} placeholder="e.g. Diwali sale – Instagram"/></label>
-          <label className="coa-label">Assigned To<input className="coa-input" list="crm-owner-list" value={leadForm.assignedTo} onChange={e => setLeadForm({ ...leadForm, assignedTo: e.target.value })} placeholder="Sales person"/></label>
+          <label className="coa-label">Campaign<input maxLength={160} className="coa-input" value={leadForm.campaign ?? ''} onChange={e => setLeadForm({ ...leadForm, campaign: e.target.value })} placeholder="e.g. Diwali sale – Instagram"/></label>
+          <label className="coa-label">Assigned To<input maxLength={120} className="coa-input" list="crm-owner-list" value={leadForm.assignedTo} onChange={e => setLeadForm({ ...leadForm, assignedTo: e.target.value })} placeholder="Sales person"/></label>
           <datalist id="crm-owner-list">{owners.map(o => <option key={o} value={o}/>)}</datalist>
-          <label className="coa-label full">Their message<textarea className="coa-input" rows={2} value={leadForm.message ?? ''} onChange={e => setLeadForm({ ...leadForm, message: e.target.value })} placeholder="What they asked for"/></label>
-          <label className="coa-label full">Notes<textarea className="coa-input" rows={2} value={leadForm.notes} onChange={e => setLeadForm({ ...leadForm, notes: e.target.value })}/></label>
+          <label className="coa-label full">Their message<textarea maxLength={2000} className="coa-input" rows={2} value={leadForm.message ?? ''} onChange={e => setLeadForm({ ...leadForm, message: e.target.value })} placeholder="What they asked for"/></label>
+          <label className="coa-label full">Notes<textarea maxLength={2000} className="coa-input" rows={2} value={leadForm.notes} onChange={e => setLeadForm({ ...leadForm, notes: e.target.value })}/></label>
         </FormModal>
       )}
       {dealForm && (
         <FormModal title={dealForm.id ? 'Edit Deal' : 'Add Deal'} saving={saving} onClose={() => setDealForm(null)}
-          onSave={() => void save('deals', { ...dealForm, expectedCloseDate: dealForm.expectedCloseDate || null, lostReason: dealForm.stage === 'Closed Lost' ? dealForm.lostReason : '' }, 'Deal', upsert(setDeals, fixDeal), () => setDealForm(null))}>
-          <label className="coa-label full">Title *<input className="coa-input" value={dealForm.title} onChange={e => setDealForm({ ...dealForm, title: e.target.value })} placeholder="e.g. Office furniture for new branch" autoFocus/></label>
-          <label className="coa-label">Contact<input className="coa-input" list="crm-contacts" value={dealForm.contactName} onChange={e => {
+          onSave={() => dealFe.validate({ title: !dealForm.title.trim() && 'Title is required.' }) && void save('deals', { ...dealForm, expectedCloseDate: dealForm.expectedCloseDate || null, lostReason: dealForm.stage === 'Closed Lost' ? dealForm.lostReason : '' }, 'Deal', upsert(setDeals, fixDeal), () => setDealForm(null))}>
+          <label className="coa-label full">Title <span className="req">*</span><input maxLength={200} className={dealFe.cls('title', 'coa-input')} value={dealForm.title} onChange={e => setDealForm({ ...dealForm, title: e.target.value })} placeholder="e.g. Office furniture for new branch" autoFocus/><FieldError msg={dealFe.errors.title}/></label>
+          <label className="coa-label">Contact<input maxLength={120} className="coa-input" list="crm-contacts" value={dealForm.contactName} onChange={e => {
             const c = contacts.find(x => x.name === e.target.value)
             setDealForm({ ...dealForm, contactName: e.target.value, company: c && !dealForm.company ? c.company : dealForm.company })
           }}/></label>
-          <label className="coa-label">Company<input className="coa-input" value={dealForm.company} onChange={e => setDealForm({ ...dealForm, company: e.target.value })}/></label>
+          <label className="coa-label">Company<input maxLength={160} className="coa-input" value={dealForm.company} onChange={e => setDealForm({ ...dealForm, company: e.target.value })}/></label>
           <label className="coa-label">Value (₹)<input className="coa-input" type="number" min={0} value={dealForm.value} onChange={e => setDealForm({ ...dealForm, value: Math.max(0, parseFloat(e.target.value) || 0) })}/></label>
           <label className="coa-label">Stage<select className="coa-input" value={dealForm.stage} onChange={e => setDealForm({ ...dealForm, stage: e.target.value as CrmDealStage })}>{DEAL_STAGES.map(s => <option key={s}>{s}</option>)}</select></label>
           <label className="coa-label">Probability (%)<input className="coa-input" type="number" min={0} max={100} value={dealForm.probability} onChange={e => setDealForm({ ...dealForm, probability: Math.max(0, Math.min(100, parseInt(e.target.value) || 0)) })}/></label>
           <label className="coa-label">Expected Close<input className="coa-input" type="date" value={dealForm.expectedCloseDate} onChange={e => setDealForm({ ...dealForm, expectedCloseDate: e.target.value })}/></label>
-          <label className="coa-label">Assigned To<input className="coa-input" value={dealForm.assignedTo} onChange={e => setDealForm({ ...dealForm, assignedTo: e.target.value })}/></label>
+          <label className="coa-label">Assigned To<input maxLength={120} className="coa-input" value={dealForm.assignedTo} onChange={e => setDealForm({ ...dealForm, assignedTo: e.target.value })}/></label>
           <div className="coa-label">Priority
             <div className="crm-prio-pick">
               {PRIORITIES.map(p => (
@@ -449,32 +441,35 @@ export default function CrmPage({ canWrite, activeTab, onTabChange, customers = 
               ))}
             </div>
           </div>
-          <label className="coa-label full">Description<textarea className="coa-input" rows={3} value={dealForm.description} onChange={e => setDealForm({ ...dealForm, description: e.target.value })} placeholder="Requirement, scope, decision makers…"/></label>
-          {dealForm.stage === 'Closed Lost' && <label className="coa-label full">Lost reason<input className="coa-input" value={dealForm.lostReason} onChange={e => setDealForm({ ...dealForm, lostReason: e.target.value })}/></label>}
+          <label className="coa-label full">Description<textarea maxLength={2000} className="coa-input" rows={3} value={dealForm.description} onChange={e => setDealForm({ ...dealForm, description: e.target.value })} placeholder="Requirement, scope, decision makers…"/></label>
+          {dealForm.stage === 'Closed Lost' && <label className="coa-label full">Lost reason<input maxLength={200} className="coa-input" value={dealForm.lostReason} onChange={e => setDealForm({ ...dealForm, lostReason: e.target.value })}/></label>}
           <datalist id="crm-contacts">{contacts.map(c => <option key={c.id} value={c.name}/>)}</datalist>
         </FormModal>
       )}
       {contactForm && (
         <FormModal title={contactForm.id ? 'Edit Contact' : 'Add Contact'} saving={saving} onClose={() => setContactForm(null)}
-          onSave={() => void save('contacts', contactForm, 'Contact', upsert(setContacts, c => ({ ...c, tags: c.tags ?? [] })), () => setContactForm(null))}>
-          <label className="coa-label">Name *<input className="coa-input" value={contactForm.name} onChange={e => setContactForm({ ...contactForm, name: e.target.value })} autoFocus/></label>
-          <label className="coa-label">Company<input className="coa-input" value={contactForm.company} onChange={e => setContactForm({ ...contactForm, company: e.target.value })}/></label>
-          <label className="coa-label">Position<input className="coa-input" value={contactForm.position} onChange={e => setContactForm({ ...contactForm, position: e.target.value })} placeholder="e.g. Purchase Manager"/></label>
+          onSave={() => contactFe.validate({
+            name: !contactForm.name.trim() && 'Name is required.',
+            email: !!contactForm.email.trim() && !EMAIL_RE.test(contactForm.email.trim()) && 'Enter a valid email address.', phone: !!contactForm.phone.trim() && !isPhone(contactForm.phone.trim()) && 'Enter a 10-digit phone number.',
+          }) && void save('contacts', contactForm, 'Contact', upsert(setContacts, c => ({ ...c, tags: c.tags ?? [] })), () => setContactForm(null))}>
+          <label className="coa-label">Name <span className="req">*</span><input maxLength={120} className={contactFe.cls('name', 'coa-input')} value={contactForm.name} onChange={e => setContactForm({ ...contactForm, name: e.target.value })} autoFocus/><FieldError msg={contactFe.errors.name}/></label>
+          <label className="coa-label">Company<input maxLength={160} className="coa-input" value={contactForm.company} onChange={e => setContactForm({ ...contactForm, company: e.target.value })}/></label>
+          <label className="coa-label">Position<input maxLength={120} className="coa-input" value={contactForm.position} onChange={e => setContactForm({ ...contactForm, position: e.target.value })} placeholder="e.g. Purchase Manager"/></label>
           <label className="coa-label">Source<select className="coa-input" value={contactForm.source} onChange={e => setContactForm({ ...contactForm, source: e.target.value })}>{SOURCES.map(s => <option key={s}>{s}</option>)}</select></label>
-          <label className="coa-label">Email<input className="coa-input" type="email" value={contactForm.email} onChange={e => setContactForm({ ...contactForm, email: e.target.value })}/></label>
-          <label className="coa-label">Phone<input className="coa-input" value={contactForm.phone} onChange={e => setContactForm({ ...contactForm, phone: e.target.value })}/></label>
-          <label className="coa-label full">Tags (comma separated)<input className="coa-input" value={contactForm.tags.join(', ')} onChange={e => setContactForm({ ...contactForm, tags: e.target.value.split(',').map(t => t.trim()).filter(Boolean) })} placeholder="e.g. Key account, Decision maker"/></label>
+          <label className="coa-label">Email<input maxLength={200} className={contactFe.cls('email', 'coa-input')} type="email" value={contactForm.email} onChange={e => setContactForm({ ...contactForm, email: e.target.value })}/><FieldError msg={contactFe.errors.email}/></label>
+          <label className="coa-label">Phone<PhoneInput className={contactFe.cls('phone', 'coa-input')} value={contactForm.phone} onChange={e => setContactForm({ ...contactForm, phone: e.target.value })}/><FieldError msg={contactFe.errors.phone}/></label>
+          <label className="coa-label full">Tags (comma separated)<input maxLength={255} className="coa-input" value={contactForm.tags.join(', ')} onChange={e => setContactForm({ ...contactForm, tags: e.target.value.split(',').map(t => t.trim()).filter(Boolean) })} placeholder="e.g. Key account, Decision maker"/></label>
         </FormModal>
       )}
       {actForm && (
         <FormModal title={actForm.id ? 'Edit Activity' : 'Add Activity'} saving={saving} onClose={() => setActForm(null)}
-          onSave={() => void save('activities', { ...actForm, dueDate: actForm.dueDate || null }, 'Activity', upsert(setActivities), () => setActForm(null))}>
+          onSave={() => actFe.validate({ subject: !actForm.subject.trim() && 'Subject is required.' }) && void save('activities', { ...actForm, dueDate: actForm.dueDate || null }, 'Activity', upsert(setActivities), () => setActForm(null))}>
           <label className="coa-label">Type<select className="coa-input" value={actForm.type} onChange={e => setActForm({ ...actForm, type: e.target.value as CrmActivityType })}>{ACTIVITY_TYPES.map(t => <option key={t}>{t}</option>)}</select></label>
           <label className="coa-label">Due Date<input className="coa-input" type="date" value={actForm.dueDate} onChange={e => setActForm({ ...actForm, dueDate: e.target.value })}/></label>
-          <label className="coa-label full">Subject *<input className="coa-input" value={actForm.subject} onChange={e => setActForm({ ...actForm, subject: e.target.value })} placeholder="e.g. Follow-up call on quotation" autoFocus/></label>
-          <label className="coa-label full">Description<textarea className="coa-input" rows={3} value={actForm.description} onChange={e => setActForm({ ...actForm, description: e.target.value })}/></label>
-          <label className="coa-label">Related To<input className="coa-input" list="crm-people" value={actForm.relatedTo} onChange={e => setActForm({ ...actForm, relatedTo: e.target.value })}/></label>
-          <label className="coa-label">Owner<input className="coa-input" value={actForm.createdBy} onChange={e => setActForm({ ...actForm, createdBy: e.target.value })}/></label>
+          <label className="coa-label full">Subject <span className="req">*</span><input maxLength={200} className={actFe.cls('subject', 'coa-input')} value={actForm.subject} onChange={e => setActForm({ ...actForm, subject: e.target.value })} placeholder="e.g. Follow-up call on quotation" autoFocus/><FieldError msg={actFe.errors.subject}/></label>
+          <label className="coa-label full">Description<textarea maxLength={2000} className="coa-input" rows={3} value={actForm.description} onChange={e => setActForm({ ...actForm, description: e.target.value })}/></label>
+          <label className="coa-label">Related To<input maxLength={160} className="coa-input" list="crm-people" value={actForm.relatedTo} onChange={e => setActForm({ ...actForm, relatedTo: e.target.value })}/></label>
+          <label className="coa-label">Owner<input maxLength={120} className="coa-input" value={actForm.createdBy} onChange={e => setActForm({ ...actForm, createdBy: e.target.value })}/></label>
           <datalist id="crm-people">{[...new Set([...contacts.map(c => c.name), ...leads.map(l => l.name)])].map(n => <option key={n} value={n}/>)}</datalist>
         </FormModal>
       )}
@@ -483,7 +478,7 @@ export default function CrmPage({ canWrite, activeTab, onTabChange, customers = 
           <p className="crm-note full">Creates a contact from this lead and marks the lead as <b>Converted</b>.</p>
           <label className="crm-checkline full"><input type="checkbox" checked={convert.createDeal} onChange={e => setConvert({ ...convert, createDeal: e.target.checked })}/> Also open a deal on the pipeline</label>
           {convert.createDeal && <>
-            <label className="coa-label full">Deal title<input className="coa-input" value={convert.dealTitle} onChange={e => setConvert({ ...convert, dealTitle: e.target.value })}/></label>
+            <label className="coa-label full">Deal title<input maxLength={255} className="coa-input" value={convert.dealTitle} onChange={e => setConvert({ ...convert, dealTitle: e.target.value })}/></label>
             <label className="coa-label">Value (₹)<input className="coa-input" type="number" min={0} value={convert.value} onChange={e => setConvert({ ...convert, value: Math.max(0, parseFloat(e.target.value) || 0) })}/></label>
           </>}
         </FormModal>

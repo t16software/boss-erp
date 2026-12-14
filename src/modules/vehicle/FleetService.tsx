@@ -2,7 +2,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Plus, Search, Pencil, Trash2, Wrench } from 'lucide-react'
 import { api } from '../../services/api'
-import { Badge, INR, Modal, Pagination, PAGE_SIZE, Segmented, errMsg, fmtDate } from '../travel/travelUi'
+import { useFieldErrors, FieldError } from '../shared/fieldErrors'
+import { Badge, INR, Modal, Pagination, Segmented, errMsg, fmtDate } from '../travel/travelUi'
+import { usePageSize } from '../shared/tableUtils'
 
 type Schedule = {
   id: number; vehicleId: number; regNo: string; vehicleName: string; odometer: number; name: string; everyKm: number | null; everyDays: number | null
@@ -22,6 +24,7 @@ const PRESETS = [
 type Props = { vehicles: Vehicle[]; canWrite: boolean; onSuccess: (m: string) => void; onError: (m: string) => void; onVehiclesChanged: () => void }
 
 export default function FleetService({ vehicles, canWrite, onSuccess, onError, onVehiclesChanged }: Props) {
+  const [pageSize, setPageSize] = usePageSize()
   const [view, setView] = useState<'schedules' | 'history'>('schedules')
   const [schedules, setSchedules] = useState<Schedule[]>([])
   const [records, setRecords] = useState<Record_[]>([])
@@ -42,15 +45,17 @@ export default function FleetService({ vehicles, canWrite, onSuccess, onError, o
     .sort((a, b) => order[a.due] - order[b.due]), [schedules, filter, q]) // eslint-disable-line react-hooks/exhaustive-deps
   const fR = useMemo(() => records.filter(r => (filter === 'All' || String(r.vehicleId) === filter) && (!q || [r.regNo, r.name, r.vendor].some(x => x.toLowerCase().includes(q)))), [records, filter, q])
   const list = view === 'schedules' ? fS : fR
-  const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE))
-  const slice = <T,>(l: T[]) => l.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+  const totalPages = Math.max(1, Math.ceil(list.length / pageSize))
+  const slice = <T,>(l: T[]) => l.slice((page - 1) * pageSize, page * pageSize)
   const due = { overdue: schedules.filter(s => s.due === 'Overdue').length, soon: schedules.filter(s => s.due === 'Due Soon').length }
 
   // ── Forms ───────────────────────────────────────────────────────────────────
   const [sForm, setSForm] = useState<{ vehicleId: string; name: string; everyKm: string; everyDays: string; lastKm: string; lastDate: string; active: boolean; notes: string } | null>(null)
   const [sEdit, setSEdit] = useState<number | null>(null)
+  const sFe = useFieldErrors(sForm)
   const [done, setDone] = useState<{ s: Schedule; date: string; odometer: string; cost: string; vendor: string; notes: string } | null>(null)
   const [rForm, setRForm] = useState<{ vehicleId: string; name: string; date: string; odometer: string; cost: string; vendor: string; notes: string } | null>(null)
+  const rFe = useFieldErrors(rForm)
   const [del, setDel] = useState<{ kind: 'schedule' | 'record'; id: number; label: string } | null>(null)
   const [saving, setSaving] = useState(false)
   const run = async (fn: () => Promise<unknown>, msg: string, close: () => void) => {
@@ -67,7 +72,7 @@ export default function FleetService({ vehicles, canWrite, onSuccess, onError, o
     <div className="coa-toolbar">
       <div className="coa-search-wrap" style={{ flex: '1 1 180px', minWidth: 140 }}>
         <Search size={14} className="coa-search-icon"/>
-        <input className="coa-search" placeholder="Search vehicle or service…" value={search} onChange={e => { setSearch(e.target.value); setPage(1) }}/>
+        <input maxLength={100} className="coa-search" placeholder="Search vehicle or service…" value={search} onChange={e => { setSearch(e.target.value); setPage(1) }}/>
       </div>
       <select className="coa-filter-select" value={filter} onChange={e => { setFilter(e.target.value); setPage(1) }}>
         {view === 'schedules'
@@ -122,13 +127,17 @@ export default function FleetService({ vehicles, canWrite, onSuccess, onError, o
         </>)}
       </table>
     </div>
-    <Pagination page={page} total={totalPages} count={list.length} noun={view === 'schedules' ? 'schedule' : 'record'} onPage={setPage}/>
+    <Pagination pageSize={pageSize} onPageSize={setPageSize} page={page} total={totalPages} count={list.length} noun={view === 'schedules' ? 'schedule' : 'record'} onPage={setPage}/>
 
     {sForm && (
       <Modal title={sEdit ? 'Edit Service Schedule' : 'New Service Schedule'} width={640} expandable onClose={() => !saving && setSForm(null)} footer={<>
         <button className="coa-btn-outline" onClick={() => setSForm(null)} disabled={saving}>Cancel</button>
         <button className="coa-btn-primary" disabled={saving} onClick={() => {
-          if (!sForm.vehicleId || !sForm.name.trim()) { onError(!sForm.vehicleId ? 'Choose a vehicle' : 'Service name is required'); return }
+          if (!sFe.validate({
+            vehicleId: !sForm.vehicleId && 'Choose a vehicle.',
+            name:      !sForm.name.trim() && 'Service name is required.',
+            everyKm:   !(Number(sForm.everyKm) > 0) && !(Number(sForm.everyDays) > 0) && 'Set a km or days interval.',
+          })) return
           const body = { ...sForm, vehicleId: Number(sForm.vehicleId) }
           void run(() => sEdit ? api.put(`/fleet/service-schedules/${sEdit}`, body) : api.post('/fleet/service-schedules', body), `Schedule "${sForm.name}" saved`, () => setSForm(null))
         }}>{saving ? 'Saving…' : sEdit ? 'Update' : 'Add Schedule'}</button>
@@ -141,17 +150,17 @@ export default function FleetService({ vehicles, canWrite, onSuccess, onError, o
         )}
         <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
           <label>Vehicle <span className="req">*</span>
-            <select value={sForm.vehicleId} disabled={!!sEdit} onChange={e => { const v = vehicles.find(x => String(x.id) === e.target.value); setSForm({ ...sForm, vehicleId: e.target.value, lastKm: sForm.lastKm || (v ? String(v.odometer) : '') }) }}>
+            <select className={sFe.cls('vehicleId')} value={sForm.vehicleId} disabled={!!sEdit} onChange={e => { const v = vehicles.find(x => String(x.id) === e.target.value); setSForm({ ...sForm, vehicleId: e.target.value, lastKm: sForm.lastKm || (v ? String(v.odometer) : '') }) }}>
               <option value="">Choose…</option>{vehicleOpts.map(v => <option key={v.id} value={v.id}>{v.regNo}{v.name ? ` · ${v.name}` : ''}</option>)}
-            </select></label>
-          <label>Service <span className="req">*</span><input value={sForm.name} onChange={e => setSForm({ ...sForm, name: e.target.value })} placeholder="Engine oil & filter"/></label>
-          <label>Every (km)<input type="number" min={0} value={sForm.everyKm} onChange={e => setSForm({ ...sForm, everyKm: e.target.value })} placeholder="10000"/></label>
+            </select><FieldError msg={sFe.errors.vehicleId}/></label>
+          <label>Service <span className="req">*</span><input maxLength={80} className={sFe.cls('name')} value={sForm.name} onChange={e => setSForm({ ...sForm, name: e.target.value })} placeholder="Engine oil & filter"/><FieldError msg={sFe.errors.name}/></label>
+          <label>Every (km)<input className={sFe.cls('everyKm')} type="number" min={0} value={sForm.everyKm} onChange={e => setSForm({ ...sForm, everyKm: e.target.value })} placeholder="10000"/><FieldError msg={sFe.errors.everyKm}/></label>
           <label>Every (days)<input type="number" min={0} value={sForm.everyDays} onChange={e => setSForm({ ...sForm, everyDays: e.target.value })} placeholder="180"/></label>
           <label>Last Done at (km)<input type="number" min={0} value={sForm.lastKm} onChange={e => setSForm({ ...sForm, lastKm: e.target.value })}/></label>
           <label>Last Done On<input type="date" value={sForm.lastDate} onChange={e => setSForm({ ...sForm, lastDate: e.target.value })}/></label>
           <label>Status<select value={sForm.active ? 'Active' : 'Paused'} onChange={e => setSForm({ ...sForm, active: e.target.value === 'Active' })}><option>Active</option><option>Paused</option></select></label>
           <p className="trv-help" style={{ alignSelf: 'end' }}>Due when either limit is reached; “due soon” within 500 km or 7 days.</p>
-          <label className="coa-form-full">Notes<textarea rows={2} value={sForm.notes} onChange={e => setSForm({ ...sForm, notes: e.target.value })}/></label>
+          <label className="coa-form-full">Notes<textarea maxLength={500} rows={2} value={sForm.notes} onChange={e => setSForm({ ...sForm, notes: e.target.value })}/></label>
         </div>
       </Modal>
     )}
@@ -165,8 +174,8 @@ export default function FleetService({ vehicles, canWrite, onSuccess, onError, o
           <label>Date<input type="date" value={done.date} onChange={e => setDone({ ...done, date: e.target.value })}/></label>
           <label>Odometer (km)<input type="number" min={0} value={done.odometer} onChange={e => setDone({ ...done, odometer: e.target.value })}/></label>
           <label>Cost (₹)<input type="number" min={0} value={done.cost} onChange={e => setDone({ ...done, cost: e.target.value })}/></label>
-          <label>Garage / Vendor<input value={done.vendor} onChange={e => setDone({ ...done, vendor: e.target.value })}/></label>
-          <label className="coa-form-full">Notes<textarea rows={2} value={done.notes} onChange={e => setDone({ ...done, notes: e.target.value })}/></label>
+          <label>Garage / Vendor<input maxLength={120} value={done.vendor} onChange={e => setDone({ ...done, vendor: e.target.value })}/></label>
+          <label className="coa-form-full">Notes<textarea maxLength={500} rows={2} value={done.notes} onChange={e => setDone({ ...done, notes: e.target.value })}/></label>
         </div>
       </Modal>
     )}
@@ -175,18 +184,21 @@ export default function FleetService({ vehicles, canWrite, onSuccess, onError, o
       <Modal title="Log Repair / Service" width={600} onClose={() => !saving && setRForm(null)} footer={<>
         <button className="coa-btn-outline" onClick={() => setRForm(null)} disabled={saving}>Cancel</button>
         <button className="coa-btn-primary" disabled={saving} onClick={() => {
-          if (!rForm.vehicleId || !rForm.name.trim()) { onError(!rForm.vehicleId ? 'Choose a vehicle' : 'What was done?'); return }
+          if (!rFe.validate({
+            vehicleId: !rForm.vehicleId && 'Choose a vehicle.',
+            name:      !rForm.name.trim() && 'Describe the work done.',
+          })) return
           void run(() => api.post('/fleet/service-records', { ...rForm, vehicleId: Number(rForm.vehicleId), odometer: rForm.odometer === '' ? null : Number(rForm.odometer) }), 'Service logged', () => setRForm(null))
         }}>{saving ? 'Saving…' : 'Save'}</button>
       </>}>
         <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
-          <label>Vehicle <span className="req">*</span><select value={rForm.vehicleId} onChange={e => setRForm({ ...rForm, vehicleId: e.target.value })}><option value="">Choose…</option>{vehicleOpts.map(v => <option key={v.id} value={v.id}>{v.regNo}</option>)}</select></label>
-          <label>Work Done <span className="req">*</span><input value={rForm.name} onChange={e => setRForm({ ...rForm, name: e.target.value })} placeholder="Brake pads replaced"/></label>
+          <label>Vehicle <span className="req">*</span><select className={rFe.cls('vehicleId')} value={rForm.vehicleId} onChange={e => setRForm({ ...rForm, vehicleId: e.target.value })}><option value="">Choose…</option>{vehicleOpts.map(v => <option key={v.id} value={v.id}>{v.regNo}</option>)}</select><FieldError msg={rFe.errors.vehicleId}/></label>
+          <label>Work Done <span className="req">*</span><input maxLength={120} className={rFe.cls('name')} value={rForm.name} onChange={e => setRForm({ ...rForm, name: e.target.value })} placeholder="Brake pads replaced"/><FieldError msg={rFe.errors.name}/></label>
           <label>Date<input type="date" value={rForm.date} onChange={e => setRForm({ ...rForm, date: e.target.value })}/></label>
           <label>Odometer (km)<input type="number" min={0} value={rForm.odometer} onChange={e => setRForm({ ...rForm, odometer: e.target.value })}/></label>
           <label>Cost (₹)<input type="number" min={0} value={rForm.cost} onChange={e => setRForm({ ...rForm, cost: e.target.value })}/></label>
-          <label>Garage / Vendor<input value={rForm.vendor} onChange={e => setRForm({ ...rForm, vendor: e.target.value })}/></label>
-          <label className="coa-form-full">Notes<textarea rows={2} value={rForm.notes} onChange={e => setRForm({ ...rForm, notes: e.target.value })}/></label>
+          <label>Garage / Vendor<input maxLength={120} value={rForm.vendor} onChange={e => setRForm({ ...rForm, vendor: e.target.value })}/></label>
+          <label className="coa-form-full">Notes<textarea maxLength={500} rows={2} value={rForm.notes} onChange={e => setRForm({ ...rForm, notes: e.target.value })}/></label>
         </div>
       </Modal>
     )}

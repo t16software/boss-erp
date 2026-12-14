@@ -87,7 +87,7 @@ export default function SignInAddressSection({ tenants, activeTenantId, isSuperA
       {isSuperAdmin && (
         <div className="sia-search">
           <Search size={14}/>
-          <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search organisation, code or subdomain"/>
+          <input maxLength={100} value={query} onChange={e => setQuery(e.target.value)} placeholder="Search organisation, code or subdomain"/>
         </div>
       )}
 

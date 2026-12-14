@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { Plus, X, Search, Pencil, Trash2, ClipboardCheck, BarChart3, MessageSquare, Star } from 'lucide-react'
+import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import type { Survey, SurveyResponse, SurveyStatus } from '../../types'
 import { localToday } from '../../services/dates'
+import { usePagedRows } from '../shared/tableUtils'
 
 type Props = {
   canWrite: boolean
@@ -50,13 +52,15 @@ function ScoreStars({ score }: { score: number }) {
   )
 }
 
-export default function SurveysPage({ canWrite, tenantId, onSuccess, onError }: Props) {
+export default function SurveysPage({ canWrite, tenantId, onSuccess }: Props) {
   const [tab,       setTab]       = useState<Tab>('surveys')
   const [surveys,   setSurveys]   = useState<Survey[]>(SEED_SURVEYS)
   const [responses, setResponses] = useState<SurveyResponse[]>(SEED_RESPONSES)
   const [search,    setSearch]    = useState('')
   const [survModal, setSurvModal] = useState<{ open: boolean; item: Omit<Survey, 'id'> & { id?: number } } | null>(null)
+  const survFe = useFieldErrors(survModal?.item)
   const [respModal, setRespModal] = useState<{ open: boolean; item: Omit<SurveyResponse, 'id'> & { id?: number } } | null>(null)
+  const respFe = useFieldErrors(respModal?.item)
   const [deleteConfirm, setDeleteConfirm] = useState<{ type: Tab; id: number } | null>(null)
 
   const totalSurveys  = surveys.length
@@ -65,7 +69,9 @@ export default function SurveysPage({ canWrite, tenantId, onSuccess, onError }: 
   const avgScore      = totalResp > 0 ? (responses.reduce((s, r) => s + r.score, 0) / totalResp).toFixed(1) : '—'
 
   function saveSurvey(item: NonNullable<typeof survModal>['item']) {
-    if (!item.title.trim()) { onError('Survey title is required.'); return }
+    if (!survFe.validate({
+      title: !item.title.trim() && 'Survey title is required.',
+    })) return
     if (item.id) {
       setSurveys(p => p.map(s => s.id === item.id ? { ...item, id: item.id! } : s))
       onSuccess('Survey updated.')
@@ -77,7 +83,9 @@ export default function SurveysPage({ canWrite, tenantId, onSuccess, onError }: 
   }
 
   function saveResp(item: NonNullable<typeof respModal>['item']) {
-    if (!item.respondent.trim()) { onError('Respondent name is required.'); return }
+    if (!respFe.validate({
+      respondent: !item.respondent.trim() && 'Respondent name is required.',
+    })) return
     if (item.id) {
       setResponses(p => p.map(r => r.id === item.id ? { ...item, id: item.id! } : r))
       onSuccess('Response updated.')
@@ -101,6 +109,10 @@ export default function SurveysPage({ canWrite, tenantId, onSuccess, onError }: 
   const filteredResponses = responses.filter(r => !q || r.respondent.toLowerCase().includes(q) || r.comment?.toLowerCase().includes(q))
   const surveyTitle = (id: number) => surveys.find(s => s.id === id)?.title ?? `Survey #${id}`
 
+  const { paged: pagedSurveys, pager: pagerSurveys } = usePagedRows(filteredSurveys, 'survey')
+
+  const { paged: pagedResponses, pager: pagerResponses } = usePagedRows(filteredResponses, 'response')
+
   return (
     <div className="module-card surveys-shell">
       <div className="surveys-kpi-row">
@@ -119,7 +131,7 @@ export default function SurveysPage({ canWrite, tenantId, onSuccess, onError }: 
         <div className="surveys-toolbar-right">
           <div className="surveys-search">
             <Search size={13} className="surveys-si"/>
-            <input className="surveys-sinput" placeholder="Search…" value={search} onChange={e => setSearch(e.target.value)} />
+            <input maxLength={100} className="surveys-sinput" placeholder="Search…" value={search} onChange={e => setSearch(e.target.value)} />
             {search && <button className="surveys-sclear" onClick={() => setSearch('')}><X size={11}/></button>}
           </div>
           {canWrite && (
@@ -134,11 +146,12 @@ export default function SurveysPage({ canWrite, tenantId, onSuccess, onError }: 
       </div>
 
       {tab === 'surveys' && (
+        <>
         <div className="surveys-table-wrap">
           <table className="surveys-table">
             <thead><tr><th>Title</th><th>Description</th><th>Status</th><th>Responses</th><th>Created</th>{canWrite && <th></th>}</tr></thead>
             <tbody>
-              {filteredSurveys.map(s => (
+              {pagedSurveys.map(s => (
                 <tr key={s.id}>
                   <td><strong>{s.title}</strong></td>
                   <td style={{ color: '#64748b', fontSize: 13 }}>{s.description}</td>
@@ -157,14 +170,17 @@ export default function SurveysPage({ canWrite, tenantId, onSuccess, onError }: 
             </tbody>
           </table>
         </div>
+        {pagerSurveys}
+        </>
       )}
 
       {tab === 'responses' && (
+        <>
         <div className="surveys-table-wrap">
           <table className="surveys-table">
             <thead><tr><th>Respondent</th><th>Survey</th><th>Score</th><th>Comment</th><th>Submitted</th>{canWrite && <th></th>}</tr></thead>
             <tbody>
-              {filteredResponses.map(r => (
+              {pagedResponses.map(r => (
                 <tr key={r.id}>
                   <td><strong>{r.respondent}</strong></td>
                   <td style={{ fontSize: 13, color: '#475569' }}>{surveyTitle(r.surveyId)}</td>
@@ -183,6 +199,8 @@ export default function SurveysPage({ canWrite, tenantId, onSuccess, onError }: 
             </tbody>
           </table>
         </div>
+        {pagerResponses}
+        </>
       )}
 
       {survModal?.open && (
@@ -191,8 +209,8 @@ export default function SurveysPage({ canWrite, tenantId, onSuccess, onError }: 
             <div className="surveys-modal-hd"><span>{survModal.item.id ? 'Edit Survey' : 'New Survey'}</span><button className="coa-modal-close" onClick={() => setSurvModal(null)}><X size={15}/></button></div>
             <div className="surveys-modal-body">
               <div className="surveys-form-grid">
-                <label className="surveys-form-full">Title *<input className="surveys-input" value={survModal.item.title} onChange={e => setSurvModal(p => p && { ...p, item: { ...p.item, title: e.target.value } })} /></label>
-                <label className="surveys-form-full">Description<textarea className="surveys-input surveys-textarea" rows={2} value={survModal.item.description} onChange={e => setSurvModal(p => p && { ...p, item: { ...p.item, description: e.target.value } })} /></label>
+                <label className="surveys-form-full">Title <span className="req">*</span><input maxLength={255} className={survFe.cls('title', 'surveys-input')} value={survModal.item.title} onChange={e => setSurvModal(p => p && { ...p, item: { ...p.item, title: e.target.value } })} /><FieldError msg={survFe.errors.title}/></label>
+                <label className="surveys-form-full">Description<textarea maxLength={2000} className="surveys-input surveys-textarea" rows={2} value={survModal.item.description} onChange={e => setSurvModal(p => p && { ...p, item: { ...p.item, description: e.target.value } })} /></label>
                 <label>Status
                   <select className="surveys-input" value={survModal.item.status} onChange={e => setSurvModal(p => p && { ...p, item: { ...p.item, status: e.target.value as SurveyStatus } })}>
                     {SURVEY_STATUSES.map(s => <option key={s}>{s}</option>)}
@@ -215,7 +233,7 @@ export default function SurveysPage({ canWrite, tenantId, onSuccess, onError }: 
             <div className="surveys-modal-hd"><span>{respModal.item.id ? 'Edit Response' : 'Add Response'}</span><button className="coa-modal-close" onClick={() => setRespModal(null)}><X size={15}/></button></div>
             <div className="surveys-modal-body">
               <div className="surveys-form-grid">
-                <label>Respondent *<input className="surveys-input" value={respModal.item.respondent} onChange={e => setRespModal(p => p && { ...p, item: { ...p.item, respondent: e.target.value } })} /></label>
+                <label>Respondent <span className="req">*</span><input maxLength={255} className={respFe.cls('respondent', 'surveys-input')} value={respModal.item.respondent} onChange={e => setRespModal(p => p && { ...p, item: { ...p.item, respondent: e.target.value } })} /><FieldError msg={respFe.errors.respondent}/></label>
                 <label>Survey
                   <select className="surveys-input" value={respModal.item.surveyId} onChange={e => setRespModal(p => p && { ...p, item: { ...p.item, surveyId: parseInt(e.target.value) } })}>
                     {surveys.map(s => <option key={s.id} value={s.id}>{s.title}</option>)}
@@ -223,7 +241,7 @@ export default function SurveysPage({ canWrite, tenantId, onSuccess, onError }: 
                 </label>
                 <label>Score (1-5)<input className="surveys-input" type="number" min={1} max={5} value={respModal.item.score} onChange={e => setRespModal(p => p && { ...p, item: { ...p.item, score: Math.min(5, Math.max(1, parseInt(e.target.value) || 1)) } })} /></label>
                 <label>Submitted At<input className="surveys-input" type="date" value={respModal.item.submittedAt} onChange={e => setRespModal(p => p && { ...p, item: { ...p.item, submittedAt: e.target.value } })} /></label>
-                <label className="surveys-form-full">Comment<textarea className="surveys-input surveys-textarea" rows={2} value={respModal.item.comment ?? ''} onChange={e => setRespModal(p => p && { ...p, item: { ...p.item, comment: e.target.value } })} /></label>
+                <label className="surveys-form-full">Comment<textarea maxLength={2000} className="surveys-input surveys-textarea" rows={2} value={respModal.item.comment ?? ''} onChange={e => setRespModal(p => p && { ...p, item: { ...p.item, comment: e.target.value } })} /></label>
               </div>
             </div>
             <div className="surveys-modal-ft">

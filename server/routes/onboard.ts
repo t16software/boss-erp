@@ -189,19 +189,16 @@ router.post('/', async (req, res) => {
     const adminPassword = generatePassword()
     // Create Admin user
     const passwordHash = await bcrypt.hash(adminPassword, BCRYPT_ROUNDS)
+    // The main branch was created with the database (ensureTenantDatabase) — the admin works there
     const { rows: userRows } = await client.query(
-      `INSERT INTO app_users (tenant_id, name, email, password_hash, role, status, must_change_password)
-       VALUES ($1, $2, $3, $4, 'Admin', 'Active', TRUE)
+      `INSERT INTO app_users (tenant_id, name, email, password_hash, role, status, must_change_password, branch_code)
+       VALUES ($1, $2, $3, $4, 'Admin', 'Active', TRUE,
+               COALESCE((SELECT code FROM branches WHERE tenant_id = $1 AND is_main), 'MAIN'))
        RETURNING id, name, email, role`,
       [tenantId, adminName.trim(), adminEmail.toLowerCase(), passwordHash]
     )
     const user = userRows[0]
-
-    // Create default branch
-    await client.query(
-      `INSERT INTO branches (tenant_id, code, name, currency, status) VALUES ($1, 'HQ', 'Head Office', $2, 'Active')`,
-      [tenantId, currency]
-    )
+    await client.query(`UPDATE branches SET currency = $2 WHERE tenant_id = $1 AND is_main`, [tenantId, currency])
     // Default stock location — stock counts / adjustments need one from day one
     await client.query(
       `INSERT INTO stock_locations (tenant_id, code, name, type) VALUES ($1, 'MAIN', 'Main Store', 'Store') ON CONFLICT DO NOTHING`,

@@ -6,6 +6,7 @@
  * Mirrors src/modules/sales/salesFlow.ts — keep the two in sync.
  */
 import type { PoolClient } from 'pg'
+import { withAllBranches } from '../db.js'
 
 type Transitions = Record<string, string[]>
 
@@ -134,22 +135,26 @@ export async function nextDocNo(
   tenantId: number,
   requested: unknown,
   fallbackPrefix: string,
+  minWidth = 4,
 ): Promise<string> {
   await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`${table}:${tenantId}`])
-  const want = typeof requested === 'string' ? requested.trim() : ''
-  if (want) {
-    const { rowCount } = await client.query(
-      `SELECT 1 FROM ${table} WHERE tenant_id = $1 AND ${column} = $2`, [tenantId, want])
-    if (!rowCount) return want
-  }
-  const prefix = (want.match(/^\D*/)?.[0] || fallbackPrefix)
-  const { rows } = await client.query(
-    `SELECT COALESCE(MAX(NULLIF(regexp_replace(${column}, '\\D', '', 'g'), '')::bigint), 0) AS max
-       FROM ${table} WHERE tenant_id = $1 AND ${column} LIKE $2`,
-    [tenantId, `${prefix}%`],
-  )
-  const width = Math.max(4, (want.match(/\d+$/)?.[0].length ?? 0))
-  return `${prefix}${String(Number(rows[0].max) + 1).padStart(width, '0')}`
+  // Numbers are unique across the organisation, so look past the user's branch
+  return withAllBranches(client, async () => {
+    const want = typeof requested === 'string' ? requested.trim() : ''
+    if (want) {
+      const { rowCount } = await client.query(
+        `SELECT 1 FROM ${table} WHERE tenant_id = $1 AND ${column} = $2`, [tenantId, want])
+      if (!rowCount) return want
+    }
+    const prefix = (want.match(/^\D*/)?.[0] || fallbackPrefix)
+    const { rows } = await client.query(
+      `SELECT COALESCE(MAX(NULLIF(regexp_replace(${column}, '\\D', '', 'g'), '')::bigint), 0) AS max
+         FROM ${table} WHERE tenant_id = $1 AND ${column} LIKE $2`,
+      [tenantId, `${prefix}%`],
+    )
+    const width = Math.max(minWidth, (want.match(/\d+$/)?.[0].length ?? 0))
+    return `${prefix}${String(Number(rows[0].max) + 1).padStart(width, '0')}`
+  })
 }
 
 /** Post the mirror image of every line in a voucher (debit ↔ credit) */

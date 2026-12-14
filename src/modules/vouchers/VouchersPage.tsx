@@ -8,16 +8,17 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import {
   Plus, Search, X, Ban, Clock, Printer, FileDown, ReceiptText, ChevronLeft, ChevronRight,
-  CalendarDays, Maximize2, Minimize2, ArrowLeft, BarChart2,
+  CalendarDays, Maximize2, Minimize2, ArrowLeft,
 } from 'lucide-react'
 import { api } from '../../services/api'
 import { docAccent } from '../../services/docTemplates'
 import { logActivity, buildSummary } from '../../services/activity-log'
 import SearchCombo, { type ComboOption } from '../shared/SearchCombo'
 import ActivityLogViewer from '../shared/ActivityLogViewer'
-import { pageNums } from '../shared/tableUtils'
-import { accountsTabs } from '../shared/accountsTabs'
+import { pageNums, usePageSize, RowsSelect } from '../shared/tableUtils'
+import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import type { CoaAccount } from '../../types'
+import { fromMax, clampFrom, clampTo, localToday } from '../../services/dates'
 
 // ── Voucher types ─────────────────────────────────────────────────────────────
 type VType = 'payment' | 'receipt' | 'contra' | 'journal' | 'credit-note' | 'debit-note'
@@ -32,7 +33,6 @@ const TYPES: { key: VType; label: string; prefix: string; main: 'credit' | 'debi
 ]
 const typeDef = (t: VType) => TYPES.find(x => x.key === t)!
 const CASH_BANK = ['Cash & Bank', 'Bank']
-const PAGE_SIZE = 10
 
 type Voucher = {
   id: number; voucherNo: string; type: VType; date: string; partyName: string; reference: string; narration: string
@@ -117,10 +117,10 @@ type Props = {
   onSuccess: (msg: string) => void
 }
 
-export default function VouchersPage({ canWrite, coaList, tenantId, companyName, onPosted, onModuleChange, onError, onSuccess }: Props) {
+export default function VouchersPage({ canWrite, coaList, tenantId, companyName, onPosted, onError, onSuccess }: Props) {
+  const [pageSize, setPageSize] = usePageSize()
   const [vouchers, setVouchers] = useState<Voucher[]>([])
   const [loading, setLoading]   = useState(true)
-  const [showSummary, setShowSummary] = useState(true)
 
   // Toolbar
   const [search, setSearch]       = useState('')
@@ -155,8 +155,8 @@ export default function VouchersPage({ canWrite, coaList, tenantId, companyName,
       .filter(v => (!dateFrom || v.date.slice(0, 10) >= dateFrom) && (!dateTo || v.date.slice(0, 10) <= dateTo))
       .filter(v => !q || [v.voucherNo, v.partyName, v.reference, v.narration].some(s => (s ?? '').toLowerCase().includes(q)))
   }, [vouchers, typeFilter, statusFilter, dateFrom, dateTo, search])
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
-  const paged = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
+  const paged = filtered.slice((page - 1) * pageSize, page * pageSize)
 
   const totals = useMemo(() => {
     const posted = filtered.filter(v => v.status === 'Posted')
@@ -176,20 +176,20 @@ export default function VouchersPage({ canWrite, coaList, tenantId, companyName,
   const [fMain, setFMain]       = useState('')
   const [fMainText, setFMainText] = useState('')
   const [fLines, setFLines]     = useState<FormLine[]>([blankLine()])
-  const [errors, setErrors]     = useState<{ main?: boolean; lines?: boolean; date?: boolean }>({})
+  const fe = useFieldErrors({ date: fDate, main: fMain, lines: fLines })
   const [posting, setPosting]   = useState(false)
 
   const def = typeDef(fType)
   const openAdd = () => {
     const t: VType = typeFilter === 'All' ? 'payment' : typeFilter
     setFType(t); setFDate(today()); setFNo(''); setFParty(''); setFRef(''); setFNarr('')
-    setFMain(''); setFMainText(''); setErrors({})
+    setFMain(''); setFMainText(''); fe.reset()
     setFLines(t === 'journal' ? [blankLine(), blankLine()] : [blankLine()])
     setFormFull(false); setShowForm(true)
   }
   const closeForm = () => { if (!posting) { setShowForm(false); setFormFull(false) } }
   const changeType = (t: VType) => {
-    setFType(t); setFMain(''); setFMainText(''); setErrors({})
+    setFType(t); setFMain(''); setFMainText(''); fe.reset()
     setFLines(t === 'journal' ? [blankLine(), blankLine()] : [blankLine()])
   }
 
@@ -211,19 +211,12 @@ export default function VouchersPage({ canWrite, coaList, tenantId, companyName,
 
   const handleSubmit = async () => {
     const used = fLines.filter(l => l.coaCode || l.amount || l.debit || l.credit)
-    const errs: typeof errors = {}
-    if (!fDate) errs.date = true
-    if (def.main && !fMain) errs.main = true
-    if (used.length === 0 || used.some(l => !l.coaCode) || !balanced) errs.lines = true
-    if (Object.keys(errs).length) {
-      setErrors(errs)
-      onError(errs.date ? 'Voucher date is required'
-        : errs.main ? `Choose the ${def.mainLabel.toLowerCase()}`
-        : used.some(l => !l.coaCode) ? 'Choose an account on every line'
-        : isJournal ? 'Debits and credits must be equal and above zero' : 'Enter at least one amount')
-      return
-    }
-    setErrors({})
+    if (!fe.validate({
+      date:  !fDate && 'Voucher date is required.',
+      main:  def.main && !fMain && `Choose the ${def.mainLabel.toLowerCase()}.`,
+      lines: used.some(l => !l.coaCode) ? 'Choose an account on every line.'
+        : (used.length === 0 || !balanced) && (isJournal ? 'Debits and credits must be equal and above zero.' : 'Enter at least one amount.'),
+    })) return
     setPosting(true)
     try {
       const lines = used.map(l => isJournal
@@ -250,6 +243,7 @@ export default function VouchersPage({ canWrite, coaList, tenantId, companyName,
   const [detail, setDetail]           = useState<VoucherDetail | null>(null)
   const [cancelTarget, setCancelTarget] = useState<Voucher | null>(null)
   const [cancelReason, setCancelReason] = useState('')
+  const cancelFe = useFieldErrors({ reason: cancelReason })
   const [cancelling, setCancelling]   = useState(false)
   const [logDoc, setLogDoc]           = useState<Voucher | null>(null)
 
@@ -261,7 +255,7 @@ export default function VouchersPage({ canWrite, coaList, tenantId, companyName,
 
   const confirmCancel = async () => {
     if (!cancelTarget) return
-    if (!cancelReason.trim()) { onError('Give a reason for cancelling'); return }
+    if (!cancelFe.validate({ reason: !cancelReason.trim() && 'Give a reason for cancelling.' })) return
     setCancelling(true)
     try {
       const v = await api.post<Voucher>(`/vouchers/${cancelTarget.id}/cancel`, { reason: cancelReason.trim() })
@@ -323,20 +317,21 @@ export default function VouchersPage({ canWrite, coaList, tenantId, companyName,
         </label>
         <label>
           Date <span className="req">*</span>
-          <input type="date" value={fDate} onChange={e => setFDate(e.target.value)} style={errors.date ? { borderColor: '#fca5a5' } : undefined}/>
+          <input type="date" className={fe.cls('date')} value={fDate} onChange={e => setFDate(e.target.value)}/>
+          <FieldError msg={fe.errors.date}/>
         </label>
         <label>
           Voucher No
-          <input value={fNo} onChange={e => setFNo(e.target.value.toUpperCase())} placeholder={`Auto (${def.prefix}…)`}/>
+          <input maxLength={40} value={fNo} onChange={e => setFNo(e.target.value.toUpperCase())} placeholder={`Auto (${def.prefix}…)`}/>
         </label>
         <label>
           Reference
-          <input value={fRef} onChange={e => setFRef(e.target.value)} placeholder="Cheque / UTR / bill no"/>
+          <input maxLength={80} value={fRef} onChange={e => setFRef(e.target.value)} placeholder="Cheque / UTR / bill no"/>
         </label>
         <p className="coa-form-full vch-help">{def.help}</p>
         <label style={{ gridColumn: 'span 2' }}>
           Party{fType === 'contra' || fType === 'journal' ? ' (optional)' : ''}
-          <input value={fParty} onChange={e => setFParty(e.target.value)} placeholder="Customer, supplier, employee…"/>
+          <input maxLength={160} value={fParty} onChange={e => setFParty(e.target.value)} placeholder="Customer, supplier, employee…"/>
         </label>
         {def.main && (
           <label style={{ gridColumn: 'span 2' }}>
@@ -344,8 +339,9 @@ export default function VouchersPage({ canWrite, coaList, tenantId, companyName,
             <SearchCombo
               options={toOptions(mainOptions)} value={fMainText} selectedId={fMain || null}
               onChange={v => { setFMainText(v); setFMain('') }}
-              onSelect={o => { setFMain(String(o.id)); setFMainText(o.primary); setErrors(e => ({ ...e, main: false })) }}
-              placeholder="Search account…" hasError={errors.main}/>
+              onSelect={o => { setFMain(String(o.id)); setFMainText(o.primary) }}
+              placeholder="Search account…" hasError={!!fe.errors.main}/>
+            <FieldError msg={fe.errors.main}/>
           </label>
         )}
       </div>
@@ -354,9 +350,9 @@ export default function VouchersPage({ canWrite, coaList, tenantId, companyName,
       <div style={{ marginTop: '0.9rem' }}>
         <strong style={{ fontSize: '0.8rem', color: '#334155' }}>
           {isJournal ? 'Debit / Credit Lines' : def.linesLabel}
-          {errors.lines && <span style={{ color: '#dc2626', fontSize: '0.75rem', fontWeight: 400, marginLeft: 6 }}>— {isJournal ? 'debits must equal credits' : 'choose an account and amount on each line'}</span>}
+          {fe.errors.lines && <span className="field-error" style={{ display: 'inline', marginLeft: 6 }}>— {fe.errors.lines}</span>}
         </strong>
-        <div style={{ overflowX: 'auto', border: `1px ${errors.lines ? 'dashed #fca5a5' : 'solid #e2e8f0'}`, borderRadius: 6, marginTop: '0.4rem', background: errors.lines ? '#fef2f2' : undefined }}>
+        <div style={{ overflowX: 'auto', border: `1px ${fe.errors.lines ? 'dashed #fca5a5' : 'solid #e2e8f0'}`, borderRadius: 6, marginTop: '0.4rem', background: fe.errors.lines ? '#fef2f2' : undefined }}>
           <div style={{ display: 'flex', fontWeight: 600, fontSize: '0.73rem', color: '#64748b', background: '#f8fafc', padding: '0.35rem 0.5rem', gap: '0.4rem', minWidth: 560 }}>
             <span style={{ flex: '2 1 200px' }}>Account</span>
             {isJournal
@@ -374,16 +370,16 @@ export default function VouchersPage({ canWrite, coaList, tenantId, companyName,
                 placeholder="Search account…" inputClassName="po-item-input" wrapperStyle={{ flex: '2 1 200px' }}/>
               {isJournal ? (
                 <>
-                  <input className="po-item-input" style={{ flex: '0 0 110px', textAlign: 'right' }} inputMode="decimal" placeholder="0.00"
+                  <input maxLength={15} className="po-item-input" style={{ flex: '0 0 110px', textAlign: 'right' }} inputMode="decimal" placeholder="0.00"
                     value={l.debit} onChange={e => setLine(i, { debit: e.target.value, credit: e.target.value ? '' : l.credit })}/>
-                  <input className="po-item-input" style={{ flex: '0 0 110px', textAlign: 'right' }} inputMode="decimal" placeholder="0.00"
+                  <input maxLength={15} className="po-item-input" style={{ flex: '0 0 110px', textAlign: 'right' }} inputMode="decimal" placeholder="0.00"
                     value={l.credit} onChange={e => setLine(i, { credit: e.target.value, debit: e.target.value ? '' : l.debit })}/>
                 </>
               ) : (
-                <input className="po-item-input" style={{ flex: '0 0 120px', textAlign: 'right' }} inputMode="decimal" placeholder="0.00"
+                <input maxLength={15} className="po-item-input" style={{ flex: '0 0 120px', textAlign: 'right' }} inputMode="decimal" placeholder="0.00"
                   value={l.amount} onChange={e => setLine(i, { amount: e.target.value })}/>
               )}
-              <input className="po-item-input" style={{ flex: '1 1 140px' }} placeholder="Optional" value={l.narration} onChange={e => setLine(i, { narration: e.target.value })}/>
+              <input maxLength={500} className="po-item-input" style={{ flex: '1 1 140px' }} placeholder="Optional" value={l.narration} onChange={e => setLine(i, { narration: e.target.value })}/>
               <button type="button" className="coa-btn-edit" style={{ color: '#dc2626' }} title="Remove line"
                 disabled={fLines.length <= (isJournal ? 2 : 1)} onClick={() => setFLines(ls => ls.filter((_, j) => j !== i))}>
                 <X size={12}/>
@@ -411,7 +407,7 @@ export default function VouchersPage({ canWrite, coaList, tenantId, companyName,
       <div className="coa-form-grid" style={{ gridTemplateColumns: '1fr', marginTop: '0.6rem' }}>
         <label className="coa-form-full">
           Narration
-          <textarea rows={2} value={fNarr} onChange={e => setFNarr(e.target.value)} placeholder="What this voucher is for"/>
+          <textarea maxLength={500} rows={2} value={fNarr} onChange={e => setFNarr(e.target.value)} placeholder="What this voucher is for"/>
         </label>
       </div>
     </>
@@ -445,25 +441,9 @@ export default function VouchersPage({ canWrite, coaList, tenantId, companyName,
 
   return (
     <div className="coa-page">
-      {/* Accounts tab strip */}
-      {onModuleChange && (
-        <div className="coa-tab-nav" style={{ marginBottom: '1rem', alignItems: 'center' }}>
-          {accountsTabs(true).map(t => (
-            <button key={t.key} className={`coa-tab-btn${t.key === 'vouchers' ? ' active' : ''}`} onClick={() => onModuleChange(t.mod, t.tab)}>
-              {t.label}
-              {t.key === 'vouchers' && vouchers.length > 0 && <span className="tab-count-badge tab-count-green">{vouchers.length}</span>}
-            </button>
-          ))}
-          <span onClick={() => setShowSummary(v => !v)} title={showSummary ? 'Hide summary' : 'Show summary'}
-            style={{ marginLeft: 'auto', flexShrink: 0, cursor: 'pointer', display: 'flex', alignItems: 'center', padding: '0 4px', color: showSummary ? '#4f46e5' : '#cbd5e1' }}>
-            <BarChart2 size={15} strokeWidth={2.5}/>
-          </span>
-        </div>
-      )}
 
       {/* Summary bar */}
-      {showSummary && (
-        <div className="ldg-summary balanced">
+      <div className="ldg-summary balanced">
           <span className="ldg-summary-head">Summary</span>
           <span className="ldg-summary-sep"/>
           <span className="ldg-summary-stat">
@@ -490,19 +470,18 @@ export default function VouchersPage({ canWrite, coaList, tenantId, companyName,
           </div>
           <div className="ldg-summary-icon-wrap"><ReceiptText size={18}/></div>
         </div>
-      )}
 
       {/* Toolbar */}
       <div className="coa-toolbar">
         <div className="coa-search-wrap" style={{ flex: '1 1 180px', minWidth: 140 }}>
           <Search size={14} className="coa-search-icon"/>
-          <input className="coa-search" placeholder="Search voucher no, party, reference…" value={search} onChange={e => setSearch(e.target.value)}/>
+          <input maxLength={100} className="coa-search" placeholder="Search voucher no, party, reference…" value={search} onChange={e => setSearch(e.target.value)}/>
         </div>
         <div className="coa-date-range">
           <CalendarDays size={13} style={{ color: '#94a3b8', flexShrink: 0 }}/>
-          <input type="date" className="coa-date-range-input" value={dateFrom} onChange={e => setDateFrom(e.target.value)}/>
+          <input max={fromMax(dateTo)} type="date" className="coa-date-range-input" value={dateFrom} onChange={e => setDateFrom(clampFrom(e.target.value, dateTo))}/>
           <span className="coa-date-range-sep">–</span>
-          <input type="date" className="coa-date-range-input" value={dateTo} onChange={e => setDateTo(e.target.value)}/>
+          <input min={dateFrom || undefined} max={localToday()} type="date" className="coa-date-range-input" value={dateTo} onChange={e => setDateTo(clampTo(e.target.value, dateFrom))}/>
           {(dateFrom || dateTo) && (
             <button className="coa-date-range-clear" onClick={() => { setDateFrom(''); setDateTo('') }}><X size={11}/></button>
           )}
@@ -563,7 +542,7 @@ export default function VouchersPage({ canWrite, coaList, tenantId, companyName,
                   <button className="coa-btn-edit" style={{ color: '#0891b2' }} title="View PDF" onClick={() => void printVoucher(v)}><Printer size={13}/></button>
                   <button className="coa-btn-edit" style={{ color: '#7c3aed' }} title="Activity Log" onClick={() => setLogDoc(v)}><Clock size={13}/></button>
                   {canWrite && v.status === 'Posted' && (
-                    <button className="coa-btn-edit" style={{ color: '#dc2626' }} title="Cancel voucher" onClick={() => { setCancelTarget(v); setCancelReason('') }}><Ban size={13}/></button>
+                    <button className="coa-btn-edit" style={{ color: '#dc2626' }} title="Cancel voucher" onClick={() => { setCancelTarget(v); setCancelReason(''); cancelFe.reset() }}><Ban size={13}/></button>
                   )}
                 </td>
               </tr>
@@ -574,6 +553,7 @@ export default function VouchersPage({ canWrite, coaList, tenantId, companyName,
 
       {/* Pagination */}
       <div className="coa-pagination">
+        <RowsSelect value={pageSize} onChange={n => { setPageSize(n); setPage(1) }}/>
         <span className="coa-pagination-info">Page {page} of {totalPages} · {filtered.length} voucher{filtered.length !== 1 ? 's' : ''}</span>
         <div className="coa-pagination-controls">
           <button className="coa-pg-btn" onClick={() => setPage(1)} disabled={page === 1} title="First">«</button>
@@ -657,7 +637,7 @@ export default function VouchersPage({ canWrite, coaList, tenantId, companyName,
             <div className="coa-modal-footer">
               {canWrite && detail.status === 'Posted' && (
                 <button className="coa-btn-outline" style={{ marginRight: 'auto', color: '#dc2626', borderColor: '#fca5a5' }}
-                  onClick={() => { setCancelTarget(detail); setCancelReason('') }}><Ban size={13}/> Cancel Voucher</button>
+                  onClick={() => { setCancelTarget(detail); setCancelReason(''); cancelFe.reset() }}><Ban size={13}/> Cancel Voucher</button>
               )}
               <button className="coa-btn-outline" style={{ color: '#7c3aed' }} onClick={() => setLogDoc(detail)}><Clock size={13}/> Activity</button>
               <button className="coa-btn-outline" style={{ color: '#0891b2', borderColor: '#0891b2' }} onClick={() => void printVoucher(detail)}><Printer size={13}/> View PDF</button>
@@ -683,14 +663,15 @@ export default function VouchersPage({ canWrite, coaList, tenantId, companyName,
               <div className="coa-form-grid" style={{ gridTemplateColumns: '1fr' }}>
                 <label className="coa-form-full">
                   Reason <span className="req">*</span>
-                  <input autoFocus value={cancelReason} onChange={e => setCancelReason(e.target.value)} placeholder="e.g. Entered twice"
+                  <input maxLength={2000} autoFocus className={cancelFe.cls('reason')} value={cancelReason} onChange={e => setCancelReason(e.target.value)} placeholder="e.g. Entered twice"
                     onKeyDown={e => { if (e.key === 'Enter') void confirmCancel() }}/>
+                  <FieldError msg={cancelFe.errors.reason}/>
                 </label>
               </div>
             </div>
             <div className="coa-modal-footer">
               <button className="coa-btn-outline" onClick={() => setCancelTarget(null)} disabled={cancelling}>Keep Voucher</button>
-              <button className="coa-btn-danger" onClick={() => void confirmCancel()} disabled={cancelling || !cancelReason.trim()}>
+              <button className="coa-btn-danger" onClick={() => void confirmCancel()} disabled={cancelling}>
                 {cancelling ? 'Cancelling…' : 'Cancel Voucher'}
               </button>
             </div>

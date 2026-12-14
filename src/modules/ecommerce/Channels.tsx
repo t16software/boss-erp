@@ -5,6 +5,7 @@ import { api } from '../../services/api'
 import { Badge, Modal, errMsg, fmtDateTime } from '../travel/travelUi'
 import { PLATFORMS, type Channel, type Platform, type Settings } from './ecomTypes'
 import { BRAND_ICONS, WOO_PURPLE } from './brandIcons'
+import { multiBranch } from '../../services/branchScope'
 
 const blankSettings: Settings = { autoInvoice: true, stockSync: true, stockBuffer: 0, customerMode: 'match', holdUnmapped: true, defaultTaxPct: 18, restockOnRefund: true, branchCode: '', importFrom: '' }
 
@@ -149,12 +150,12 @@ export default function Channels({ channels, loading, canAdmin, canWrite, reload
             <div><b>{p.label}</b><ol>{p.steps.map((s, i) => <li key={i}>{s}</li>)}</ol><small>{p.notes}</small></div>
           </div>
           <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
-            <label className="coa-form-full">Channel Name<input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder={`${p.label} store`}/></label>
+            <label className="coa-form-full">Channel Name<input maxLength={80} value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder={`${p.label} store`}/></label>
             {p.fields.map(f => (
               <label key={f.key} className={f.secret || f.options ? '' : 'coa-form-full'}>{f.label}
                 {f.options
                   ? <select value={form.creds[f.key] ?? ''} onChange={e => setForm({ ...form, creds: { ...form.creds, [f.key]: e.target.value } })}>{f.options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
-                  : <input type={f.secret ? 'password' : 'text'} autoComplete="off" value={form.creds[f.key] ?? ''} placeholder={f.secret && form.set[f.key] ? '•••••••• saved — leave blank to keep' : f.placeholder}
+                  : <input maxLength={255} type={f.secret ? 'password' : 'text'} autoComplete="off" value={form.creds[f.key] ?? ''} placeholder={f.secret && form.set[f.key] ? '•••••••• saved — leave blank to keep' : f.placeholder}
                       onChange={e => setForm({ ...form, creds: { ...form.creds, [f.key]: e.target.value } })}/>}
                 {f.help && <small style={{ fontWeight: 400, color: '#94a3b8' }}>{f.help}</small>}
               </label>
@@ -175,8 +176,8 @@ export default function Channels({ channels, loading, canAdmin, canWrite, reload
               <label>Hold Back Stock (units)<input type="number" min={0} value={form.settings.stockBuffer} onChange={e => setS({ stockBuffer: Number(e.target.value) || 0 })}/></label>
               <label>Default GST %<input type="number" min={0} max={40} value={form.settings.defaultTaxPct} onChange={e => setS({ defaultTaxPct: Number(e.target.value) || 0 })}/></label>
               <label>Import Orders From<input type="date" value={form.settings.importFrom} onChange={e => setS({ importFrom: e.target.value })}/></label>
-              <label>Branch Code<input value={form.settings.branchCode} onChange={e => setS({ branchCode: e.target.value })} placeholder="optional"/></label>
-              {form.id && <label className="trv-check" style={{ alignSelf: 'end' }}><input type="checkbox" checked={form.active} onChange={e => setForm({ ...form, active: e.target.checked })}/> Channel active</label>}
+              {multiBranch() && (<label>Branch Code<input maxLength={255} value={form.settings.branchCode} onChange={e => setS({ branchCode: e.target.value })} placeholder="optional"/></label>)}
+              {form.id && <label>Status<select value={form.active ? 'Active' : 'Inactive'} onChange={e => setForm({ ...form, active: e.target.value === 'Active' })}><option>Active</option><option>Inactive</option></select><span className="field-hint">Inactive channels stop syncing</span></label>}
             </div>
             <p className="trv-help">Online-paid orders are created as <b>Paid</b> invoices, cash-on-delivery as <b>Posted</b>. Marketplace orders are <b>Posted</b> to the channel's customer, since the marketplace pays you later. Only orders placed on or after the import date are brought in (default: the last 7 days).</p>
           </div>

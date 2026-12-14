@@ -17,6 +17,9 @@ import {
   calcSFItem, getCustomerName,
 } from '../../services/sales-flow.service'
 import { localToday } from '../../services/dates'
+import { useFieldErrors, FieldError } from '../shared/fieldErrors'
+import { defaultBranch, canPickBranch, multiBranch } from '../../services/branchScope'
+import { usePageSize, RowsSelect } from '../shared/tableUtils'
 
 const INR = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2 })
 const TODAY = () => localToday()
@@ -93,9 +96,9 @@ function SFItemEditor({ items, onChange }: { items: SFItem[]; onChange: (items: 
       {items.map((item, idx) => (
         <div key={item.id} className="po-item-row">
           <span className="po-item-num">{idx + 1}</span>
-          <input className="po-item-input" placeholder="Product" value={item.productName} onChange={e => updateItem(item.id, 'productName', e.target.value)} />
+          <input maxLength={120} className="po-item-input" placeholder="Product" value={item.productName} onChange={e => updateItem(item.id, 'productName', e.target.value)} />
           <input className="po-item-input po-item-short" type="number" placeholder="Qty" value={item.qty} onChange={e => updateItem(item.id, 'qty', +e.target.value)} />
-          <input className="po-item-input po-item-short" placeholder="Unit" value={item.unit} onChange={e => updateItem(item.id, 'unit', e.target.value)} />
+          <input maxLength={20} className="po-item-input po-item-short" placeholder="Unit" value={item.unit} onChange={e => updateItem(item.id, 'unit', e.target.value)} />
           <input className="po-item-input po-item-short" type="number" placeholder="Price" value={item.unitPrice} onChange={e => updateItem(item.id, 'unitPrice', +e.target.value)} />
           <input className="po-item-input po-item-short" type="number" placeholder="Disc%" value={item.discountPct} onChange={e => updateItem(item.id, 'discountPct', +e.target.value)} />
           <input className="po-item-input po-item-short" type="number" placeholder="Tax%" value={item.taxPct} onChange={e => updateItem(item.id, 'taxPct', +e.target.value)} />
@@ -133,9 +136,9 @@ function PLItemEditor({ items, onChange }: { items: PLItem[]; onChange: (items: 
       {items.map((item, idx) => (
         <div key={item.id} className="po-item-row">
           <span className="po-item-num">{idx + 1}</span>
-          <input className="po-item-input" placeholder="Product" value={item.productName} onChange={e => updateItem(item.id, 'productName', e.target.value)} />
+          <input maxLength={120} className="po-item-input" placeholder="Product" value={item.productName} onChange={e => updateItem(item.id, 'productName', e.target.value)} />
           <input className="po-item-input po-item-short" type="number" placeholder="Qty" value={item.qty} onChange={e => updateItem(item.id, 'qty', +e.target.value)} />
-          <input className="po-item-input po-item-short" placeholder="Unit" value={item.unit} onChange={e => updateItem(item.id, 'unit', e.target.value)} />
+          <input maxLength={20} className="po-item-input po-item-short" placeholder="Unit" value={item.unit} onChange={e => updateItem(item.id, 'unit', e.target.value)} />
           <input className="po-item-input po-item-short" type="number" placeholder="Packed" value={item.packedQty} onChange={e => updateItem(item.id, 'packedQty', +e.target.value)} />
           <button type="button" className="coa-btn-icon" onClick={() => removeItem(item.id)}><X size={13}/></button>
         </div>
@@ -145,12 +148,12 @@ function PLItemEditor({ items, onChange }: { items: PLItem[]; onChange: (items: 
 }
 
 export default function SalesFlowPage({ data, onUpdate, customers, branches, canWrite, tenantId, onError, onSuccess }: Props) {
+  const [pageSize, setPageSize] = usePageSize()
   const location = useLocation()
   const [tab, setTab] = useState<SFTab>('proposals')
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
   const [highlightId, setHighlightId] = useState<number | null>(null)
-  const PAGE_SIZE = 10
 
   // Navigate-to-invoice from Customer page — effect 1: set tab/search/highlight
   useEffect(() => {
@@ -175,106 +178,121 @@ export default function SalesFlowPage({ data, onUpdate, customers, branches, can
   const [showPropForm, setShowPropForm] = useState(false)
   const [editPropId, setEditPropId] = useState<number | null>(null)
   const [propForm, setPropForm] = useState<PropForm>(EMPTY_PROP)
+  const propFe = useFieldErrors(propForm)
 
   // Packing List state
   const [showPLForm, setShowPLForm] = useState(false)
   const [editPLId, setEditPLId] = useState<number | null>(null)
   const [plForm, setPLForm] = useState<PLForm>(EMPTY_PL)
+  const plFe = useFieldErrors(plForm)
 
   // DV state
   const [showDVForm, setShowDVForm] = useState(false)
   const [editDVId, setEditDVId] = useState<number | null>(null)
   const [dvForm, setDVForm] = useState<DVForm>(EMPTY_DV)
+  const dvFe = useFieldErrors(dvForm)
 
   // Sales Invoice state
   const [showSInvForm, setShowSInvForm] = useState(false)
   const [editSInvId, setEditSInvId] = useState<number | null>(null)
   const [sinvForm, setSInvForm] = useState<SInvForm>(EMPTY_SINV)
+  const sinvFe = useFieldErrors(sinvForm)
 
   // Credit Note state
   const [showCNForm, setShowCNForm] = useState(false)
   const [editCNId, setEditCNId] = useState<number | null>(null)
   const [cnForm, setCNForm] = useState<CNForm>(EMPTY_CN)
+  const cnFe = useFieldErrors(cnForm)
 
   // Proforma state
   const [showPIForm, setShowPIForm] = useState(false)
   const [editPIId, setEditPIId] = useState<number | null>(null)
   const [piForm, setPIForm] = useState<PIForm>(EMPTY_PI)
+  const piFe = useFieldErrors(piForm)
 
   const activeCustomers = customers.filter(c => c.status === 'Active' && c.tenantId === tenantId)
-  const firstBranch = branches[0]?.code ?? ''
+  const firstBranch = defaultBranch(branches)
   const firstCustomer = activeCustomers[0]?.id ?? 0
 
   const handle = <T extends SalesFlowData>(res: { ok: boolean; data?: T; error?: string }, msg: string) => {
-    if (res.ok && res.data) { onUpdate(res.data); onSuccess(msg) }
-    else onError(res.error ?? 'Operation failed')
+    if (res.ok && res.data) { onUpdate(res.data); onSuccess(msg); return true }
+    onError(res.error ?? 'Operation failed')
+    return false
   }
 
   // ── Proposal handlers ─────────────────────────────────────────────────────────
-  const openAddProp = () => { setPropForm({ ...EMPTY_PROP, customerId: firstCustomer, branchCode: firstBranch }); setEditPropId(null); setShowPropForm(true) }
-  const openEditProp = (p: Proposal) => { setPropForm({ customerId: p.customerId, date: p.date, validUntil: p.validUntil, branchCode: p.branchCode, notes: p.notes, status: p.status, items: p.items }); setEditPropId(p.id); setShowPropForm(true) }
+  const openAddProp = () => { setPropForm({ ...EMPTY_PROP, customerId: firstCustomer, branchCode: firstBranch }); setEditPropId(null); propFe.reset(); setShowPropForm(true) }
+  const openEditProp = (p: Proposal) => { setPropForm({ customerId: p.customerId, date: p.date, validUntil: p.validUntil, branchCode: p.branchCode, notes: p.notes, status: p.status, items: p.items }); setEditPropId(p.id); propFe.reset(); setShowPropForm(true) }
   const saveProp = () => {
-    if (!propForm.customerId) return onError('Customer is required')
-    if (editPropId !== null) handle(updateProposal(data, editPropId, propForm, tenantId), 'Proposal updated')
-    else handle(addProposal(data, propForm, tenantId), 'Proposal created')
-    setShowPropForm(false)
+    if (!propFe.validate({ customerId: !propForm.customerId && 'Customer is required.' })) return
+    const ok = editPropId !== null
+      ? handle(updateProposal(data, editPropId, propForm, tenantId), 'Proposal updated')
+      : handle(addProposal(data, propForm, tenantId), 'Proposal created')
+    if (ok) setShowPropForm(false)
   }
   const doPropToPL = (p: Proposal) => { handle(convertProposalToPL(data, p.id, tenantId), 'Packing List created'); setTab('packingLists') }
   const doPropToProforma = (p: Proposal) => { handle(convertProposalToProforma(data, p.id, tenantId), 'Proforma Invoice created'); setTab('proformaInvoices') }
 
   // ── Packing List handlers ─────────────────────────────────────────────────────
-  const openAddPL = () => { setPLForm({ ...EMPTY_PL, customerId: firstCustomer, branchCode: firstBranch }); setEditPLId(null); setShowPLForm(true) }
-  const openEditPL = (pl: PackingList) => { setPLForm({ customerId: pl.customerId, date: pl.date, proposalId: pl.proposalId, branchCode: pl.branchCode, notes: pl.notes, status: pl.status, items: pl.items }); setEditPLId(pl.id); setShowPLForm(true) }
+  const openAddPL = () => { setPLForm({ ...EMPTY_PL, customerId: firstCustomer, branchCode: firstBranch }); setEditPLId(null); plFe.reset(); setShowPLForm(true) }
+  const openEditPL = (pl: PackingList) => { setPLForm({ customerId: pl.customerId, date: pl.date, proposalId: pl.proposalId, branchCode: pl.branchCode, notes: pl.notes, status: pl.status, items: pl.items }); setEditPLId(pl.id); plFe.reset(); setShowPLForm(true) }
   const savePL = () => {
-    if (!plForm.customerId) return onError('Customer is required')
-    if (editPLId !== null) handle(updatePackingList(data, editPLId, plForm, tenantId), 'Packing List updated')
-    else handle(addPackingList(data, plForm, tenantId), 'Packing List created')
-    setShowPLForm(false)
+    if (!plFe.validate({ customerId: !plForm.customerId && 'Customer is required.' })) return
+    const ok = editPLId !== null
+      ? handle(updatePackingList(data, editPLId, plForm, tenantId), 'Packing List updated')
+      : handle(addPackingList(data, plForm, tenantId), 'Packing List created')
+    if (ok) setShowPLForm(false)
   }
   const doPLtoDV = (pl: PackingList) => { handle(convertPLtoDV(data, pl.id, tenantId), 'Delivery Voucher created'); setTab('deliveryVouchers') }
 
   // ── Delivery Voucher handlers ─────────────────────────────────────────────────
-  const openAddDV = () => { setDVForm({ ...EMPTY_DV, customerId: firstCustomer, branchCode: firstBranch }); setEditDVId(null); setShowDVForm(true) }
-  const openEditDV = (dv: DeliveryVoucher) => { setDVForm({ customerId: dv.customerId, date: dv.date, plId: dv.plId, branchCode: dv.branchCode, deliveryAddress: dv.deliveryAddress, notes: dv.notes, status: dv.status }); setEditDVId(dv.id); setShowDVForm(true) }
+  const openAddDV = () => { setDVForm({ ...EMPTY_DV, customerId: firstCustomer, branchCode: firstBranch }); setEditDVId(null); dvFe.reset(); setShowDVForm(true) }
+  const openEditDV = (dv: DeliveryVoucher) => { setDVForm({ customerId: dv.customerId, date: dv.date, plId: dv.plId, branchCode: dv.branchCode, deliveryAddress: dv.deliveryAddress, notes: dv.notes, status: dv.status }); setEditDVId(dv.id); dvFe.reset(); setShowDVForm(true) }
   const saveDV = () => {
-    if (!dvForm.customerId) return onError('Customer is required')
-    if (editDVId !== null) handle(updateDV(data, editDVId, dvForm, tenantId), 'Delivery Voucher updated')
-    else handle(addDV(data, dvForm, tenantId), 'Delivery Voucher created')
-    setShowDVForm(false)
+    if (!dvFe.validate({ customerId: !dvForm.customerId && 'Customer is required.' })) return
+    const ok = editDVId !== null
+      ? handle(updateDV(data, editDVId, dvForm, tenantId), 'Delivery Voucher updated')
+      : handle(addDV(data, dvForm, tenantId), 'Delivery Voucher created')
+    if (ok) setShowDVForm(false)
   }
   const doDVtoInv = (dv: DeliveryVoucher) => { handle(convertDVtoInvoice(data, dv.id, tenantId), 'Sales Invoice created'); setTab('invoices') }
 
   // ── Sales Invoice handlers ────────────────────────────────────────────────────
-  const openAddSInv = () => { setSInvForm({ ...EMPTY_SINV, customerId: firstCustomer, branchCode: firstBranch }); setEditSInvId(null); setShowSInvForm(true) }
-  const openEditSInv = (inv: SalesInvoice) => { setSInvForm({ customerId: inv.customerId, date: inv.date, dueDate: inv.dueDate, dvId: inv.dvId, branchCode: inv.branchCode, notes: inv.notes, status: inv.status, items: inv.items }); setEditSInvId(inv.id); setShowSInvForm(true) }
+  const openAddSInv = () => { setSInvForm({ ...EMPTY_SINV, customerId: firstCustomer, branchCode: firstBranch }); setEditSInvId(null); sinvFe.reset(); setShowSInvForm(true) }
+  const openEditSInv = (inv: SalesInvoice) => { setSInvForm({ customerId: inv.customerId, date: inv.date, dueDate: inv.dueDate, dvId: inv.dvId, branchCode: inv.branchCode, notes: inv.notes, status: inv.status, items: inv.items }); setEditSInvId(inv.id); sinvFe.reset(); setShowSInvForm(true) }
   const saveSInv = () => {
-    if (!sinvForm.customerId) return onError('Customer is required')
-    if (editSInvId !== null) handle(updateSInv(data, editSInvId, sinvForm, tenantId), 'Invoice updated')
-    else handle(addSInv(data, sinvForm, tenantId), 'Invoice created')
-    setShowSInvForm(false)
+    if (!sinvFe.validate({ customerId: !sinvForm.customerId && 'Customer is required.' })) return
+    const ok = editSInvId !== null
+      ? handle(updateSInv(data, editSInvId, sinvForm, tenantId), 'Invoice updated')
+      : handle(addSInv(data, sinvForm, tenantId), 'Invoice created')
+    if (ok) setShowSInvForm(false)
   }
   const doInvToCN = (inv: SalesInvoice) => { handle(createCreditNoteFromInvoice(data, inv.id, 'Return on invoice ' + inv.sinvNo, inv.grandTotal, tenantId), 'Credit Note created'); setTab('creditNotes') }
 
   // ── Credit Note handlers ──────────────────────────────────────────────────────
-  const openAddCN = () => { setCNForm({ ...EMPTY_CN, customerId: firstCustomer, branchCode: firstBranch }); setEditCNId(null); setShowCNForm(true) }
-  const openEditCN = (cn: CreditNote) => { setCNForm({ customerId: cn.customerId, date: cn.date, sinvId: cn.sinvId, branchCode: cn.branchCode, reason: cn.reason, amount: cn.amount, notes: cn.notes, status: cn.status }); setEditCNId(cn.id); setShowCNForm(true) }
+  const openAddCN = () => { setCNForm({ ...EMPTY_CN, customerId: firstCustomer, branchCode: firstBranch }); setEditCNId(null); cnFe.reset(); setShowCNForm(true) }
+  const openEditCN = (cn: CreditNote) => { setCNForm({ customerId: cn.customerId, date: cn.date, sinvId: cn.sinvId, branchCode: cn.branchCode, reason: cn.reason, amount: cn.amount, notes: cn.notes, status: cn.status }); setEditCNId(cn.id); cnFe.reset(); setShowCNForm(true) }
   const saveCN = () => {
-    if (!cnForm.customerId) return onError('Customer is required')
-    if (!cnForm.reason.trim()) return onError('Reason is required')
-    if (cnForm.amount <= 0) return onError('Amount must be positive')
-    if (editCNId !== null) handle(updateCreditNote(data, editCNId, cnForm, tenantId), 'Credit Note updated')
-    else handle(addCreditNote(data, cnForm, tenantId), 'Credit Note created')
-    setShowCNForm(false)
+    if (!cnFe.validate({
+      customerId: !cnForm.customerId && 'Customer is required.',
+      amount:     !(cnForm.amount > 0) && 'Amount must be positive.',
+      reason:     !cnForm.reason.trim() && 'Reason is required.',
+    })) return
+    const ok = editCNId !== null
+      ? handle(updateCreditNote(data, editCNId, cnForm, tenantId), 'Credit Note updated')
+      : handle(addCreditNote(data, cnForm, tenantId), 'Credit Note created')
+    if (ok) setShowCNForm(false)
   }
 
   // ── Proforma handlers ─────────────────────────────────────────────────────────
-  const openAddPI = () => { setPIForm({ ...EMPTY_PI, customerId: firstCustomer, branchCode: firstBranch }); setEditPIId(null); setShowPIForm(true) }
-  const openEditPI = (pi: ProformaInvoice) => { setPIForm({ customerId: pi.customerId, date: pi.date, proposalId: pi.proposalId, branchCode: pi.branchCode, notes: pi.notes, status: pi.status, items: pi.items }); setEditPIId(pi.id); setShowPIForm(true) }
+  const openAddPI = () => { setPIForm({ ...EMPTY_PI, customerId: firstCustomer, branchCode: firstBranch }); setEditPIId(null); piFe.reset(); setShowPIForm(true) }
+  const openEditPI = (pi: ProformaInvoice) => { setPIForm({ customerId: pi.customerId, date: pi.date, proposalId: pi.proposalId, branchCode: pi.branchCode, notes: pi.notes, status: pi.status, items: pi.items }); setEditPIId(pi.id); piFe.reset(); setShowPIForm(true) }
   const savePI = () => {
-    if (!piForm.customerId) return onError('Customer is required')
-    if (editPIId !== null) handle(updateProforma(data, editPIId, piForm, tenantId), 'Proforma updated')
-    else handle(addProforma(data, piForm, tenantId), 'Proforma created')
-    setShowPIForm(false)
+    if (!piFe.validate({ customerId: !piForm.customerId && 'Customer is required.' })) return
+    const ok = editPIId !== null
+      ? handle(updateProforma(data, editPIId, piForm, tenantId), 'Proforma updated')
+      : handle(addProforma(data, piForm, tenantId), 'Proforma created')
+    if (ok) setShowPIForm(false)
   }
   const doPItoInv = (pi: ProformaInvoice) => { handle(convertProformaToInvoice(data, pi.id, tenantId), 'Sales Invoice created from Proforma'); setTab('invoices') }
 
@@ -295,7 +313,7 @@ export default function SalesFlowPage({ data, onUpdate, customers, branches, can
   useEffect(() => {
     if (!highlightId || tab !== 'invoices') return
     const idx = (filtered as SalesInvoice[]).findIndex(i => i.id === highlightId)
-    if (idx >= 0) setPage(Math.floor(idx / PAGE_SIZE) + 1)
+    if (idx >= 0) setPage(Math.floor(idx / pageSize) + 1)
   }, [highlightId, filtered, tab])
 
   const STEP_COUNTS = [
@@ -307,8 +325,8 @@ export default function SalesFlowPage({ data, onUpdate, customers, branches, can
     data.proformaInvoices.filter(r => r.tenantId === tenantId).length,
   ]
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
-  const paged = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
+  const paged = filtered.slice((page - 1) * pageSize, page * pageSize)
   const tabIdx = TABS.findIndex(t => t.key === tab)
 
   const badge = (status: string) => <span className={`badge badge-${status.toLowerCase().replace(/ /g, '-')}`}>{status}</span>
@@ -333,7 +351,7 @@ export default function SalesFlowPage({ data, onUpdate, customers, branches, can
       <div className="coa-toolbar">
         <div className="coa-search-wrap">
           <Search size={15} className="coa-search-icon"/>
-          <input className="coa-search" placeholder="Search…" value={search} onChange={e => { setSearch(e.target.value); setPage(1) }}/>
+          <input maxLength={100} className="coa-search" placeholder="Search…" value={search} onChange={e => { setSearch(e.target.value); setPage(1) }}/>
         </div>
         {canWrite && (
           <button className="coa-btn coa-btn-primary" onClick={() => {
@@ -497,6 +515,7 @@ export default function SalesFlowPage({ data, onUpdate, customers, branches, can
 
       {/* Pagination */}
       <div className="coa-pagination">
+        <RowsSelect value={pageSize} onChange={n => { setPageSize(n); setPage(1) }}/>
         <button className="coa-btn-icon" disabled={page <= 1} onClick={() => setPage(p => p - 1)}><ChevronLeft size={15}/></button>
         <span>Page {page} / {totalPages}</span>
         <button className="coa-btn-icon" disabled={page >= totalPages} onClick={() => setPage(p => p + 1)}><ChevronRight size={15}/></button>
@@ -512,19 +531,19 @@ export default function SalesFlowPage({ data, onUpdate, customers, branches, can
             </div>
             <div className="coa-modal-body">
               <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
-                <label>Customer<select value={propForm.customerId} onChange={e => setPropForm(p => ({ ...p, customerId: +e.target.value }))}>
+                <label>Customer <span className="req">*</span><select className={propFe.cls('customerId')} value={propForm.customerId} onChange={e => setPropForm(p => ({ ...p, customerId: +e.target.value }))}>
                   <option value={0}>— select —</option>
                   {activeCustomers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select></label>
+                </select><FieldError msg={propFe.errors.customerId}/></label>
                 <label>Date<input type="date" value={propForm.date} onChange={e => setPropForm(p => ({ ...p, date: e.target.value }))}/></label>
                 <label>Valid Until<input type="date" value={propForm.validUntil} onChange={e => setPropForm(p => ({ ...p, validUntil: e.target.value }))}/></label>
-                <label>Branch<select value={propForm.branchCode} onChange={e => setPropForm(p => ({ ...p, branchCode: e.target.value }))}>
+                {multiBranch() && (<label>Branch<select disabled={!canPickBranch()} value={propForm.branchCode} onChange={e => setPropForm(p => ({ ...p, branchCode: e.target.value }))}>
                   {branches.map(b => <option key={b.code} value={b.code}>{b.name}</option>)}
-                </select></label>
+                </select></label>)}
                 <label>Status<select value={propForm.status} onChange={e => setPropForm(p => ({ ...p, status: e.target.value as ProposalStatus }))}>
                   {(['Draft','Sent','Accepted','Rejected','Cancelled'] as ProposalStatus[]).map(s => <option key={s}>{s}</option>)}
                 </select></label>
-                <label style={{ gridColumn: '1/-1' }}>Notes<textarea rows={2} value={propForm.notes} onChange={e => setPropForm(p => ({ ...p, notes: e.target.value }))}/></label>
+                <label style={{ gridColumn: '1/-1' }}>Notes<textarea maxLength={2000} rows={2} value={propForm.notes} onChange={e => setPropForm(p => ({ ...p, notes: e.target.value }))}/></label>
               </div>
               <SFItemEditor items={propForm.items} onChange={items => setPropForm(p => ({ ...p, items }))}/>
             </div>
@@ -546,22 +565,22 @@ export default function SalesFlowPage({ data, onUpdate, customers, branches, can
             </div>
             <div className="coa-modal-body">
               <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
-                <label>Customer<select value={plForm.customerId} onChange={e => setPLForm(p => ({ ...p, customerId: +e.target.value }))}>
+                <label>Customer <span className="req">*</span><select className={plFe.cls('customerId')} value={plForm.customerId} onChange={e => setPLForm(p => ({ ...p, customerId: +e.target.value }))}>
                   <option value={0}>— select —</option>
                   {activeCustomers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select></label>
+                </select><FieldError msg={plFe.errors.customerId}/></label>
                 <label>Date<input type="date" value={plForm.date} onChange={e => setPLForm(p => ({ ...p, date: e.target.value }))}/></label>
                 <label>Proposal Ref<select value={plForm.proposalId ?? 0} onChange={e => setPLForm(p => ({ ...p, proposalId: +e.target.value || null }))}>
                   <option value={0}>— none —</option>
                   {data.proposals.filter(p => p.tenantId === tenantId).map(p => <option key={p.id} value={p.id}>{p.propNo} – {getCustomerName(customers, p.customerId)}</option>)}
                 </select></label>
-                <label>Branch<select value={plForm.branchCode} onChange={e => setPLForm(p => ({ ...p, branchCode: e.target.value }))}>
+                {multiBranch() && (<label>Branch<select disabled={!canPickBranch()} value={plForm.branchCode} onChange={e => setPLForm(p => ({ ...p, branchCode: e.target.value }))}>
                   {branches.map(b => <option key={b.code} value={b.code}>{b.name}</option>)}
-                </select></label>
+                </select></label>)}
                 <label>Status<select value={plForm.status} onChange={e => setPLForm(p => ({ ...p, status: e.target.value as PackingListStatus }))}>
                   {(['Draft','Packed','Dispatched','Cancelled'] as PackingListStatus[]).map(s => <option key={s}>{s}</option>)}
                 </select></label>
-                <label style={{ gridColumn: '1/-1' }}>Notes<textarea rows={2} value={plForm.notes} onChange={e => setPLForm(p => ({ ...p, notes: e.target.value }))}/></label>
+                <label style={{ gridColumn: '1/-1' }}>Notes<textarea maxLength={2000} rows={2} value={plForm.notes} onChange={e => setPLForm(p => ({ ...p, notes: e.target.value }))}/></label>
               </div>
               <PLItemEditor items={plForm.items} onChange={items => setPLForm(p => ({ ...p, items }))}/>
             </div>
@@ -583,23 +602,23 @@ export default function SalesFlowPage({ data, onUpdate, customers, branches, can
             </div>
             <div className="coa-modal-body">
               <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
-                <label>Customer<select value={dvForm.customerId} onChange={e => setDVForm(p => ({ ...p, customerId: +e.target.value }))}>
+                <label>Customer <span className="req">*</span><select className={dvFe.cls('customerId')} value={dvForm.customerId} onChange={e => setDVForm(p => ({ ...p, customerId: +e.target.value }))}>
                   <option value={0}>— select —</option>
                   {activeCustomers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select></label>
+                </select><FieldError msg={dvFe.errors.customerId}/></label>
                 <label>Date<input type="date" value={dvForm.date} onChange={e => setDVForm(p => ({ ...p, date: e.target.value }))}/></label>
                 <label>Packing List Ref<select value={dvForm.plId ?? 0} onChange={e => setDVForm(p => ({ ...p, plId: +e.target.value || null }))}>
                   <option value={0}>— none —</option>
                   {data.packingLists.filter(pl => pl.tenantId === tenantId).map(pl => <option key={pl.id} value={pl.id}>{pl.plNo} – {getCustomerName(customers, pl.customerId)}</option>)}
                 </select></label>
-                <label>Branch<select value={dvForm.branchCode} onChange={e => setDVForm(p => ({ ...p, branchCode: e.target.value }))}>
+                {multiBranch() && (<label>Branch<select disabled={!canPickBranch()} value={dvForm.branchCode} onChange={e => setDVForm(p => ({ ...p, branchCode: e.target.value }))}>
                   {branches.map(b => <option key={b.code} value={b.code}>{b.name}</option>)}
-                </select></label>
+                </select></label>)}
                 <label>Status<select value={dvForm.status} onChange={e => setDVForm(p => ({ ...p, status: e.target.value as DVStatus }))}>
                   {(['Draft','In Transit','Delivered','Cancelled'] as DVStatus[]).map(s => <option key={s}>{s}</option>)}
                 </select></label>
-                <label style={{ gridColumn: '1/-1' }}>Delivery Address<input value={dvForm.deliveryAddress} onChange={e => setDVForm(p => ({ ...p, deliveryAddress: e.target.value }))}/></label>
-                <label style={{ gridColumn: '1/-1' }}>Notes<textarea rows={2} value={dvForm.notes} onChange={e => setDVForm(p => ({ ...p, notes: e.target.value }))}/></label>
+                <label style={{ gridColumn: '1/-1' }}>Delivery Address<input maxLength={2000} value={dvForm.deliveryAddress} onChange={e => setDVForm(p => ({ ...p, deliveryAddress: e.target.value }))}/></label>
+                <label style={{ gridColumn: '1/-1' }}>Notes<textarea maxLength={2000} rows={2} value={dvForm.notes} onChange={e => setDVForm(p => ({ ...p, notes: e.target.value }))}/></label>
               </div>
             </div>
             <div className="coa-modal-footer">
@@ -620,23 +639,23 @@ export default function SalesFlowPage({ data, onUpdate, customers, branches, can
             </div>
             <div className="coa-modal-body">
               <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
-                <label>Customer<select value={sinvForm.customerId} onChange={e => setSInvForm(p => ({ ...p, customerId: +e.target.value }))}>
+                <label>Customer <span className="req">*</span><select className={sinvFe.cls('customerId')} value={sinvForm.customerId} onChange={e => setSInvForm(p => ({ ...p, customerId: +e.target.value }))}>
                   <option value={0}>— select —</option>
                   {activeCustomers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select></label>
+                </select><FieldError msg={sinvFe.errors.customerId}/></label>
                 <label>Date<input type="date" value={sinvForm.date} onChange={e => setSInvForm(p => ({ ...p, date: e.target.value }))}/></label>
                 <label>Due Date<input type="date" value={sinvForm.dueDate} onChange={e => setSInvForm(p => ({ ...p, dueDate: e.target.value }))}/></label>
                 <label>DV Ref<select value={sinvForm.dvId ?? 0} onChange={e => setSInvForm(p => ({ ...p, dvId: +e.target.value || null }))}>
                   <option value={0}>— none —</option>
                   {data.deliveryVouchers.filter(d => d.tenantId === tenantId).map(d => <option key={d.id} value={d.id}>{d.dvNo} – {getCustomerName(customers, d.customerId)}</option>)}
                 </select></label>
-                <label>Branch<select value={sinvForm.branchCode} onChange={e => setSInvForm(p => ({ ...p, branchCode: e.target.value }))}>
+                {multiBranch() && (<label>Branch<select disabled={!canPickBranch()} value={sinvForm.branchCode} onChange={e => setSInvForm(p => ({ ...p, branchCode: e.target.value }))}>
                   {branches.map(b => <option key={b.code} value={b.code}>{b.name}</option>)}
-                </select></label>
+                </select></label>)}
                 <label>Status<select value={sinvForm.status} onChange={e => setSInvForm(p => ({ ...p, status: e.target.value as SInvStatus }))}>
                   {(['Draft','Posted','Paid','Overdue','Cancelled'] as SInvStatus[]).map(s => <option key={s}>{s}</option>)}
                 </select></label>
-                <label style={{ gridColumn: '1/-1' }}>Notes<textarea rows={2} value={sinvForm.notes} onChange={e => setSInvForm(p => ({ ...p, notes: e.target.value }))}/></label>
+                <label style={{ gridColumn: '1/-1' }}>Notes<textarea maxLength={2000} rows={2} value={sinvForm.notes} onChange={e => setSInvForm(p => ({ ...p, notes: e.target.value }))}/></label>
               </div>
               <SFItemEditor items={sinvForm.items} onChange={items => setSInvForm(p => ({ ...p, items }))}/>
             </div>
@@ -658,24 +677,24 @@ export default function SalesFlowPage({ data, onUpdate, customers, branches, can
             </div>
             <div className="coa-modal-body">
               <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
-                <label>Customer<select value={cnForm.customerId} onChange={e => setCNForm(p => ({ ...p, customerId: +e.target.value }))}>
+                <label>Customer <span className="req">*</span><select className={cnFe.cls('customerId')} value={cnForm.customerId} onChange={e => setCNForm(p => ({ ...p, customerId: +e.target.value }))}>
                   <option value={0}>— select —</option>
                   {activeCustomers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select></label>
+                </select><FieldError msg={cnFe.errors.customerId}/></label>
                 <label>Date<input type="date" value={cnForm.date} onChange={e => setCNForm(p => ({ ...p, date: e.target.value }))}/></label>
                 <label>Invoice Ref<select value={cnForm.sinvId ?? 0} onChange={e => setCNForm(p => ({ ...p, sinvId: +e.target.value || null }))}>
                   <option value={0}>— none —</option>
                   {data.invoices.filter(i => i.tenantId === tenantId).map(i => <option key={i.id} value={i.id}>{i.sinvNo} – {getCustomerName(customers, i.customerId)}</option>)}
                 </select></label>
-                <label>Branch<select value={cnForm.branchCode} onChange={e => setCNForm(p => ({ ...p, branchCode: e.target.value }))}>
+                {multiBranch() && (<label>Branch<select disabled={!canPickBranch()} value={cnForm.branchCode} onChange={e => setCNForm(p => ({ ...p, branchCode: e.target.value }))}>
                   {branches.map(b => <option key={b.code} value={b.code}>{b.name}</option>)}
-                </select></label>
-                <label>Amount<input type="number" value={cnForm.amount} onChange={e => setCNForm(p => ({ ...p, amount: +e.target.value }))}/></label>
+                </select></label>)}
+                <label>Amount<input className={cnFe.cls('amount')} type="number" value={cnForm.amount} onChange={e => setCNForm(p => ({ ...p, amount: +e.target.value }))}/><FieldError msg={cnFe.errors.amount}/></label>
                 <label>Status<select value={cnForm.status} onChange={e => setCNForm(p => ({ ...p, status: e.target.value as CreditNoteStatus }))}>
                   {(['Draft','Issued','Settled','Cancelled'] as CreditNoteStatus[]).map(s => <option key={s}>{s}</option>)}
                 </select></label>
-                <label style={{ gridColumn: '1/-1' }}>Reason<textarea rows={2} value={cnForm.reason} onChange={e => setCNForm(p => ({ ...p, reason: e.target.value }))}/></label>
-                <label style={{ gridColumn: '1/-1' }}>Notes<textarea rows={2} value={cnForm.notes} onChange={e => setCNForm(p => ({ ...p, notes: e.target.value }))}/></label>
+                <label style={{ gridColumn: '1/-1' }}>Reason<textarea maxLength={2000} className={cnFe.cls('reason')} rows={2} value={cnForm.reason} onChange={e => setCNForm(p => ({ ...p, reason: e.target.value }))}/><FieldError msg={cnFe.errors.reason}/></label>
+                <label style={{ gridColumn: '1/-1' }}>Notes<textarea maxLength={2000} rows={2} value={cnForm.notes} onChange={e => setCNForm(p => ({ ...p, notes: e.target.value }))}/></label>
               </div>
             </div>
             <div className="coa-modal-footer">
@@ -696,22 +715,22 @@ export default function SalesFlowPage({ data, onUpdate, customers, branches, can
             </div>
             <div className="coa-modal-body">
               <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
-                <label>Customer<select value={piForm.customerId} onChange={e => setPIForm(p => ({ ...p, customerId: +e.target.value }))}>
+                <label>Customer <span className="req">*</span><select className={piFe.cls('customerId')} value={piForm.customerId} onChange={e => setPIForm(p => ({ ...p, customerId: +e.target.value }))}>
                   <option value={0}>— select —</option>
                   {activeCustomers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select></label>
+                </select><FieldError msg={piFe.errors.customerId}/></label>
                 <label>Date<input type="date" value={piForm.date} onChange={e => setPIForm(p => ({ ...p, date: e.target.value }))}/></label>
                 <label>Proposal Ref<select value={piForm.proposalId ?? 0} onChange={e => setPIForm(p => ({ ...p, proposalId: +e.target.value || null }))}>
                   <option value={0}>— none —</option>
                   {data.proposals.filter(p => p.tenantId === tenantId).map(p => <option key={p.id} value={p.id}>{p.propNo} – {getCustomerName(customers, p.customerId)}</option>)}
                 </select></label>
-                <label>Branch<select value={piForm.branchCode} onChange={e => setPIForm(p => ({ ...p, branchCode: e.target.value }))}>
+                {multiBranch() && (<label>Branch<select disabled={!canPickBranch()} value={piForm.branchCode} onChange={e => setPIForm(p => ({ ...p, branchCode: e.target.value }))}>
                   {branches.map(b => <option key={b.code} value={b.code}>{b.name}</option>)}
-                </select></label>
+                </select></label>)}
                 <label>Status<select value={piForm.status} onChange={e => setPIForm(p => ({ ...p, status: e.target.value as ProformaInvStatus }))}>
                   {(['Draft','Sent','Converted','Cancelled'] as ProformaInvStatus[]).map(s => <option key={s}>{s}</option>)}
                 </select></label>
-                <label style={{ gridColumn: '1/-1' }}>Notes<textarea rows={2} value={piForm.notes} onChange={e => setPIForm(p => ({ ...p, notes: e.target.value }))}/></label>
+                <label style={{ gridColumn: '1/-1' }}>Notes<textarea maxLength={2000} rows={2} value={piForm.notes} onChange={e => setPIForm(p => ({ ...p, notes: e.target.value }))}/></label>
               </div>
               <SFItemEditor items={piForm.items} onChange={items => setPIForm(p => ({ ...p, items }))}/>
             </div>

@@ -1,6 +1,8 @@
 ﻿import { useState } from 'react'
 import { Plus, X, Search, Pencil, Trash2, KanbanSquare, Activity, CheckCircle2, DollarSign } from 'lucide-react'
+import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import type { Project, ProjectTask, ProjectStatus, TaskStatus } from '../../types'
+import { usePagedRows } from '../shared/tableUtils'
 
 type Props = {
   canWrite: boolean
@@ -52,14 +54,16 @@ function fmtCur(n: number) {
   return '' + n.toLocaleString('en-IN')
 }
 
-export default function ProjectsPage({ canWrite, tenantId, onSuccess, onError }: Props) {
+export default function ProjectsPage({ canWrite, tenantId, onSuccess }: Props) {
   const [tab, setTab] = useState<Tab>('projects')
   const [projects, setProjects] = useState<Project[]>(SEED_PROJECTS)
   const [tasks, setTasks]       = useState<ProjectTask[]>(SEED_TASKS)
   const [search, setSearch]     = useState('')
 
   const [projectModal, setProjectModal] = useState<{ open: boolean; item: Omit<Project, 'id'> & { id?: number } } | null>(null)
+  const projectFe = useFieldErrors(projectModal?.item)
   const [taskModal,    setTaskModal]    = useState<{ open: boolean; item: Omit<ProjectTask, 'id'> & { id?: number } } | null>(null)
+  const taskFe = useFieldErrors(taskModal?.item)
   const [deleteConfirm, setDeleteConfirm] = useState<{ type: Tab; id: number } | null>(null)
 
   const totalProjects = projects.length
@@ -70,7 +74,9 @@ export default function ProjectsPage({ canWrite, tenantId, onSuccess, onError }:
   const budgetPct     = totalBudget > 0 ? Math.round((totalSpent / totalBudget) * 100) : 0
 
   function saveProject(item: NonNullable<typeof projectModal>['item']) {
-    if (!item.name.trim()) { onError('Project name is required.'); return }
+    if (!projectFe.validate({
+      name: !item.name.trim() && 'Project name is required.',
+    })) return
     if (item.id) {
       setProjects(p => p.map(pr => pr.id === item.id ? { ...item, id: item.id! } : pr))
       onSuccess('Project updated.')
@@ -82,7 +88,9 @@ export default function ProjectsPage({ canWrite, tenantId, onSuccess, onError }:
   }
 
   function saveTask(item: NonNullable<typeof taskModal>['item']) {
-    if (!item.title.trim()) { onError('Task title is required.'); return }
+    if (!taskFe.validate({
+      title: !item.title.trim() && 'Task title is required.',
+    })) return
     if (item.id) {
       setTasks(p => p.map(t => t.id === item.id ? { ...item, id: item.id! } : t))
       onSuccess('Task updated.')
@@ -110,6 +118,10 @@ export default function ProjectsPage({ canWrite, tenantId, onSuccess, onError }:
     { key: 'tasks',    label: '✅ Tasks' },
   ]
 
+  const { paged: pagedProjects, pager: pagerProjects } = usePagedRows(filteredProjects, 'project')
+
+  const { paged: pagedTasks, pager: pagerTasks } = usePagedRows(filteredTasks, 'task')
+
   return (
     <div className="module-card projects-shell">
       <div className="projects-kpi-row">
@@ -128,7 +140,7 @@ export default function ProjectsPage({ canWrite, tenantId, onSuccess, onError }:
         <div className="projects-toolbar-right">
           <div className="projects-search">
             <Search size={13} className="projects-si"/>
-            <input className="projects-sinput" placeholder="Search…" value={search} onChange={e => setSearch(e.target.value)} />
+            <input maxLength={100} className="projects-sinput" placeholder="Search…" value={search} onChange={e => setSearch(e.target.value)} />
             {search && <button className="projects-sclear" onClick={() => setSearch('')}><X size={11}/></button>}
           </div>
           {canWrite && (
@@ -143,11 +155,12 @@ export default function ProjectsPage({ canWrite, tenantId, onSuccess, onError }:
       </div>
 
       {tab === 'projects' && (
+        <>
         <div className="projects-table-wrap">
           <table className="projects-table">
             <thead><tr><th>Project</th><th>Client</th><th>Manager</th><th>Status</th><th>Start</th><th>Due</th><th>Budget</th><th>Spent</th><th>Progress</th>{canWrite && <th></th>}</tr></thead>
             <tbody>
-              {filteredProjects.map(p => (
+              {pagedProjects.map(p => (
                 <tr key={p.id}>
                   <td><strong>{p.name}</strong></td>
                   <td>{p.client}</td>
@@ -175,14 +188,17 @@ export default function ProjectsPage({ canWrite, tenantId, onSuccess, onError }:
             </tbody>
           </table>
         </div>
+        {pagerProjects}
+        </>
       )}
 
       {tab === 'tasks' && (
+        <>
         <div className="projects-table-wrap">
           <table className="projects-table">
             <thead><tr><th>Task</th><th>Project</th><th>Assignee</th><th>Status</th><th>Priority</th><th>Due Date</th>{canWrite && <th></th>}</tr></thead>
             <tbody>
-              {filteredTasks.map(t => {
+              {pagedTasks.map(t => {
                 const proj = projects.find(p => p.id === t.projectId)
                 return (
                   <tr key={t.id}>
@@ -205,6 +221,8 @@ export default function ProjectsPage({ canWrite, tenantId, onSuccess, onError }:
             </tbody>
           </table>
         </div>
+        {pagerTasks}
+        </>
       )}
 
       {projectModal?.open && (
@@ -213,9 +231,9 @@ export default function ProjectsPage({ canWrite, tenantId, onSuccess, onError }:
             <div className="projects-modal-hd"><span>{projectModal.item.id ? 'Edit Project' : 'New Project'}</span><button className="coa-modal-close" onClick={() => setProjectModal(null)}><X size={15}/></button></div>
             <div className="projects-modal-body">
               <div className="projects-form-grid">
-                <label className="projects-form-full">Project Name *<input className="projects-input" value={projectModal.item.name} onChange={e => setProjectModal(p => p && { ...p, item: { ...p.item, name: e.target.value } })} /></label>
-                <label>Client<input className="projects-input" value={projectModal.item.client} onChange={e => setProjectModal(p => p && { ...p, item: { ...p.item, client: e.target.value } })} /></label>
-                <label>Manager<input className="projects-input" value={projectModal.item.manager} onChange={e => setProjectModal(p => p && { ...p, item: { ...p.item, manager: e.target.value } })} /></label>
+                <label className="projects-form-full">Project Name <span className="req">*</span><input maxLength={255} className={projectFe.cls('name', 'projects-input')} value={projectModal.item.name} onChange={e => setProjectModal(p => p && { ...p, item: { ...p.item, name: e.target.value } })} /><FieldError msg={projectFe.errors.name}/></label>
+                <label>Client<input maxLength={255} className="projects-input" value={projectModal.item.client} onChange={e => setProjectModal(p => p && { ...p, item: { ...p.item, client: e.target.value } })} /></label>
+                <label>Manager<input maxLength={255} className="projects-input" value={projectModal.item.manager} onChange={e => setProjectModal(p => p && { ...p, item: { ...p.item, manager: e.target.value } })} /></label>
                 <label>Status
                   <select className="projects-input" value={projectModal.item.status} onChange={e => setProjectModal(p => p && { ...p, item: { ...p.item, status: e.target.value as ProjectStatus } })}>
                     {PROJECT_STATUSES.map(s => <option key={s}>{s}</option>)}
@@ -242,9 +260,9 @@ export default function ProjectsPage({ canWrite, tenantId, onSuccess, onError }:
             <div className="projects-modal-hd"><span>{taskModal.item.id ? 'Edit Task' : 'New Task'}</span><button className="coa-modal-close" onClick={() => setTaskModal(null)}><X size={15}/></button></div>
             <div className="projects-modal-body">
               <div className="projects-form-grid">
-                <label className="projects-form-full">Title *<input className="projects-input" value={taskModal.item.title} onChange={e => setTaskModal(p => p && { ...p, item: { ...p.item, title: e.target.value } })} /></label>
+                <label className="projects-form-full">Title <span className="req">*</span><input maxLength={255} className={taskFe.cls('title', 'projects-input')} value={taskModal.item.title} onChange={e => setTaskModal(p => p && { ...p, item: { ...p.item, title: e.target.value } })} /><FieldError msg={taskFe.errors.title}/></label>
                 <label>Project ID<input className="projects-input" type="number" value={taskModal.item.projectId} onChange={e => setTaskModal(p => p && { ...p, item: { ...p.item, projectId: parseInt(e.target.value) || 0 } })} /></label>
-                <label>Assignee<input className="projects-input" value={taskModal.item.assignee} onChange={e => setTaskModal(p => p && { ...p, item: { ...p.item, assignee: e.target.value } })} /></label>
+                <label>Assignee<input maxLength={255} className="projects-input" value={taskModal.item.assignee} onChange={e => setTaskModal(p => p && { ...p, item: { ...p.item, assignee: e.target.value } })} /></label>
                 <label>Status
                   <select className="projects-input" value={taskModal.item.status} onChange={e => setTaskModal(p => p && { ...p, item: { ...p.item, status: e.target.value as TaskStatus } })}>
                     {TASK_STATUSES.map(s => <option key={s}>{s}</option>)}

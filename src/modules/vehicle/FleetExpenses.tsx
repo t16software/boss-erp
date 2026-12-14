@@ -2,7 +2,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Plus, Search, Pencil, Trash2, Fuel } from 'lucide-react'
 import { api } from '../../services/api'
-import { Badge, INR, Modal, Pagination, PAGE_SIZE, Segmented, errMsg, fmtDate } from '../travel/travelUi'
+import { useFieldErrors, FieldError } from '../shared/fieldErrors'
+import { Badge, INR, Modal, Pagination, Segmented, errMsg, fmtDate } from '../travel/travelUi'
+import { fromMax, clampFrom, clampTo, localToday } from '../../services/dates'
+import { usePageSize } from '../shared/tableUtils'
 
 type Expense = {
   id: number; vehicleId: number; regNo: string; tripId: number | null; date: string; category: string; amount: number; litres: number | null
@@ -19,6 +22,7 @@ const blank = () => ({ vehicleId: '', date: today(), category: 'Fuel', amount: '
 type Props = { vehicles: Vehicle[]; canWrite: boolean; onSuccess: (m: string) => void; onError: (m: string) => void; onVehiclesChanged: () => void }
 
 export default function FleetExpenses({ vehicles, canWrite, onSuccess, onError, onVehiclesChanged }: Props) {
+  const [pageSize, setPageSize] = usePageSize()
   const [view, setView] = useState<'entries' | 'summary'>('entries')
   const [from, setFrom] = useState(monthStart)
   const [to, setTo] = useState(today)
@@ -41,18 +45,21 @@ export default function FleetExpenses({ vehicles, canWrite, onSuccess, onError, 
     && (!q || [r.regNo, r.vendor, r.notes, r.category].some(x => (x ?? '').toLowerCase().includes(q)))), [rows, vFilter, cFilter, q])
   const fSum = useMemo(() => summary.filter(s => (vFilter === 'All' || String(s.vehicleId) === vFilter) && (!q || [s.regNo, s.name].some(x => (x ?? '').toLowerCase().includes(q)))), [summary, vFilter, q])
   const list = view === 'entries' ? fRows : fSum
-  const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE))
+  const totalPages = Math.max(1, Math.ceil(list.length / pageSize))
   const total = fRows.reduce((s, r) => s + Number(r.amount), 0)
   const fuel = fRows.filter(r => r.category === 'Fuel')
 
   const [form, setForm] = useState<ReturnType<typeof blank> | null>(null)
   const [edit, setEdit] = useState<number | null>(null)
+  const fe = useFieldErrors(form)
   const [del, setDel] = useState<Expense | null>(null)
   const [saving, setSaving] = useState(false)
   const save = async () => {
     if (!form) return
-    if (!form.vehicleId) { onError('Choose a vehicle'); return }
-    if (!(Number(form.amount) > 0)) { onError('Enter the amount'); return }
+    if (!fe.validate({
+      vehicleId: !form.vehicleId && 'Choose a vehicle.',
+      amount:    !(Number(form.amount) > 0) && 'Enter the amount.',
+    })) return
     setSaving(true)
     try {
       const body = { ...form, vehicleId: Number(form.vehicleId), odometer: form.odometer === '' ? null : Number(form.odometer) }
@@ -71,10 +78,10 @@ export default function FleetExpenses({ vehicles, canWrite, onSuccess, onError, 
     <div className="coa-toolbar">
       <div className="coa-search-wrap" style={{ flex: '1 1 160px', minWidth: 140 }}>
         <Search size={14} className="coa-search-icon"/>
-        <input className="coa-search" placeholder="Search vehicle, vendor…" value={search} onChange={e => setSearch(e.target.value)}/>
+        <input maxLength={100} className="coa-search" placeholder="Search vehicle, vendor…" value={search} onChange={e => setSearch(e.target.value)}/>
       </div>
-      <input type="date" className="coa-filter-select" value={from} max={to} onChange={e => e.target.value && setFrom(e.target.value)} title="From"/>
-      <input type="date" className="coa-filter-select" value={to} min={from} onChange={e => e.target.value && setTo(e.target.value)} title="To"/>
+      <input max={fromMax(to)} type="date" className="coa-filter-select" value={from} onChange={e => clampFrom(e.target.value, to) && setFrom(clampFrom(e.target.value, to))} title="From"/>
+      <input min={from || undefined} max={localToday()} type="date" className="coa-filter-select" value={to} onChange={e => clampTo(e.target.value, from) && setTo(clampTo(e.target.value, from))} title="To"/>
       <select className="coa-filter-select" value={vFilter} onChange={e => setVFilter(e.target.value)}>
         <option value="All">All Vehicles</option>{vehicles.map(v => <option key={v.id} value={v.id}>{v.regNo}</option>)}
       </select>
@@ -97,7 +104,7 @@ export default function FleetExpenses({ vehicles, canWrite, onSuccess, onError, 
           <thead><tr><th>Date</th><th>Vehicle</th><th style={{ textAlign: 'center' }}>Category</th><th>Details</th><th style={{ textAlign: 'right' }}>Odometer</th><th style={{ textAlign: 'right' }}>Amount</th>{canWrite && <th style={{ textAlign: 'center' }}>Actions</th>}</tr></thead>
           <tbody>
             {fRows.length === 0 && <tr><td colSpan={7} className="coa-empty-row">{loading ? 'Loading…' : rows.length ? 'No expenses match.' : 'No expenses in this period — log fuel fills to get mileage (km/l).'}</td></tr>}
-            {fRows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map(r => (
+            {fRows.slice((page - 1) * pageSize, page * pageSize).map(r => (
               <tr key={r.id}>
                 <td style={{ fontSize: '0.8rem', color: '#475569' }}>{fmtDate(r.date)}</td>
                 <td><span className="coa-code">{r.regNo}</span></td>
@@ -122,7 +129,7 @@ export default function FleetExpenses({ vehicles, canWrite, onSuccess, onError, 
           <thead><tr><th>Vehicle</th><th style={{ textAlign: 'right' }}>Km Driven</th><th style={{ textAlign: 'right' }}>Fuel</th><th style={{ textAlign: 'right' }}>Mileage</th><th style={{ textAlign: 'right' }}>Other + Service</th><th style={{ textAlign: 'right' }}>Total Cost</th><th style={{ textAlign: 'right' }}>Cost / km</th></tr></thead>
           <tbody>
             {fSum.length === 0 && <tr><td colSpan={7} className="coa-empty-row">{loading ? 'Loading…' : 'No vehicles.'}</td></tr>}
-            {fSum.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map(s => (
+            {fSum.slice((page - 1) * pageSize, page * pageSize).map(s => (
               <tr key={s.vehicleId}>
                 <td><div style={{ display: 'flex', flexDirection: 'column', gap: '0.15rem' }}><span className="coa-code">{s.regNo}</span><span style={{ fontSize: '0.78rem', color: '#64748b' }}>{s.name || s.type}</span></div></td>
                 <td style={{ textAlign: 'right' }}>{s.km ? `${s.km.toLocaleString('en-IN')} km` : '—'}</td>
@@ -137,7 +144,7 @@ export default function FleetExpenses({ vehicles, canWrite, onSuccess, onError, 
         </>)}
       </table>
     </div>
-    <Pagination page={page} total={totalPages} count={list.length} noun={view === 'entries' ? 'expense' : 'vehicle'} onPage={setPage}/>
+    <Pagination pageSize={pageSize} onPageSize={setPageSize} page={page} total={totalPages} count={list.length} noun={view === 'entries' ? 'expense' : 'vehicle'} onPage={setPage}/>
 
     {form && (
       <Modal title={edit ? 'Edit Expense' : 'Add Expense'} width={640} expandable onClose={() => !saving && setForm(null)} footer={<>
@@ -149,16 +156,16 @@ export default function FleetExpenses({ vehicles, canWrite, onSuccess, onError, 
         </div>
         <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
           <label>Vehicle <span className="req">*</span>
-            <select value={form.vehicleId} onChange={e => setForm({ ...form, vehicleId: e.target.value })}><option value="">Choose…</option>{vehicles.map(v => <option key={v.id} value={v.id}>{v.regNo}{v.name ? ` · ${v.name}` : ''}</option>)}</select></label>
+            <select className={fe.cls('vehicleId')} value={form.vehicleId} onChange={e => setForm({ ...form, vehicleId: e.target.value })}><option value="">Choose…</option>{vehicles.map(v => <option key={v.id} value={v.id}>{v.regNo}{v.name ? ` · ${v.name}` : ''}</option>)}</select><FieldError msg={fe.errors.vehicleId}/></label>
           <label>Date<input type="date" value={form.date} onChange={e => setForm({ ...form, date: e.target.value })}/></label>
-          <label>Amount (₹) <span className="req">*</span><input type="number" min={0} step="0.01" value={form.amount} onChange={e => setForm({ ...form, amount: e.target.value })}/></label>
+          <label>Amount (₹) <span className="req">*</span><input className={fe.cls('amount')} type="number" min={0} step="0.01" value={form.amount} onChange={e => setForm({ ...form, amount: e.target.value })}/><FieldError msg={fe.errors.amount}/></label>
           <label>Odometer (km)<input type="number" min={0} value={form.odometer} onChange={e => setForm({ ...form, odometer: e.target.value })} placeholder={vehicles.find(v => String(v.id) === form.vehicleId)?.odometer?.toString()}/></label>
           {form.category === 'Fuel' && (<>
             <label>Litres<input type="number" min={0} step="0.01" value={form.litres} onChange={e => setForm({ ...form, litres: e.target.value })}/></label>
             <label className="trv-check" style={{ alignSelf: 'end' }}><input type="checkbox" checked={form.fullTank} onChange={e => setForm({ ...form, fullTank: e.target.checked })}/> Filled to full tank{pricePerL && <span style={{ color: '#94a3b8', marginLeft: 'auto' }}>₹{pricePerL.toFixed(2)}/L</span>}</label>
           </>)}
-          <label>{form.category === 'Fuel' ? 'Fuel Station' : 'Paid To'}<input value={form.vendor} onChange={e => setForm({ ...form, vendor: e.target.value })}/></label>
-          <label>Notes<input value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })}/></label>
+          <label>{form.category === 'Fuel' ? 'Fuel Station' : 'Paid To'}<input maxLength={120} value={form.vendor} onChange={e => setForm({ ...form, vendor: e.target.value })}/></label>
+          <label>Notes<input maxLength={500} value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })}/></label>
         </div>
         {form.category === 'Fuel' && <p className="trv-help">Mileage (km/l) is worked out between two full-tank fills that have odometer readings.</p>}
       </Modal>

@@ -6,7 +6,7 @@
  */
 export const UNAVAILABLE_MODULES: readonly string[] = [
   'recruitment',
-  'assets', 'projects', 'maintenance', 'budget',
+  'projects', 'maintenance', 'budget',
   'helpdesk', 'surveys',
 ]
 

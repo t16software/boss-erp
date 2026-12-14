@@ -26,6 +26,13 @@ export const getToken   = (): string   => localStorage.getItem(TOKEN_KEY) ?? ''
 export const setToken   = (t: string)  => localStorage.setItem(TOKEN_KEY, t)
 export const clearToken = ()           => localStorage.removeItem(TOKEN_KEY)
 
+/** Branch an admin is working in ('' = all branches). Branch users are always limited to their own. */
+const BRANCH_KEY = 'boss_working_branch'
+export const getWorkingBranch = (): string => { try { return localStorage.getItem(BRANCH_KEY) ?? '' } catch { return '' } }
+export const setWorkingBranch = (code: string) => {
+  try { if (code) localStorage.setItem(BRANCH_KEY, code); else localStorage.removeItem(BRANCH_KEY) } catch { /* private mode */ }
+}
+
 /** Decode the JWT payload (no signature verification — server validates). */
 export function decodeJwt<T = Record<string, unknown>>(token: string): T | null {
   try {
@@ -41,6 +48,10 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   const token = getToken()
   if (token) headers['Authorization'] = `Bearer ${token}`
+  // Admins work across branches: the branch picked in the top bar limits what they see and
+  // where new records go (the server ignores it for branch users)
+  const branch = getWorkingBranch()
+  if (branch) headers['X-Branch'] = branch
 
   const res = await fetch(`${BASE}${path}`, {
     method,

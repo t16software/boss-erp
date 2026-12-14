@@ -1,8 +1,11 @@
 ﻿import { useState, useMemo, useEffect, Fragment, useRef } from 'react'
-import { Plus, ChevronLeft, ChevronRight, X, Scale, ChevronDown, FileDown, Upload, Search, CalendarDays, BarChart2, BookOpen } from 'lucide-react'
+import { Plus, ChevronLeft, ChevronRight, X, Scale, ChevronDown, FileDown, Upload, Search, CalendarDays, BookOpen } from 'lucide-react'
 import type { LedgerEntry, CoaAccount, Branch, SystemConfig } from '../../types'
 import { api } from '../../services/api'
-import { accountsTabs } from '../shared/accountsTabs'
+import { useFieldErrors, FieldError } from '../shared/fieldErrors'
+import { defaultBranch, canPickBranch, multiBranch } from '../../services/branchScope'
+import { fromMax, clampFrom, clampTo, localToday } from '../../services/dates'
+import { usePageSize, RowsSelect } from '../shared/tableUtils'
 
 type Tab = 'journal' | 'gl' | 'soa'
 type CoaType = 'Asset' | 'Liability' | 'Equity' | 'Income' | 'Expense'
@@ -36,7 +39,6 @@ type Props = {
 }
 
 /** Local calendar date (toISOString would give yesterday's date before 5:30 am IST) */
-const localToday = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 
 type VoucherLine = { key: number; coaCode: string; debit: string; credit: string }
 type VoucherForm = { voucherNo: string; date: string; branchCode: string; narration: string; lines: VoucherLine[] }
@@ -82,14 +84,15 @@ function dlBlob(blob: Blob, filename: string) {
   setTimeout(() => URL.revokeObjectURL(url), 100)
 }
 
+/** Text placed into the print / Excel HTML — narrations and names must never become markup */
+const esc = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!))
+
 function openPrint(title: string, body: string) {
   const w = window.open('', '_blank', 'width=900,height=700')
   if (!w) return
-  w.document.write(`<html><head><title>${title}</title><style>body{font-family:sans-serif;font-size:12px}table{border-collapse:collapse;width:100%;margin-top:12px}th,td{border:1px solid #ccc;padding:4px 8px}th{background:#f1f5f9}.right{text-align:right}</style></head><body><h3>${title}</h3>${body}</body></html>`)
+  w.document.write(`<html><head><title>${esc(title)}</title><style>body{font-family:sans-serif;font-size:12px}table{border-collapse:collapse;width:100%;margin-top:12px}th,td{border:1px solid #ccc;padding:4px 8px}th{background:#f1f5f9}.right{text-align:right}</style></head><body><h3>${title}</h3>${body}</body></html>`)
   w.document.close(); w.print()
 }
-
-const PAGE_SIZE = 15
 
 function pageNums(cur: number, total: number): (number | '…')[] {
   if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1)
@@ -114,8 +117,9 @@ function isUnusualBalance(balance: number, _isDebitNormal: boolean): boolean {
 }
 
 export default function LedgersPage({
-  entries, onPosted, coaList, branches, sysConfig, onSysConfigChange, canWrite, onError, onSuccess, tab, onModuleChange, showVouchers,
+  entries, onPosted, coaList, branches, sysConfig, onSysConfigChange, canWrite, onError, onSuccess, tab, onModuleChange,
 }: Props) {
+  const [pageSize, setPageSize] = usePageSize()
   const today = localToday()
 
   // -- Journal Entries state --------------------------------------------------
@@ -126,6 +130,7 @@ export default function LedgersPage({
   const [jrnlTo,          setJrnlTo]          = useState('')
   const [showForm,        setShowForm]        = useState(false)
   const [form,            setForm]            = useState<VoucherForm>(EMPTY_FORM)
+  const fe = useFieldErrors(form)
   const [posting,         setPosting]         = useState(false)
   const [sortCol,         setSortCol]         = useState<'date' | 'voucherNo' | 'coaCode'>('date')
   const [sortAsc,         setSortAsc]         = useState(false)
@@ -149,7 +154,6 @@ export default function LedgersPage({
   const [glTo,          setGlTo]          = useState(today)
   const [expandedGl,    setExpandedGl]    = useState<Set<string>>(new Set())
 
-  const [showSummary, setShowSummary] = useState(true)
 
   const importRef = useRef<HTMLInputElement>(null)
 
@@ -171,7 +175,8 @@ export default function LedgersPage({
   }, [soaCoaList, soaCode])
 
   const openAdd = () => {
-    setForm({ ...EMPTY_FORM, date: localToday(), branchCode: branches[0]?.code ?? '', lines: [blankLine(), blankLine()] })
+    setForm({ ...EMPTY_FORM, date: localToday(), branchCode: defaultBranch(branches), lines: [blankLine(), blankLine()] })
+    fe.reset()
     setShowForm(true)
   }
 
@@ -185,7 +190,12 @@ export default function LedgersPage({
   /** Post the whole voucher at once — the server checks it balances and books it atomically */
   const handleSubmit = async () => {
     onError('')
-    if (!voucherReady || posting) return
+    if (posting || !fe.validate({
+      date:  !form.date && 'Date is required.',
+      lines: !voucherReady && (voucherDr === 0 && voucherCr === 0 ? 'Enter at least one debit line and one credit line.'
+        : Math.abs(voucherDr - voucherCr) < 0.005 ? 'Choose an account on every line with an amount.'
+        : 'Debits and credits must be equal before posting.'),
+    })) return
     setPosting(true)
     try {
       const saved = await api.post<LedgerEntry[]>('/ledger', filledLines.map(l => ({
@@ -225,7 +235,7 @@ export default function LedgersPage({
           const coaCode    = get(cols, 'coacode', 'account', 'code')
           const debit      = Number(get(cols, 'debit'))  || 0
           const credit     = Number(get(cols, 'credit')) || 0
-          const branchCode = get(cols, 'branchcode', 'branch') || (branches[0]?.code ?? '')
+          const branchCode = get(cols, 'branchcode', 'branch') || defaultBranch(branches)
           const narration  = get(cols, 'narration', 'description', 'desc')
           if (!voucherNo || !date || !coaCode) {
             errors.push(`Row ${idx + 2}: missing voucherNo, date or coaCode`); return
@@ -261,7 +271,7 @@ export default function LedgersPage({
       return [e.voucherNo, e.date, `${e.coaCode}${acct ? ' — ' + acct.name : ''}`, e.branchCode,
               e.debit > 0 ? e.debit : '', e.credit > 0 ? e.credit : '', e.narration]
     })
-    const tbl = `<table><tr>${hdr.map(h => `<th>${h}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</table>`
+    const tbl = `<table><tr>${hdr.map(h => `<th>${h}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table>`
     dlBlob(buildXls(tbl), `journal-entries-${today}.xls`)
   }
   const exportJournalPdf = () => {
@@ -271,7 +281,7 @@ export default function LedgersPage({
       return [e.voucherNo, e.date, `${e.coaCode}${acct ? ' — ' + acct.name : ''}`, e.branchCode,
               e.debit > 0 ? INR(e.debit) : '—', e.credit > 0 ? INR(e.credit) : '—', e.narration]
     })
-    const tbl = `<table><tr>${hdr.map(h => `<th>${h}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map((c, i) => `<td${i >= 4 && i <= 5 ? ' class="right"' : ''}>${c}</td>`).join('')}</tr>`).join('')}</table>`
+    const tbl = `<table><tr>${hdr.map(h => `<th>${h}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map((c, i) => `<td${i >= 4 && i <= 5 ? ' class="right"' : ''}>${esc(c)}</td>`).join('')}</tr>`).join('')}</table>`
     openPrint('Journal Entries', tbl)
   }
 
@@ -283,14 +293,14 @@ export default function LedgersPage({
       rows.push([d.acct.code, d.acct.name, d.acct.type, d.acct.group,
                  balLabel(d.openingBalance, d.isDebitNormal), d.rows.length, d.totalDr, balLabel(d.closingBalance, d.isDebitNormal)])
     })
-    const tbl = `<table><tr>${hdr.map(h => `<th>${h}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</table>`
+    const tbl = `<table><tr>${hdr.map(h => `<th>${h}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table>`
     dlBlob(buildXls(tbl), `general-ledger-${today}.xls`)
   }
   const exportGlPdf = () => {
     const hdr = ['Code', 'Account', 'Type', 'Opening Bal', 'Entries', 'Total Debit', 'Closing Bal']
     const rows = glData.map(d => [d.acct.code, d.acct.name, d.acct.type,
       balLabel(d.openingBalance, d.isDebitNormal), d.rows.length, INR(d.totalDr), balLabel(d.closingBalance, d.isDebitNormal)])
-    const tbl = `<table><tr>${hdr.map(h => `<th>${h}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map((c, i) => `<td${i >= 3 ? ' class="right"' : ''}>${c}</td>`).join('')}</tr>`).join('')}</table>`
+    const tbl = `<table><tr>${hdr.map(h => `<th>${h}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map((c, i) => `<td${i >= 3 ? ' class="right"' : ''}>${esc(c)}</td>`).join('')}</tr>`).join('')}</table>`
     openPrint('General Ledger', tbl)
   }
 
@@ -300,7 +310,7 @@ export default function LedgersPage({
     const hdr = ['Date', 'Voucher No', 'Narration', 'Debit', 'Credit', 'Balance']
     const rows = soaData.rows.map(r => [r.date, r.voucherNo, r.narration,
       r.debit > 0 ? r.debit : '', r.credit > 0 ? r.credit : '', balLabel(r.balance, soaData.isDebitNormal)])
-    const tbl = `<table><tr>${hdr.map(h => `<th>${h}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</table>`
+    const tbl = `<table><tr>${hdr.map(h => `<th>${h}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table>`
     dlBlob(buildXls(tbl), `soa-${soaData.acct.code}-${today}.xls`)
   }
   const exportSoaPdf = () => {
@@ -308,7 +318,7 @@ export default function LedgersPage({
     const hdr = ['Date', 'Voucher No', 'Narration', 'Debit', 'Credit', 'Balance']
     const rows = soaData.rows.map(r => [r.date, r.voucherNo, r.narration,
       r.debit > 0 ? INR(r.debit) : '—', r.credit > 0 ? INR(r.credit) : '—', balLabel(r.balance, soaData.isDebitNormal)])
-    const tbl = `<table><tr>${hdr.map(h => `<th>${h}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map((c, i) => `<td${i >= 3 ? ' class="right"' : ''}>${c}</td>`).join('')}</tr>`).join('')}</table>`
+    const tbl = `<table><tr>${hdr.map(h => `<th>${h}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map((c, i) => `<td${i >= 3 ? ' class="right"' : ''}>${esc(c)}</td>`).join('')}</tr>`).join('')}</table>`
     openPrint(`SOA — ${soaData.acct.code} ${soaData.acct.name}`, tbl)
   }
 
@@ -354,8 +364,8 @@ export default function LedgersPage({
   }
   const sortIcon = (col: typeof sortCol) => sortCol === col ? (sortAsc ? ' ↑' : ' ↓') : ''
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
-  const paged      = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
+  const paged      = filtered.slice((page - 1) * pageSize, page * pageSize)
 
   const usedCodes    = [...new Set(entries.map(e => e.coaCode))].sort()
   const usedBranches = [...new Set(entries.map(e => e.branchCode))].sort()
@@ -453,23 +463,6 @@ export default function LedgersPage({
     <div className="coa-page">
       <input type="file" accept=".csv,.txt" ref={importRef} style={{display:'none'}} onChange={handleImport}/>
 
-      {onModuleChange && (
-        <div className="coa-tab-nav" style={{ marginBottom: '1rem', alignItems: 'center' }}>
-          {accountsTabs(showVouchers).map(t => (
-            <button key={t.key} className={`coa-tab-btn${t.key === tab ? ' active' : ''}`}
-              onClick={() => onModuleChange(t.mod, t.tab)}>
-              {t.label}
-            </button>
-          ))}
-          <span
-            onClick={() => setShowSummary(v => !v)}
-            title={showSummary ? 'Hide summary' : 'Show summary'}
-            style={{ marginLeft: 'auto', flexShrink: 0, cursor: 'pointer', display: 'flex', alignItems: 'center', padding: '0 4px', color: showSummary ? '#4f46e5' : '#cbd5e1' }}
-          >
-            <BarChart2 size={15} strokeWidth={2.5}/>
-          </span>
-        </div>
-      )}
 
       {/* ── COA gate: block ledger tabs until Chart of Accounts is set up ── */}
       {coaList.length === 0 && (
@@ -501,7 +494,6 @@ export default function LedgersPage({
       {coaList.length > 0 && tab === 'journal' && (<>
 
         {/* Balance summary */}
-        {showSummary && (
         <div className={`ldg-summary${filteredTotals.debit === filteredTotals.credit ? ' balanced' : ' unbalanced'}`}>
           <span className="ldg-summary-head">Summary</span>
           <span className="ldg-summary-sep"/>
@@ -538,13 +530,12 @@ export default function LedgersPage({
             <Scale size={18}/>
           </div>
         </div>
-        )}
 
         {/* Toolbar */}
         <div className="coa-toolbar">
           <div className="coa-search-wrap" style={{ flex: '1 1 180px', minWidth: 130 }}>
             <Search size={14} className="coa-search-icon"/>
-            <input className="coa-search" placeholder="Search voucher or narration…"
+            <input maxLength={100} className="coa-search" placeholder="Search voucher or narration…"
               value={jrnlSearch} onChange={e => { setJrnlSearch(e.target.value); setPage(1) }}/>
           </div>
           <select className="coa-filter-select" value={jrnlTypeFilter} onChange={e => setJrnlTypeFilter(e.target.value as CoaType | 'All')}>
@@ -564,9 +555,9 @@ export default function LedgersPage({
           </select>
           <div className="coa-date-range">
             <CalendarDays size={13} style={{ color: '#94a3b8', flexShrink: 0 }}/>
-            <input type="date" className="coa-date-range-input" value={jrnlFrom} onChange={e => { setJrnlFrom(e.target.value); setPage(1) }}/>
+            <input max={fromMax(jrnlTo)} type="date" className="coa-date-range-input" value={jrnlFrom} onChange={e => { setJrnlFrom(clampFrom(e.target.value, jrnlTo)); setPage(1) }}/>
             <span className="coa-date-range-sep">–</span>
-            <input type="date" className="coa-date-range-input" value={jrnlTo} onChange={e => { setJrnlTo(e.target.value); setPage(1) }}/>
+            <input min={jrnlFrom || undefined} max={localToday()} type="date" className="coa-date-range-input" value={jrnlTo} onChange={e => { setJrnlTo(clampTo(e.target.value, jrnlFrom)); setPage(1) }}/>
             {(jrnlFrom || jrnlTo) && (
               <button className="coa-date-range-clear" onClick={() => { setJrnlFrom(''); setJrnlTo(''); setPage(1) }}><X size={11}/></button>
             )}
@@ -648,6 +639,7 @@ export default function LedgersPage({
 
         {/* Pagination */}
         <div className="coa-pagination">
+          <RowsSelect value={pageSize} onChange={n => { setPageSize(n); setPage(1) }}/>
           <span className="coa-pagination-info">
             Page {page} of {totalPages} · {filtered.length} entr{filtered.length !== 1 ? 'ies' : 'y'}
           </span>
@@ -671,7 +663,6 @@ export default function LedgersPage({
       {coaList.length > 0 && tab === 'gl' && (<>
 
         {/* GL summary */}
-        {showSummary && (
         <div className="ldg-summary">
           <span className="ldg-summary-head">Summary</span>
           <span className="ldg-summary-sep"/>
@@ -695,15 +686,14 @@ export default function LedgersPage({
           </div>
           <div className="ldg-summary-icon-wrap"><Scale size={18}/></div>
         </div>
-        )}
 
         {/* GL filters bar */}
         <div className="coa-toolbar">
           <div className="coa-date-range">
             <CalendarDays size={13} style={{ color: '#94a3b8', flexShrink: 0 }}/>
-            <input type="date" className="coa-date-range-input" value={glFrom} onChange={e => setGlFrom(e.target.value)}/>
+            <input max={fromMax(glTo)} type="date" className="coa-date-range-input" value={glFrom} onChange={e => setGlFrom(clampFrom(e.target.value, glTo))}/>
             <span className="coa-date-range-sep">–</span>
-            <input type="date" className="coa-date-range-input" value={glTo} onChange={e => setGlTo(e.target.value)}/>
+            <input min={glFrom || undefined} max={localToday()} type="date" className="coa-date-range-input" value={glTo} onChange={e => setGlTo(clampTo(e.target.value, glFrom))}/>
           </div>
           <select className="coa-filter-select" value={glTypeFilter} onChange={e => setGlTypeFilter(e.target.value as CoaType | 'All')}>
             <option value="All">All Types</option>
@@ -831,7 +821,7 @@ export default function LedgersPage({
       {coaList.length > 0 && tab === 'soa' && (<>
 
         {/* SOA summary — shown first when account data is available */}
-        {soaData && showSummary && (
+        {soaData && (
         <div className="ldg-summary">
           <span className="ldg-summary-head">Summary</span>
           <span className="ldg-summary-sep"/>
@@ -888,9 +878,9 @@ export default function LedgersPage({
           </select>
           <div className="coa-date-range">
             <CalendarDays size={13} style={{ color: '#94a3b8', flexShrink: 0 }}/>
-            <input type="date" className="coa-date-range-input" value={soaFrom} onChange={e => setSoaFrom(e.target.value)}/>
+            <input max={fromMax(soaTo)} type="date" className="coa-date-range-input" value={soaFrom} onChange={e => setSoaFrom(clampFrom(e.target.value, soaTo))}/>
             <span className="coa-date-range-sep">–</span>
-            <input type="date" className="coa-date-range-input" value={soaTo} onChange={e => setSoaTo(e.target.value)}/>
+            <input min={soaFrom || undefined} max={localToday()} type="date" className="coa-date-range-input" value={soaTo} onChange={e => setSoaTo(clampTo(e.target.value, soaFrom))}/>
           </div>
           <select className="coa-filter-select" value={soaBranch} onChange={e => setSoaBranch(e.target.value)}>
             <option value="All">All Branches</option>
@@ -1036,21 +1026,21 @@ export default function LedgersPage({
               <div className="coa-form-grid">
                 <label>
                   Voucher No
-                  <input value={form.voucherNo} onChange={e => setForm(p => ({ ...p, voucherNo: e.target.value }))} placeholder="Automatic (JV-0001…)"/>
+                  <input maxLength={40} value={form.voucherNo} onChange={e => setForm(p => ({ ...p, voucherNo: e.target.value }))} placeholder="Automatic (JV-0001…)"/>
                 </label>
                 <label>
                   Date <span className="req">*</span>
-                  <input type="date" value={form.date} onChange={e => setForm(p => ({ ...p, date: e.target.value }))}/>
-                </label>
-                <label>
+                  <input className={fe.cls('date')} type="date" value={form.date} onChange={e => setForm(p => ({ ...p, date: e.target.value }))}/>
+                <FieldError msg={fe.errors.date}/></label>
+                {multiBranch() && (<label>
                   Branch
-                  <select value={form.branchCode} onChange={e => setForm(p => ({ ...p, branchCode: e.target.value }))}>
+                  <select disabled={!canPickBranch()} value={form.branchCode} onChange={e => setForm(p => ({ ...p, branchCode: e.target.value }))}>
                     {branches.map(b => <option key={b.id} value={b.code}>{b.code} — {b.name}</option>)}
                   </select>
-                </label>
+                </label>)}
                 <label>
                   Narration
-                  <input value={form.narration} onChange={e => setForm(p => ({ ...p, narration: e.target.value }))} placeholder="e.g. Owner's capital introduced"/>
+                  <input maxLength={500} value={form.narration} onChange={e => setForm(p => ({ ...p, narration: e.target.value }))} placeholder="e.g. Owner's capital introduced"/>
                 </label>
               </div>
 
@@ -1089,17 +1079,18 @@ export default function LedgersPage({
               </table>
 
               {voucherDr === 0 && voucherCr === 0
-                ? <div className="ldg-entry-hint neutral">Enter at least one debit line and one credit line</div>
+                ? <div className={`ldg-entry-hint ${fe.errors.lines ? 'unbalanced' : 'neutral'}`}>Enter at least one debit line and one credit line</div>
                 : voucherReady
                   ? <div className="ldg-entry-hint balanced">✓ Debits = Credits — the voucher balances</div>
                   : <div className="ldg-entry-hint unbalanced">
                       {Math.abs(voucherDr - voucherCr) < 0.005 ? 'Choose an account on every line with an amount' :
                         <>Difference: {INR(Math.abs(voucherDr - voucherCr))} ({voucherDr > voucherCr ? 'debits are higher' : 'credits are higher'})</>}
                     </div>}
+              <FieldError msg={fe.errors.lines}/>
             </div>
             <div className="coa-modal-footer">
               <button className="coa-btn-outline" onClick={() => setShowForm(false)}>Cancel</button>
-              <button className="coa-btn-primary" disabled={!voucherReady || posting} onClick={() => void handleSubmit()}>{posting ? 'Posting…' : 'Post Voucher'}</button>
+              <button className="coa-btn-primary" disabled={posting} onClick={() => void handleSubmit()}>{posting ? 'Posting…' : 'Post Voucher'}</button>
             </div>
           </div>
         </div>

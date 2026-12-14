@@ -1,12 +1,9 @@
 import { Fragment, useState, useMemo, useEffect } from 'react'
 import {
-  ArrowRightLeft, ClipboardList, BarChart3,
-  Plus, Search, Check, X,
-  Package, CalendarDays, Clock, BarChart2,
+  ArrowRightLeft, ClipboardList, Plus, Search, Check, X,
+  Package, CalendarDays, Clock,
   Maximize2, Minimize2, ArrowLeft, ChevronDown, ChevronRight, ChevronLeft,
 } from 'lucide-react'
-
-const PAGE_SIZE = 15
 
 function pageNums(cur: number, total: number): (number | '…')[] {
   if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1)
@@ -29,17 +26,13 @@ import { api } from '../../services/api'
 import { logActivity, buildSummary } from '../../services/activity-log'
 import ActivityLogViewer from '../shared/ActivityLogViewer'
 import SearchCombo from '../shared/SearchCombo'
-import { useTableSort, applySortFilter, SortTh } from '../shared/tableUtils'
-import { localToday } from '../../services/dates'
+import { useTableSort, applySortFilter, SortTh, usePageSize, RowsSelect } from '../shared/tableUtils'
+import { localToday, fromMax, clampFrom, clampTo } from '../../services/dates'
+import { useFieldErrors, FieldError } from '../shared/fieldErrors'
+import { defaultBranch, multiBranch } from '../../services/branchScope'
 
 type Tab = 'stocks' | 'movements' | 'adjustments' | 'valuation'
 
-const TABS: { key: Tab; label: string; icon: React.ReactNode }[] = [
-  { key: 'stocks',      label: 'Stocks',      icon: <Package size={15}/> },
-  { key: 'movements',   label: 'Movements',   icon: <ArrowRightLeft size={15}/> },
-  { key: 'adjustments', label: 'Adjustments', icon: <ClipboardList size={15}/> },
-  { key: 'valuation',   label: 'Valuation',   icon: <BarChart3 size={15}/> },
-]
 
 const MOVEMENT_TYPES: MovementType[] = [
   'Purchase Receipt','Sales Delivery','Transfer In','Transfer Out',
@@ -93,9 +86,9 @@ type MovementForm = {
   toLocationId: number | null; referenceNo: string; branchCode: string; notes: string
 }
 
-export default function InventoryPage({ data, products, onUpdate, onReload, canWrite, tenantId, onError, onSuccess, activeTab: activeTabProp, onTabChange, onGoToProducts }: Props) {
+export default function InventoryPage({ data, products, onUpdate, onReload, canWrite, tenantId, onError, onSuccess, activeTab: activeTabProp, onGoToProducts }: Props) {
+  const [pageSize, setPageSize] = usePageSize()
   const [tab, setTabInternal] = useState<Tab>(activeTabProp ?? 'stocks')
-  const setTab = (t: Tab) => { setTabInternal(t); onTabChange?.(t) }
 
   // Sync when parent changes activeTab (e.g. sidebar flyout click)
   useEffect(() => {
@@ -110,9 +103,6 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
   const [adjDateFrom, setAdjDateFrom] = useState('')
   const [adjDateTo,   setAdjDateTo]   = useState('')
   const [logAdj, setLogAdj] = useState<{ id: number; adjNo: string } | null>(null)
-  const [showMovSummary, setShowMovSummary] = useState(true)
-  const [showAdjSummary, setShowAdjSummary] = useState(true)
-  const [showStockSummary, setShowStockSummary] = useState(true)
   const [valSearch, setValSearch] = useState('')
   const [valStatusFilter, setValStatusFilter] = useState('')
   const [selectedStockId, setSelectedStockId] = useState<number | null>(null)
@@ -125,7 +115,6 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
   // movement form
   const [showMovForm, setShowMovForm] = useState(false)
   const [movFullPage, setMovFullPage] = useState(false)
-  const [movErrors, setMovErrors] = useState({ product: false, qty: false, unitCost: false, date: false })
   const [movProductQuery, setMovProductQuery] = useState('')
   const [movForm, setMovForm] = useState<MovementForm>({
     date: localToday(),
@@ -133,6 +122,7 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
     qty: 0, unitCost: 0, fromLocationId: null, toLocationId: null,
     referenceNo: '', branchCode: '', notes: '',
   })
+  const movFe = useFieldErrors(movForm)
 
   // adjustment form
   const [showAdjForm, setShowAdjForm] = useState(false)
@@ -142,9 +132,10 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
     locationId: data.locations[0]?.id ?? 0,
     reason: 'Physical Count' as AdjustmentReason,
     notes: '',
-    branchCode: 'CHN',
+    branchCode: defaultBranch(),
     items: [] as StockAdjustmentItem[],
   })
+  const adjFe = useFieldErrors(adjForm)
   const [adjSearchProduct, setAdjSearchProduct] = useState('')
   const [expandedAdjId, setExpandedAdjId] = useState<number | null>(null)
   const [page, setPage] = useState(1)
@@ -161,27 +152,20 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
 
   // ── Movement helpers ──────────────────────────────────────────────────────
   const saveMovement = async () => {
-    const errs = {
-      date:     !movForm.date,
-      product:  !movForm.productId,
-      qty:      movForm.qty <= 0,
-      unitCost: movForm.unitCost < 0,
-    }
-    if (Object.values(errs).some(Boolean)) {
-      setMovErrors(errs)
-      onError(errs.date ? 'Date is required' : errs.product ? 'Select a product' : errs.qty ? 'Quantity must be > 0' : 'Unit cost cannot be negative')
-      return
-    }
-    setMovErrors({ product: false, qty: false, unitCost: false, date: false })
     const prod = products.find(p => p.id === movForm.productId)
-    if (!prod) { onError('Select a valid product'); return }
+    if (!movFe.validate({
+      date:      !movForm.date && 'Date is required.',
+      productId: !prod && 'Select a product.',
+      qty:       !(movForm.qty > 0) && 'Quantity must be greater than 0.',
+      unitCost:  movForm.unitCost < 0 && 'Unit cost cannot be negative.',
+    }) || !prod) return
     try {
       const saved = await api.post<{ movNo: string }>('/inventory/movements', { ...movForm, productCode: prod.code, productName: prod.name, unit: prod.unit })
       await onReload()
       onSuccess(`${saved.movNo} recorded — stock updated`)
     } catch (err) { onError(err instanceof Error ? err.message : String(err)); return }
     setShowMovForm(false)
-    setMovErrors({ product: false, qty: false, unitCost: false, date: false })
+    movFe.reset()
   }
 
   // ── Adjustment helpers ────────────────────────────────────────────────────
@@ -204,6 +188,11 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
     setAdjForm(f => ({ ...f, items: f.items.filter(i => i.productId !== productId) }))
   }
   const saveAdj = async () => {
+    if (!adjFe.validate({
+      date:       !adjForm.date && 'Date is required.',
+      locationId: !adjForm.locationId && 'Location is required.',
+      items:      adjForm.items.length === 0 && 'Add at least one product.',
+    })) return
     const result = InventoryService.addAdjustment(data, {
       ...adjForm,
       status: 'Draft',
@@ -223,7 +212,7 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
     }
     onSuccess('Stock adjustment created as Draft')
     setShowAdjForm(false)
-    setAdjForm({ date: localToday(), locationId: data.locations[0]?.id ?? 0, reason: 'Physical Count', notes: '', branchCode: 'CHN', items: [] })
+    setAdjForm({ date: localToday(), locationId: data.locations[0]?.id ?? 0, reason: 'Physical Count', notes: '', branchCode: defaultBranch(), items: [] })
   }
   /** Draft → Posted (server moves the stock and books the value) or → Rejected */
   const setAdjStatus = async (id: number, status: 'Posted' | 'Rejected') => {
@@ -288,14 +277,15 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
   const sortedValRows       = applySortFilter(filteredValRows, valSort,   (a, b) => a.productCode.localeCompare(b.productCode))
 
   const activeCount = tab === 'stocks' ? filteredValRows.length : tab === 'movements' ? filteredMovs.length : tab === 'adjustments' ? filteredAdjs.length : filteredValRows.length
-  const totalPages = Math.max(1, Math.ceil(activeCount / PAGE_SIZE))
-  const pagedValRowsStocks = useMemo(() => sortedValRowsStocks.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [sortedValRowsStocks, page])
-  const pagedMovs          = useMemo(() => sortedMovs.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),          [sortedMovs, page])
-  const pagedAdjs          = useMemo(() => sortedAdjs.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),          [sortedAdjs, page])
-  const pagedValRows       = useMemo(() => sortedValRows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),       [sortedValRows, page])
+  const totalPages = Math.max(1, Math.ceil(activeCount / pageSize))
+  const pagedValRowsStocks = useMemo(() => sortedValRowsStocks.slice((page - 1) * pageSize, page * pageSize), [sortedValRowsStocks, page])
+  const pagedMovs          = useMemo(() => sortedMovs.slice((page - 1) * pageSize, page * pageSize),          [sortedMovs, page])
+  const pagedAdjs          = useMemo(() => sortedAdjs.slice((page - 1) * pageSize, page * pageSize),          [sortedAdjs, page])
+  const pagedValRows       = useMemo(() => sortedValRows.slice((page - 1) * pageSize, page * pageSize),       [sortedValRows, page])
 
   const paginationBar = (label: string) => (
     <div className="coa-pagination">
+      <RowsSelect value={pageSize} onChange={n => { setPageSize(n); setPage(1) }}/>
       <span className="coa-pagination-info">Page {page} of {totalPages} · {activeCount} {label}{activeCount !== 1 ? 's' : ''}</span>
       <div className="coa-pagination-controls">
         <button className="coa-pg-btn" onClick={() => setPage(1)} disabled={page === 1} title="First">«</button>
@@ -317,26 +307,6 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
   return (
     <div className="coa-page">
       {/* Tab bar */}
-      <div className="coa-tab-nav" style={{ marginBottom: ((tab === 'stocks' && showStockSummary) || (tab === 'movements' && showMovSummary) || (tab === 'adjustments' && showAdjSummary)) && products.filter(p => p.tenantId === tenantId && !p.deletedAt).length > 0 ? '0.15rem' : '0.5rem', alignItems: 'center' }}>
-        {TABS.map(t => (
-          <button
-            key={t.key}
-            className={`coa-tab-btn${tab === t.key ? ' active' : ''}`}
-            onClick={() => setTab(t.key)}
-          >
-            {t.icon} {t.label}
-          </button>
-        ))}
-        {(tab === 'stocks' || tab === 'movements' || tab === 'adjustments') && products.filter(p => p.tenantId === tenantId && !p.deletedAt).length > 0 && (
-          <span
-            onClick={() => tab === 'stocks' ? setShowStockSummary(v => !v) : tab === 'movements' ? setShowMovSummary(v => !v) : setShowAdjSummary(v => !v)}
-            title={(tab === 'stocks' ? showStockSummary : tab === 'movements' ? showMovSummary : showAdjSummary) ? 'Hide summary' : 'Show summary'}
-            style={{ marginLeft: 'auto', flexShrink: 0, cursor: 'pointer', display: 'flex', alignItems: 'center', padding: '0 4px', color: (tab === 'stocks' ? showStockSummary : tab === 'movements' ? showMovSummary : showAdjSummary) ? '#4f46e5' : '#cbd5e1' }}
-          >
-            <BarChart2 size={15} strokeWidth={2.5}/>
-          </span>
-        )}
-      </div>
 
       {products.filter(p => p.tenantId === tenantId && !p.deletedAt).length === 0 ? (
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '3rem 1rem', gap: '1rem' }}>
@@ -355,8 +325,7 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
       {tab === 'stocks' && (
         <div>
           {/* Summary strip */}
-          {showStockSummary && (
-            <div className="summary-strip" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '3px 12px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 6, marginBottom: '0.2rem', flexWrap: 'wrap' }}>
+          <div className="summary-strip" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '3px 12px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 6, marginBottom: '0.2rem', flexWrap: 'wrap' }}>
               <span style={{ fontSize: '0.7rem', fontWeight: 600, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.06em', whiteSpace: 'nowrap', flexShrink: 0 }}>Summary</span>
               <span style={{ width: 1, height: 12, background: '#e2e8f0', flexShrink: 0 }}/>
               <span style={{ fontSize: '0.8rem' }}><strong style={{ color: '#1e293b' }}>{filteredValRows.length}</strong><span style={{ color: '#6b7280', fontWeight: 400 }}> SKUs</span></span>
@@ -365,11 +334,11 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
               <span style={{ width: 1, height: 12, background: '#e2e8f0', flexShrink: 0 }}/>
               <span style={{ fontSize: '0.78rem' }}><span style={{ color: '#6b7280', fontWeight: 400 }}>Value </span><strong style={{ color: '#1e293b' }}>₹{filteredValRows.reduce((s, r) => s + r.totalValue, 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></span>
             </div>
-          )}
+          
           <div className="coa-toolbar">
             <div className="coa-search-wrap">
               <Search size={13} className="coa-search-icon"/>
-              <input className="coa-search" placeholder="Search products…" value={valSearch} onChange={e => setValSearch(e.target.value)}/>
+              <input maxLength={100} className="coa-search" placeholder="Search products…" value={valSearch} onChange={e => setValSearch(e.target.value)}/>
             </div>
             <select style={{ fontSize: '0.82rem', padding: '0.35rem 0.6rem', border: '1px solid #e2e8f0', borderRadius: 6, background: '#fff' }} value={valStatusFilter} onChange={e => setValStatusFilter(e.target.value)}>
               <option value="">All Status</option>
@@ -427,7 +396,7 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
                           <button className="coa-btn-edit" title="New Movement" onClick={() => {
                             setMovForm(f => ({ ...f, productId: r.productId, unitCost: prod?.purchasePrice ?? 0, qty: 0 }))
                             setMovProductQuery(prod?.name ?? '')
-                            setMovErrors({ product: false, qty: false, unitCost: false, date: false })
+                            movFe.reset()
                             setShowMovForm(true)
                           }}><ArrowRightLeft size={13}/></button>
                           <button className="coa-btn-edit" title="New Adjustment" onClick={() => {
@@ -435,6 +404,7 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
                               const item = InventoryService.buildAdjustmentItem(prod, prod.stockQty)
                               setAdjForm(f => ({ ...f, items: [item] }))
                             }
+                            adjFe.reset()
                             setShowAdjForm(true)
                           }}><ClipboardList size={13}/></button>
                         </td>
@@ -506,7 +476,7 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
                 <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
                   <div className="coa-search-wrap" style={{ flex: 1, minWidth: 140 }}>
                     <Search size={12} className="coa-search-icon"/>
-                    <input className="coa-search" placeholder="Search mov no / ref…" value={detailMovSearch} onChange={e => setDetailMovSearch(e.target.value)}/>
+                    <input maxLength={100} className="coa-search" placeholder="Search mov no / ref…" value={detailMovSearch} onChange={e => setDetailMovSearch(e.target.value)}/>
                   </div>
                   <select style={{ fontSize: '0.82rem', padding: '0.35rem 0.6rem', border: '1px solid #e2e8f0', borderRadius: 6, background: '#fff' }} value={detailMovTypeFilter} onChange={e => setDetailMovTypeFilter(e.target.value)}>
                     <option value="">All Types</option>
@@ -542,7 +512,7 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                 <div className="coa-search-wrap">
                   <Search size={12} className="coa-search-icon"/>
-                  <input className="coa-search" placeholder="Search adj no…" value={detailAdjSearch} onChange={e => setDetailAdjSearch(e.target.value)}/>
+                  <input maxLength={100} className="coa-search" placeholder="Search adj no…" value={detailAdjSearch} onChange={e => setDetailAdjSearch(e.target.value)}/>
                 </div>
                 {detailAdjs.length === 0 ? (
                   <div style={{ textAlign: 'center', color: '#94a3b8', padding: '2rem 0', fontSize: '0.82rem' }}>No adjustments found</div>
@@ -649,7 +619,6 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
       {tab === 'movements' && (
         <div>
           {/* Summary */}
-          {showMovSummary && (
           <div className="summary-strip" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '3px 12px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 6, marginBottom: '0.2rem', flexWrap: 'wrap' }}>
             <span style={{ fontSize: '0.7rem', fontWeight: 600, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.06em', whiteSpace: 'nowrap', flexShrink: 0 }}>Summary</span>
             <span style={{ width: 1, height: 12, background: '#e2e8f0', flexShrink: 0 }}/>
@@ -665,11 +634,11 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
               ) : null
             })}
           </div>
-          )}
+          
           <div className="coa-toolbar">
             <div className="coa-search-wrap">
               <Search size={13} className="coa-search-icon"/>
-              <input className="coa-search" placeholder="Search movements…" value={movSearch} onChange={e => setMovSearch(e.target.value)}/>
+              <input maxLength={100} className="coa-search" placeholder="Search movements…" value={movSearch} onChange={e => setMovSearch(e.target.value)}/>
             </div>
             <select style={{ fontSize: '0.82rem', padding: '0.35rem 0.6rem', border: '1px solid #e2e8f0', borderRadius: 6, background: '#fff' }} value={movTypeFilter} onChange={e => setMovTypeFilter(e.target.value)}>
               <option value="">All Types</option>
@@ -677,17 +646,17 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
             </select>
             <div className="coa-date-range">
               <CalendarDays size={13} style={{ color: '#94a3b8', flexShrink: 0 }}/>
-              <input type="date" className="coa-date-range-input" value={movDateFrom}
-                onChange={e => setMovDateFrom(e.target.value)} title="From date"/>
+              <input max={fromMax(movDateTo)} type="date" className="coa-date-range-input" value={movDateFrom}
+                onChange={e => setMovDateFrom(clampFrom(e.target.value, movDateTo))} title="From date"/>
               <span className="coa-date-range-sep">–</span>
-              <input type="date" className="coa-date-range-input" value={movDateTo}
-                onChange={e => setMovDateTo(e.target.value)} title="To date"/>
+              <input min={movDateFrom || undefined} max={localToday()} type="date" className="coa-date-range-input" value={movDateTo}
+                onChange={e => setMovDateTo(clampTo(e.target.value, movDateFrom))} title="To date"/>
               {(movDateFrom || movDateTo) && (
                 <button className="coa-date-range-clear" onClick={() => { setMovDateFrom(''); setMovDateTo('') }} title="Clear"><X size={11}/></button>
               )}
             </div>
             {canWrite && (
-              <button className="coa-btn-primary" onClick={() => setShowMovForm(true)}><Plus size={14}/> Record Movement</button>
+              <button className="coa-btn-primary" onClick={() => { movFe.reset(); setShowMovForm(true) }}><Plus size={14}/> Record Movement</button>
             )}
           </div>
           <div className="coa-table-wrap">
@@ -737,7 +706,6 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
       {tab === 'adjustments' && (
         <div>
           {/* Summary */}
-          {showAdjSummary && (
           <div className="summary-strip" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '3px 12px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 6, marginBottom: '0.2rem', flexWrap: 'wrap' }}>
             <span style={{ fontSize: '0.7rem', fontWeight: 600, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.06em', whiteSpace: 'nowrap', flexShrink: 0 }}>Summary</span>
             <span style={{ width: 1, height: 12, background: '#e2e8f0', flexShrink: 0 }}/>
@@ -749,11 +717,11 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
             <span style={{ width: 1, height: 12, background: '#e2e8f0', flexShrink: 0 }}/>
             <span style={{ fontSize: '0.8rem' }}><strong style={{ color: '#ef4444' }}>{filteredAdjs.filter(a => a.status === 'Rejected').length}</strong><span style={{ color: '#6b7280', fontWeight: 400 }}> rejected</span></span>
           </div>
-          )}
+          
           <div className="coa-toolbar">
             <div className="coa-search-wrap">
               <Search size={13} className="coa-search-icon"/>
-              <input className="coa-search" placeholder="Search adjustments…" value={adjSearch} onChange={e => setAdjSearch(e.target.value)}/>
+              <input maxLength={100} className="coa-search" placeholder="Search adjustments…" value={adjSearch} onChange={e => setAdjSearch(e.target.value)}/>
             </div>
             <select style={{ fontSize: '0.82rem', padding: '0.35rem 0.6rem', border: '1px solid #e2e8f0', borderRadius: 6, background: '#fff' }} value={adjStatusFilter} onChange={e => setAdjStatusFilter(e.target.value)}>
               <option value="">All Statuses</option>
@@ -763,17 +731,17 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
             </select>
             <div className="coa-date-range">
               <CalendarDays size={13} style={{ color: '#94a3b8', flexShrink: 0 }}/>
-              <input type="date" className="coa-date-range-input" value={adjDateFrom}
-                onChange={e => setAdjDateFrom(e.target.value)} title="From date"/>
+              <input max={fromMax(adjDateTo)} type="date" className="coa-date-range-input" value={adjDateFrom}
+                onChange={e => setAdjDateFrom(clampFrom(e.target.value, adjDateTo))} title="From date"/>
               <span className="coa-date-range-sep">–</span>
-              <input type="date" className="coa-date-range-input" value={adjDateTo}
-                onChange={e => setAdjDateTo(e.target.value)} title="To date"/>
+              <input min={adjDateFrom || undefined} max={localToday()} type="date" className="coa-date-range-input" value={adjDateTo}
+                onChange={e => setAdjDateTo(clampTo(e.target.value, adjDateFrom))} title="To date"/>
               {(adjDateFrom || adjDateTo) && (
                 <button className="coa-date-range-clear" onClick={() => { setAdjDateFrom(''); setAdjDateTo('') }} title="Clear"><X size={11}/></button>
               )}
             </div>
             {canWrite && (
-              <button className="coa-btn-primary" onClick={() => setShowAdjForm(true)}><Plus size={14}/> New Adjustment</button>
+              <button className="coa-btn-primary" onClick={() => { adjFe.reset(); setShowAdjForm(true) }}><Plus size={14}/> New Adjustment</button>
             )}
           </div>
           <div className="coa-table-wrap">
@@ -888,7 +856,7 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
           <div className="coa-toolbar">
             <div className="coa-search-wrap">
               <Search size={13} className="coa-search-icon"/>
-              <input className="coa-search" placeholder="Search products…" value={valSearch} onChange={e => setValSearch(e.target.value)}/>
+              <input maxLength={100} className="coa-search" placeholder="Search products…" value={valSearch} onChange={e => setValSearch(e.target.value)}/>
             </div>
             <select style={{ fontSize: '0.82rem', padding: '0.35rem 0.6rem', border: '1px solid #e2e8f0', borderRadius: 6, background: '#fff' }} value={valStatusFilter} onChange={e => setValStatusFilter(e.target.value)}>
               <option value="">All Statuses</option>
@@ -994,7 +962,7 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
 
       {/* ── Movement Modal ─────────────────────────────────────────── */}
       {showMovForm && (() => {
-        const closeMovForm = () => { setShowMovForm(false); setMovFullPage(false); setMovErrors({ product: false, qty: false, unitCost: false, date: false }); setMovProductQuery('') }
+        const closeMovForm = () => { setShowMovForm(false); setMovFullPage(false); movFe.reset(); setMovProductQuery('') }
         const movBody = (
           <div className="coa-modal-body">
             <div className="inv-form-row">
@@ -1003,9 +971,10 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
                 <input
                   type="date"
                   value={movForm.date}
-                  onChange={e => { setMovForm(f => ({ ...f, date: e.target.value })); setMovErrors(p => ({ ...p, date: false })) }}
-                  style={movErrors.date ? { borderColor: '#ef4444', boxShadow: '0 0 0 2px rgba(239,68,68,0.15)' } : {}}
+                  className={movFe.cls('date')}
+                  onChange={e => setMovForm(f => ({ ...f, date: e.target.value }))}
                 />
+                <FieldError msg={movFe.errors.date}/>
               </label>
               <label>
                 <span>Movement Type <span className="req">*</span></span>
@@ -1020,17 +989,17 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
                 <SearchCombo
                   options={products.filter(p => p.status === 'Active' && p.type !== 'Service').map(p => ({ id: p.id, primary: p.name, secondary: p.code }))}
                   value={movProductQuery}
-                  onChange={v => { setMovProductQuery(v); if (movErrors.product) setMovErrors(p => ({ ...p, product: false })) }}
+                  onChange={v => setMovProductQuery(v)}
                   onSelect={opt => {
                     const p = products.find(pr => pr.id === opt.id)
                     setMovForm(f => ({ ...f, productId: opt.id as number, unitCost: p?.purchasePrice ?? 0 }))
                     setMovProductQuery(opt.primary)
-                    setMovErrors(prev => ({ ...prev, product: false }))
                   }}
                   selectedId={movForm.productId || null}
                   placeholder="Type to search product…"
-                  hasError={movErrors.product}
+                  hasError={!!movFe.errors.productId}
                 />
+                <FieldError msg={movFe.errors.productId}/>
               </label>
             </div>
             <div className="inv-form-row">
@@ -1039,18 +1008,20 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
                 <input
                   type="number" min={0.01} step={0.01}
                   value={movForm.qty}
-                  onChange={e => { setMovForm(f => ({ ...f, qty: Number(e.target.value) })); setMovErrors(p => ({ ...p, qty: false })) }}
-                  style={movErrors.qty ? { borderColor: '#ef4444', boxShadow: '0 0 0 2px rgba(239,68,68,0.15)' } : {}}
+                  className={movFe.cls('qty')}
+                  onChange={e => setMovForm(f => ({ ...f, qty: Number(e.target.value) }))}
                 />
+                <FieldError msg={movFe.errors.qty}/>
               </label>
               <label>
                 <span>Unit Cost (₹)</span>
                 <input
                   type="number" min={0} step={0.01}
                   value={movForm.unitCost}
-                  onChange={e => { setMovForm(f => ({ ...f, unitCost: Number(e.target.value) })); setMovErrors(p => ({ ...p, unitCost: false })) }}
-                  style={movErrors.unitCost ? { borderColor: '#ef4444', boxShadow: '0 0 0 2px rgba(239,68,68,0.15)' } : {}}
+                  className={movFe.cls('unitCost')}
+                  onChange={e => setMovForm(f => ({ ...f, unitCost: Number(e.target.value) }))}
                 />
+                <FieldError msg={movFe.errors.unitCost}/>
               </label>
               <label>
                 <span>Total Value</span>
@@ -1076,16 +1047,16 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
             <div className="inv-form-row">
               <label>
                 <span>Reference No</span>
-                <input value={movForm.referenceNo} onChange={e => setMovForm(f => ({ ...f, referenceNo: e.target.value }))} placeholder="PO / SO / Transfer ref"/>
+                <input maxLength={60} value={movForm.referenceNo} onChange={e => setMovForm(f => ({ ...f, referenceNo: e.target.value }))} placeholder="PO / SO / Transfer ref"/>
               </label>
-              <label>
+              {multiBranch() && (<label>
                 <span>Branch Code</span>
-                <input value={movForm.branchCode} onChange={e => setMovForm(f => ({ ...f, branchCode: e.target.value.toUpperCase() }))} placeholder="e.g. CHN"/>
-              </label>
+                <input maxLength={20} value={movForm.branchCode} onChange={e => setMovForm(f => ({ ...f, branchCode: e.target.value.toUpperCase() }))} placeholder="e.g. CHN"/>
+              </label>)}
             </div>
             <label className="inv-form-full">
               <span>Notes</span>
-              <input value={movForm.notes} onChange={e => setMovForm(f => ({ ...f, notes: e.target.value }))} placeholder="Optional notes…"/>
+              <input maxLength={2000} value={movForm.notes} onChange={e => setMovForm(f => ({ ...f, notes: e.target.value }))} placeholder="Optional notes…"/>
             </label>
           </div>
         )
@@ -1134,13 +1105,15 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
             <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(3,1fr)' }}>
               <label>
                 <span>Date <span className="req">*</span></span>
-                <input type="date" value={adjForm.date} onChange={e => setAdjForm(f => ({ ...f, date: e.target.value }))}/>
+                <input type="date" className={adjFe.cls('date')} value={adjForm.date} onChange={e => setAdjForm(f => ({ ...f, date: e.target.value }))}/>
+                <FieldError msg={adjFe.errors.date}/>
               </label>
               <label>
                 <span>Location <span className="req">*</span></span>
-                <select value={adjForm.locationId} onChange={e => setAdjForm(f => ({ ...f, locationId: Number(e.target.value) }))}>
+                <select className={adjFe.cls('locationId')} value={adjForm.locationId} onChange={e => setAdjForm(f => ({ ...f, locationId: Number(e.target.value) }))}>
                   {data.locations.map(l => <option key={l.id} value={l.id}>{l.code} – {l.name}</option>)}
                 </select>
+                <FieldError msg={adjFe.errors.locationId}/>
               </label>
               <label>
                 <span>Reason <span className="req">*</span></span>
@@ -1150,7 +1123,7 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
               </label>
               <label className="coa-form-full">
                 <span>Notes</span>
-                <input value={adjForm.notes} onChange={e => setAdjForm(f => ({ ...f, notes: e.target.value }))} placeholder="Optional notes…"/>
+                <input maxLength={2000} value={adjForm.notes} onChange={e => setAdjForm(f => ({ ...f, notes: e.target.value }))} placeholder="Optional notes…"/>
               </label>
             </div>
 
@@ -1162,8 +1135,9 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
               </div>
               <div className="coa-search-wrap" style={{ marginBottom: '0.4rem' }}>
                 <Search size={13} className="coa-search-icon"/>
-                <input className="coa-search" placeholder="Search product to add…" value={adjSearchProduct} onChange={e => setAdjSearchProduct(e.target.value)}/>
+                <input maxLength={100} className={adjFe.cls('items', 'coa-search')} placeholder="Search product to add…" value={adjSearchProduct} onChange={e => setAdjSearchProduct(e.target.value)}/>
               </div>
+              <FieldError msg={adjFe.errors.items}/>
               {adjSearchProduct.trim() && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 3, maxHeight: 140, overflowY: 'auto', marginBottom: adjForm.items.length > 0 ? '0.6rem' : 0 }}>
                 {products
@@ -1247,7 +1221,7 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
         const adjFooter = (
           <div className="coa-modal-footer">
             <button className="coa-btn-outline" onClick={closeAdjForm}>Cancel</button>
-            <button className="coa-btn-primary" onClick={saveAdj} disabled={adjForm.items.length === 0}><Check size={14}/> Save Draft</button>
+            <button className="coa-btn-primary" onClick={saveAdj}><Check size={14}/> Save Draft</button>
           </div>
         )
         if (adjFullPage) {

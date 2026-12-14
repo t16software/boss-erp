@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Mail, Save, Send, Eye, EyeOff, Server, RefreshCw, Wand2, Info } from 'lucide-react'
 import { api } from '../../services/api'
-import { BusinessControlTabs } from '../shared/businessControl'
+import { useFieldErrors, FieldError, EMAIL_RE } from '../shared/fieldErrors'
 import { MAIL_PROVIDERS, providerById, providerForHost } from '../../services/mailProviders'
 
 
@@ -41,6 +41,8 @@ export default function EmailPage({ canWrite, isSuperAdmin, onError, onSuccess }
   const [loading, setLoading]     = useState(true)
   const [showPass, setShowPass]   = useState(false)
   const [testEmail, setTestEmail] = useState('')
+  const fe = useFieldErrors(settings)
+  const testFe = useFieldErrors({ testEmail })
   const [sending, setSending]     = useState(false)
   const [saving, setSaving]       = useState(false)
   const [saved, setSaved]         = useState(false)
@@ -104,10 +106,12 @@ export default function EmailPage({ canWrite, isSuperAdmin, onError, onSuccess }
 
   const handleSave = async () => {
     if (!canWrite) { onError('You do not have permission to change email settings'); return }
-    if (settings.enabled) {
-      if (!settings.smtpHost.trim()) { onError('SMTP Host is required'); return }
-      if (!settings.fromEmail.trim()) { onError('From Email is required'); return }
-    }
+    const port = Number(settings.smtpPort)
+    if (settings.enabled && !fe.validate({
+      smtpHost:  !settings.smtpHost.trim() && 'SMTP Host is required.',
+      smtpPort:  !!String(settings.smtpPort).trim() && !(Number.isInteger(port) && port > 0 && port <= 65535) && 'Enter a port between 1 and 65535.',
+      fromEmail: !settings.fromEmail.trim() ? 'From Email is required.' : !EMAIL_RE.test(settings.fromEmail.trim()) && 'Enter a valid email address.',
+    })) return
     setSaving(true)
     try {
       fromServer(await api.put<ServerSettings>('/config/email', payload()))
@@ -119,8 +123,10 @@ export default function EmailPage({ canWrite, isSuperAdmin, onError, onSuccess }
 
   /** Really sends a message with the values on screen (saved password is used if the field is blank) */
   const handleTestEmail = async () => {
-    if (!testEmail.trim()) { onError('Enter a recipient email address'); return }
-    if (!settings.smtpHost.trim()) { onError('Configure SMTP Host before sending a test email'); return }
+    if (!fe.validate({ smtpHost: !settings.smtpHost.trim() && 'Configure SMTP Host before sending a test email.' })) return
+    if (!testFe.validate({
+      testEmail: !testEmail.trim() ? 'Enter a recipient email address.' : !EMAIL_RE.test(testEmail.trim()) && 'Enter a valid email address.',
+    })) return
     setSending(true)
     try {
       const r = await api.post<{ message: string }>('/config/email/test', { ...payload(), to: testEmail.trim() })
@@ -132,7 +138,6 @@ export default function EmailPage({ canWrite, isSuperAdmin, onError, onSuccess }
 
   return (
     <div className="coa-page">
-      <BusinessControlTabs/>
 
       <div className="cfg-tab-panel">
         <div className="cfg-panel-header">
@@ -155,7 +160,7 @@ export default function EmailPage({ canWrite, isSuperAdmin, onError, onSuccess }
 
         <div className="em-provider" style={{ opacity: settings.enabled ? 1 : 0.5, pointerEvents: settings.enabled ? 'auto' : 'none' }}>
           <label className="em-provider-field">Your email address
-            <input value={settings.username} placeholder="you@company.com" disabled={!canWrite}
+            <input maxLength={255} value={settings.username} placeholder="you@company.com" disabled={!canWrite}
               onChange={e => update('username', e.target.value.trim())}
               onKeyDown={e => { if (e.key === 'Enter') void detectProvider() }}/>
           </label>
@@ -178,26 +183,26 @@ export default function EmailPage({ canWrite, isSuperAdmin, onError, onSuccess }
 
         <div className="settings-grid" style={{ opacity: settings.enabled ? 1 : 0.5, pointerEvents: settings.enabled ? 'auto' : 'none' }}>
           <label>SMTP Host
-            <input
+            <input maxLength={255} className={fe.cls('smtpHost')}
               value={settings.smtpHost}
               onChange={e => { update('smtpHost', e.target.value); setProviderId(providerForHost(e.target.value, Number(settings.smtpPort))?.id ?? 'other') }}
               placeholder="smtp.gmail.com"
               disabled={!canWrite}
             />
-          </label>
+          <FieldError msg={fe.errors.smtpHost}/></label>
 
           <label>SMTP Port
-            <input
+            <input className={fe.cls('smtpPort')}
               type="number"
               value={settings.smtpPort}
               onChange={e => update('smtpPort', e.target.value)}
               placeholder="587"
               disabled={!canWrite}
             />
-          </label>
+          <FieldError msg={fe.errors.smtpPort}/></label>
 
           <label>SMTP username
-            <input
+            <input maxLength={255}
               value={settings.username}
               onChange={e => update('username', e.target.value)}
               placeholder="you@company.com"
@@ -207,7 +212,7 @@ export default function EmailPage({ canWrite, isSuperAdmin, onError, onSuccess }
 
           <label>Password
             <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-              <input
+              <input maxLength={128}
                 type={showPass ? 'text' : 'password'}
                 value={settings.password}
                 onChange={e => update('password', e.target.value)}
@@ -228,16 +233,16 @@ export default function EmailPage({ canWrite, isSuperAdmin, onError, onSuccess }
           </label>
 
           <label>From Email
-            <input
+            <input maxLength={120} className={fe.cls('fromEmail')}
               value={settings.fromEmail}
               onChange={e => update('fromEmail', e.target.value)}
               placeholder="noreply@company.com"
               disabled={!canWrite}
             />
-          </label>
+          <FieldError msg={fe.errors.fromEmail}/></label>
 
           <label>From Name
-            <input
+            <input maxLength={255}
               value={settings.fromName}
               onChange={e => update('fromName', e.target.value)}
               placeholder="Company Name"
@@ -269,9 +274,10 @@ export default function EmailPage({ canWrite, isSuperAdmin, onError, onSuccess }
           <div style={{ marginTop: '1.5rem', paddingTop: '1.25rem', borderTop: '1px solid #e2e8f0' }}>
             <p style={{ fontSize: '0.8rem', fontWeight: 600, color: '#374151', marginBottom: 8 }}>Send Test Email</p>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <input
+              <input maxLength={120}
                 style={{ flex: 1, maxWidth: 280 }}
                 placeholder="test@example.com"
+                className={testFe.cls('testEmail')}
                 value={testEmail}
                 onChange={e => setTestEmail(e.target.value)}
               />
@@ -279,6 +285,7 @@ export default function EmailPage({ canWrite, isSuperAdmin, onError, onSuccess }
                 <Send size={13}/> {sending ? 'Sending…' : 'Send Test'}
               </button>
             </div>
+            <FieldError msg={testFe.errors.testEmail}/>
           </div>
         )}
       </div>
@@ -296,6 +303,7 @@ type PlatformStatus = { configured: boolean; host: string; port: number; secure:
 function PlatformMailPanel({ onError, onSuccess }: { onError: (m: string) => void; onSuccess: (m: string) => void }) {
   const [status, setStatus]   = useState<PlatformStatus | null>(null)
   const [to, setTo]           = useState('')
+  const toFe = useFieldErrors({ to })
   const [sending, setSending] = useState(false)
   const [result, setResult]   = useState<{ ok: boolean; text: string } | null>(null)
 
@@ -303,7 +311,7 @@ function PlatformMailPanel({ onError, onSuccess }: { onError: (m: string) => voi
   useEffect(load, [])
 
   const send = async () => {
-    if (!to.trim()) { onError('Enter an email address to send the test to'); return }
+    if (!toFe.validate({ to: !to.trim() ? 'Enter an email address to send the test to.' : !EMAIL_RE.test(to.trim()) && 'Enter a valid email address.' })) return
     setSending(true); setResult(null)
     try {
       const r = await api.post<{ message: string }>('/mail/platform-test', { to: to.trim() })
@@ -364,13 +372,14 @@ function PlatformMailPanel({ onError, onSuccess }: { onError: (m: string) => voi
           <div style={{ paddingTop: '1rem', borderTop: '1px solid #e2e8f0' }}>
             <p style={{ fontSize: '0.8rem', fontWeight: 600, color: '#374151', marginBottom: 8 }}>Send a test email</p>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-              <input style={{ flex: 1, maxWidth: 280 }} type="email" placeholder="you@example.com" value={to}
+              <input maxLength={255} style={{ flex: 1, maxWidth: 280 }} type="email" placeholder="you@example.com" value={to} className={toFe.cls('to')}
                 onChange={e => setTo(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void send() }}/>
               <button className="coa-btn-primary" onClick={() => void send()} disabled={sending || !status.configured}
                 title={status.configured ? 'Send a test email with the server settings' : 'Set SMTP_HOST on the server first'}>
                 <Send size={13}/> {sending ? 'Sending…' : 'Send test'}
               </button>
             </div>
+            <FieldError msg={toFe.errors.to}/>
             {result && (
               <p style={{ marginTop: 10, fontSize: '0.8rem', color: result.ok ? '#047857' : '#b91c1c', lineHeight: 1.5 }}>
                 {result.ok ? '✓ ' : '✗ '}{result.text}

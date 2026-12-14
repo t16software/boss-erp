@@ -1,7 +1,9 @@
 ﻿import { useState, useMemo, useEffect } from 'react'
 import { Plus, Search, Pencil, Trash2, X, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react'
 import { api } from '../../services/api'
+import { useFieldErrors, FieldError } from './fieldErrors'
 import { localToday } from '../../services/dates'
+import { usePageSize, RowsSelect } from './tableUtils'
 
 export type Party = { id: number; name: string }
 
@@ -48,7 +50,6 @@ type Props = {
 }
 
 const INR = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2 })
-const PAGE_SIZE = 10
 
 function pageNums(cur: number, total: number): (number | '…')[] {
   if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1)
@@ -74,6 +75,7 @@ export default function GenericDocRegister({
   tenantId, canWrite, onError, onSuccess, apiEndpoint,
   showAddressField, showDueDateField, actionButtons,
 }: Props) {
+  const [pageSize, setPageSize] = usePageSize()
   const [docs, setDocs] = useState<GenericDoc[]>([])
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -91,6 +93,7 @@ export default function GenericDocRegister({
     deliveryAddress: '',
     dueDate: '',
   })
+  const fe = useFieldErrors(form)
 
   // Load from API when endpoint is given
   useEffect(() => {
@@ -119,8 +122,8 @@ export default function GenericDocRegister({
       .sort((a, b) => b.id - a.id)
   }, [docs, search, statusFilter, tenantId, parties])
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
-  const paged      = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
+  const paged      = filtered.slice((page - 1) * pageSize, page * pageSize)
 
   const partyName = (id: number) => parties.find(p => p.id === id)?.name ?? '—'
 
@@ -137,6 +140,7 @@ export default function GenericDocRegister({
   const openAdd = () => {
     setEditId(null)
     resetForm()
+    fe.reset()
     setShowForm(true)
   }
 
@@ -148,12 +152,17 @@ export default function GenericDocRegister({
       deliveryAddress: d.deliveryAddress ?? '',
       dueDate: d.dueDate ?? '',
     })
+    fe.reset()
     setShowForm(true)
   }
 
   const handleSubmit = async () => {
-    if (!form.partyId) { onError(`${partyLabel} is required`); return }
-    if (form.amount < 0) { onError('Amount cannot be negative'); return }
+    if (!fe.validate({
+      date:    !form.date && 'Date is required.',
+      partyId: !form.partyId && `${partyLabel} is required.`,
+      amount:  form.amount < 0 && 'Amount cannot be negative.',
+      dueDate: showDueDateField && !!form.dueDate && form.dueDate < form.date && 'Due date cannot be before the date.',
+    })) return
     setSaving(true)
     const body: Record<string, unknown> = { ...form, tenantId }
     if (!showAddressField) delete body.deliveryAddress
@@ -232,7 +241,7 @@ export default function GenericDocRegister({
         </div>
         <div className="coa-search-wrap" style={{ flex: '1 1 180px', minWidth: 140 }}>
           <Search size={14} className="coa-search-icon"/>
-          <input className="coa-search" placeholder={`Search doc no. or ${partyLabel.toLowerCase()}…`} value={search} onChange={e => setSearch(e.target.value)}/>
+          <input maxLength={100} className="coa-search" placeholder={`Search doc no. or ${partyLabel.toLowerCase()}…`} value={search} onChange={e => setSearch(e.target.value)}/>
         </div>
         <select className="coa-filter-select" value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
           <option value="All">All Statuses</option>
@@ -328,6 +337,7 @@ export default function GenericDocRegister({
 
       {/* Pagination */}
       <div className="coa-pagination">
+        <RowsSelect value={pageSize} onChange={n => { setPageSize(n); setPage(1) }}/>
         <span className="coa-pagination-info">
           Page {page} of {totalPages} · {filtered.length} record{filtered.length !== 1 ? 's' : ''}
         </span>
@@ -356,8 +366,8 @@ export default function GenericDocRegister({
               <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
                 <label>
                   Date
-                  <input type="date" value={form.date} onChange={e => setForm(p => ({ ...p, date: e.target.value }))}/>
-                </label>
+                  <input className={fe.cls('date')} type="date" value={form.date} onChange={e => setForm(p => ({ ...p, date: e.target.value }))}/>
+                <FieldError msg={fe.errors.date}/></label>
                 <label>
                   Status
                   <select value={form.status} onChange={e => setForm(p => ({ ...p, status: e.target.value }))}>
@@ -366,30 +376,30 @@ export default function GenericDocRegister({
                 </label>
                 <label>
                   {partyLabel} <span className="req">*</span>
-                  <select value={form.partyId} onChange={e => setForm(p => ({ ...p, partyId: Number(e.target.value) }))}>
+                  <select className={fe.cls('partyId')} value={form.partyId} onChange={e => setForm(p => ({ ...p, partyId: Number(e.target.value) }))}>
                     <option value={0}>— Select {partyLabel} —</option>
                     {parties.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
                   </select>
-                </label>
+                <FieldError msg={fe.errors.partyId}/></label>
                 <label>
                   Amount
-                  <input type="number" min={0} step={0.01} value={form.amount} onChange={e => setForm(p => ({ ...p, amount: parseFloat(e.target.value) || 0 }))}/>
-                </label>
+                  <input className={fe.cls('amount')} type="number" min={0} step={0.01} value={form.amount} onChange={e => setForm(p => ({ ...p, amount: parseFloat(e.target.value) || 0 }))}/>
+                <FieldError msg={fe.errors.amount}/></label>
                 {showDueDateField && (
                   <label>
                     Due Date
-                    <input type="date" value={form.dueDate} onChange={e => setForm(p => ({ ...p, dueDate: e.target.value }))}/>
-                  </label>
+                    <input className={fe.cls('dueDate')} type="date" value={form.dueDate} onChange={e => setForm(p => ({ ...p, dueDate: e.target.value }))}/>
+                  <FieldError msg={fe.errors.dueDate}/></label>
                 )}
                 {showAddressField && (
                   <label className="coa-form-full">
                     Delivery Address
-                    <textarea rows={2} placeholder="Full delivery address…" value={form.deliveryAddress} onChange={e => setForm(p => ({ ...p, deliveryAddress: e.target.value }))}/>
+                    <textarea maxLength={2000} rows={2} placeholder="Full delivery address…" value={form.deliveryAddress} onChange={e => setForm(p => ({ ...p, deliveryAddress: e.target.value }))}/>
                   </label>
                 )}
                 <label className="coa-form-full">
                   Notes
-                  <textarea rows={2} value={form.notes} onChange={e => setForm(p => ({ ...p, notes: e.target.value }))}/>
+                  <textarea maxLength={2000} rows={2} value={form.notes} onChange={e => setForm(p => ({ ...p, notes: e.target.value }))}/>
                 </label>
               </div>
             </div>

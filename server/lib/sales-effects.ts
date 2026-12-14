@@ -24,6 +24,7 @@ import { RuleError, isVoucherOpen, reverseVoucher } from './sales-rules.js'
 export type AccountRole = 'cash' | 'receivable' | 'inventory' | 'tax' | 'revenue' | 'cogs' | 'payable' | 'inputTax' | 'purchases' | 'stockAdjust'
   | 'bank' | 'salaryExpense' | 'employerContrib' | 'salaryPayable' | 'pfPayable' | 'esiPayable' | 'ptPayable' | 'tdsPayable' | 'payrollDeductions' | 'employeeAdvance'
   | 'wip' | 'productionAbsorbed'
+  | 'fixedAssets' | 'accumDep' | 'depExpense' | 'assetGain' | 'assetLoss'
 
 /**
  * How each role is found in a tenant's COA (name patterns, most specific first),
@@ -83,6 +84,17 @@ const ACCOUNT_ROLES: Record<AccountRole, {
   // Labour and overhead put into product cost — a credit here offsets the wages / overheads already expensed
   productionAbsorbed: { type: 'Expense',  patterns: ['%overhead%absorbed%', '%production%absorbed%', '%labour%absorbed%'],
                        create: { code: '5030', name: 'Production Overheads Absorbed', group: 'Direct Expense', normal: 'Debit' } },
+  // Asset Management (lib/assets.ts) — the standard COA has 1400 Fixed Assets, 1404 Accumulated Depreciation, 5110 Depreciation
+  fixedAssets:       { type: 'Asset',     patterns: ['%other fixed asset%', '%other asset%'],
+                       create: { code: '1405', name: 'Other Fixed Assets', group: 'Fixed Assets', normal: 'Debit' } },
+  accumDep:          { type: 'Asset',     patterns: ['%accumulated dep%', '%provision for dep%', '%depreciation%'],
+                       create: { code: '1404', name: 'Accumulated Depreciation', group: 'Fixed Assets', normal: 'Credit' } },
+  depExpense:        { type: 'Expense',   patterns: ['%depreciation%', '%amortisation%', '%amortization%'],
+                       create: { code: '5110', name: 'Depreciation', group: 'Non-Cash', normal: 'Debit' } },
+  assetGain:         { type: 'Income',    patterns: ['%gain on%asset%', '%profit on%asset%', '%gain on sale%', '%profit on sale%'],
+                       create: { code: '4910', name: 'Gain on Sale of Assets', group: 'Indirect Income', normal: 'Credit' } },
+  assetLoss:         { type: 'Expense',   patterns: ['%loss on%asset%', '%loss on sale%', '%asset%written off%'],
+                       create: { code: '5120', name: 'Loss on Sale of Assets', group: 'Non-Cash', normal: 'Debit' } },
 }
 
 /** First active account of a type whose name matches, preferring posting (leaf) accounts over group headings. */

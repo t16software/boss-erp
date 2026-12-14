@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { Plus, X, Search, Pencil, Trash2, Briefcase, Users, CalendarCheck, Star } from 'lucide-react'
+import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import type { JobOpening, Applicant, JobStatus, ApplicantStage } from '../../types'
 import { localToday } from '../../services/dates'
+import { usePagedRows } from '../shared/tableUtils'
 
 type Props = {
   canWrite: boolean
@@ -40,13 +42,15 @@ const nextId = () => ++_id
 const blankJob = (tenantId: number): Omit<JobOpening, 'id'> => ({ title: '', department: '', location: '', type: 'Full-time', status: 'Open', postedAt: localToday(), tenantId })
 const blankApp = (tenantId: number): Omit<Applicant, 'id'> => ({ name: '', email: '', jobId: 1, stage: 'Applied', appliedAt: localToday(), tenantId })
 
-export default function RecruitmentPage({ canWrite, tenantId, onSuccess, onError }: Props) {
+export default function RecruitmentPage({ canWrite, tenantId, onSuccess }: Props) {
   const [tab,       setTab]       = useState<Tab>('jobs')
   const [jobs,      setJobs]      = useState<JobOpening[]>(SEED_JOBS)
   const [applicants, setApplicants] = useState<Applicant[]>(SEED_APPLICANTS)
   const [search,    setSearch]    = useState('')
   const [jobModal,  setJobModal]  = useState<{ open: boolean; item: Omit<JobOpening, 'id'> & { id?: number } } | null>(null)
+  const jobFe = useFieldErrors(jobModal?.item)
   const [appModal,  setAppModal]  = useState<{ open: boolean; item: Omit<Applicant,  'id'> & { id?: number } } | null>(null)
+  const appFe = useFieldErrors(appModal?.item)
   const [deleteConfirm, setDeleteConfirm] = useState<{ type: Tab; id: number } | null>(null)
 
   const openPositions  = jobs.filter(j => j.status === 'Open').length
@@ -55,7 +59,9 @@ export default function RecruitmentPage({ canWrite, tenantId, onSuccess, onError
   const offers         = applicants.filter(a => a.stage === 'Offer' || a.stage === 'Hired').length
 
   function saveJob(item: NonNullable<typeof jobModal>['item']) {
-    if (!item.title.trim()) { onError('Job title is required.'); return }
+    if (!jobFe.validate({
+      title: !item.title.trim() && 'Job title is required.',
+    })) return
     if (item.id) {
       setJobs(p => p.map(j => j.id === item.id ? { ...item, id: item.id! } : j))
       onSuccess('Job opening updated.')
@@ -67,7 +73,9 @@ export default function RecruitmentPage({ canWrite, tenantId, onSuccess, onError
   }
 
   function saveApp(item: NonNullable<typeof appModal>['item']) {
-    if (!item.name.trim()) { onError('Applicant name is required.'); return }
+    if (!appFe.validate({
+      name: !item.name.trim() && 'Applicant name is required.',
+    })) return
     if (item.id) {
       setApplicants(p => p.map(a => a.id === item.id ? { ...item, id: item.id! } : a))
       onSuccess('Applicant updated.')
@@ -91,6 +99,10 @@ export default function RecruitmentPage({ canWrite, tenantId, onSuccess, onError
   const filteredApps = applicants.filter(a => !q || a.name.toLowerCase().includes(q) || a.email.toLowerCase().includes(q))
   const jobTitle = (id: number) => jobs.find(j => j.id === id)?.title ?? `Job #${id}`
 
+  const { paged: pagedJobs, pager: pagerJobs } = usePagedRows(filteredJobs, 'job')
+
+  const { paged: pagedApps, pager: pagerApps } = usePagedRows(filteredApps, 'application')
+
   return (
     <div className="module-card recruitment-shell">
       <div className="recruitment-kpi-row">
@@ -109,7 +121,7 @@ export default function RecruitmentPage({ canWrite, tenantId, onSuccess, onError
         <div className="recruitment-toolbar-right">
           <div className="recruitment-search">
             <Search size={13} className="recruitment-si"/>
-            <input className="recruitment-sinput" placeholder="Search…" value={search} onChange={e => setSearch(e.target.value)} />
+            <input maxLength={100} className="recruitment-sinput" placeholder="Search…" value={search} onChange={e => setSearch(e.target.value)} />
             {search && <button className="recruitment-sclear" onClick={() => setSearch('')}><X size={11}/></button>}
           </div>
           {canWrite && (
@@ -124,11 +136,12 @@ export default function RecruitmentPage({ canWrite, tenantId, onSuccess, onError
       </div>
 
       {tab === 'jobs' && (
+        <>
         <div className="recruitment-table-wrap">
           <table className="recruitment-table">
             <thead><tr><th>Title</th><th>Department</th><th>Location</th><th>Type</th><th>Status</th><th>Posted</th>{canWrite && <th></th>}</tr></thead>
             <tbody>
-              {filteredJobs.map(j => (
+              {pagedJobs.map(j => (
                 <tr key={j.id}>
                   <td><strong>{j.title}</strong></td>
                   <td>{j.department}</td>
@@ -148,14 +161,17 @@ export default function RecruitmentPage({ canWrite, tenantId, onSuccess, onError
             </tbody>
           </table>
         </div>
+        {pagerJobs}
+        </>
       )}
 
       {tab === 'applicants' && (
+        <>
         <div className="recruitment-table-wrap">
           <table className="recruitment-table">
             <thead><tr><th>Name</th><th>Email</th><th>Applied For</th><th>Stage</th><th>Applied At</th>{canWrite && <th></th>}</tr></thead>
             <tbody>
-              {filteredApps.map(a => (
+              {pagedApps.map(a => (
                 <tr key={a.id}>
                   <td><strong>{a.name}</strong></td>
                   <td>{a.email}</td>
@@ -174,6 +190,8 @@ export default function RecruitmentPage({ canWrite, tenantId, onSuccess, onError
             </tbody>
           </table>
         </div>
+        {pagerApps}
+        </>
       )}
 
       {jobModal?.open && (
@@ -182,9 +200,9 @@ export default function RecruitmentPage({ canWrite, tenantId, onSuccess, onError
             <div className="recruitment-modal-hd"><span>{jobModal.item.id ? 'Edit Job Opening' : 'New Job Opening'}</span><button className="coa-modal-close" onClick={() => setJobModal(null)}><X size={15}/></button></div>
             <div className="recruitment-modal-body">
               <div className="recruitment-form-grid">
-                <label className="recruitment-form-full">Job Title *<input className="recruitment-input" value={jobModal.item.title} onChange={e => setJobModal(p => p && { ...p, item: { ...p.item, title: e.target.value } })} /></label>
-                <label>Department<input className="recruitment-input" value={jobModal.item.department} onChange={e => setJobModal(p => p && { ...p, item: { ...p.item, department: e.target.value } })} /></label>
-                <label>Location<input className="recruitment-input" value={jobModal.item.location} onChange={e => setJobModal(p => p && { ...p, item: { ...p.item, location: e.target.value } })} /></label>
+                <label className="recruitment-form-full">Job Title <span className="req">*</span><input maxLength={255} className={jobFe.cls('title', 'recruitment-input')} value={jobModal.item.title} onChange={e => setJobModal(p => p && { ...p, item: { ...p.item, title: e.target.value } })} /><FieldError msg={jobFe.errors.title}/></label>
+                <label>Department<input maxLength={255} className="recruitment-input" value={jobModal.item.department} onChange={e => setJobModal(p => p && { ...p, item: { ...p.item, department: e.target.value } })} /></label>
+                <label>Location<input maxLength={255} className="recruitment-input" value={jobModal.item.location} onChange={e => setJobModal(p => p && { ...p, item: { ...p.item, location: e.target.value } })} /></label>
                 <label>Type
                   <select className="recruitment-input" value={jobModal.item.type} onChange={e => setJobModal(p => p && { ...p, item: { ...p.item, type: e.target.value } })}>
                     {['Full-time', 'Part-time', 'Contract', 'Internship'].map(t => <option key={t}>{t}</option>)}
@@ -212,8 +230,8 @@ export default function RecruitmentPage({ canWrite, tenantId, onSuccess, onError
             <div className="recruitment-modal-hd"><span>{appModal.item.id ? 'Edit Applicant' : 'Add Applicant'}</span><button className="coa-modal-close" onClick={() => setAppModal(null)}><X size={15}/></button></div>
             <div className="recruitment-modal-body">
               <div className="recruitment-form-grid">
-                <label>Name *<input className="recruitment-input" value={appModal.item.name} onChange={e => setAppModal(p => p && { ...p, item: { ...p.item, name: e.target.value } })} /></label>
-                <label>Email<input className="recruitment-input" type="email" value={appModal.item.email} onChange={e => setAppModal(p => p && { ...p, item: { ...p.item, email: e.target.value } })} /></label>
+                <label>Name <span className="req">*</span><input maxLength={255} className={appFe.cls('name', 'recruitment-input')} value={appModal.item.name} onChange={e => setAppModal(p => p && { ...p, item: { ...p.item, name: e.target.value } })} /><FieldError msg={appFe.errors.name}/></label>
+                <label>Email<input maxLength={120} className="recruitment-input" type="email" value={appModal.item.email} onChange={e => setAppModal(p => p && { ...p, item: { ...p.item, email: e.target.value } })} /></label>
                 <label>Applied For
                   <select className="recruitment-input" value={appModal.item.jobId} onChange={e => setAppModal(p => p && { ...p, item: { ...p.item, jobId: parseInt(e.target.value) } })}>
                     {jobs.map(j => <option key={j.id} value={j.id}>{j.title}</option>)}

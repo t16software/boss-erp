@@ -468,7 +468,8 @@ async function gst(p: Period) {
 const REPORTS = { sales, purchases, inventory, finance, customers: (p: Period) => parties(p, 'customers'), vendors: (p: Period) => parties(p, 'vendors'), gst }
 
 router.get('/:report', async (req, res) => {
-  const fn = REPORTS[String(req.params.report) as keyof typeof REPORTS]
+  const key = String(req.params.report)
+  const fn = Object.hasOwn(REPORTS, key) ? REPORTS[key as keyof typeof REPORTS] : undefined
   if (!fn) { res.status(404).json({ error: 'Unknown report' }); return }
   const p = period(req)
   res.json({ period: { from: p.from, to: p.to, prevFrom: p.prevFrom, prevTo: p.prevTo, days: p.days, grain: p.grain, branch: p.branch }, ...(await fn(p)) })

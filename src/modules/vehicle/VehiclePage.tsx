@@ -7,18 +7,19 @@
  *   Maintenance, Fuel & Expenses, Alerts & Zones, Reports — separate components (Fleet*.tsx)
  * Layout follows DESIGN-CONTEXT.md.
  */
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import {
-  Plus, Search, X, Pencil, Trash2, ChevronLeft, ChevronRight, Maximize2, Minimize2, ArrowLeft, BarChart2,
-  Satellite, Link2, Copy, RefreshCw, Play, CheckCircle2, Ban, MapPinned, Car, Users, Route, Radio, Wrench, Fuel, BellRing, BarChart3,
-} from 'lucide-react'
+  Plus, Search, X, Pencil, Trash2, ChevronLeft, ChevronRight, Maximize2, Minimize2, ArrowLeft,
+  Satellite, Link2, Copy, RefreshCw, Play, CheckCircle2, Ban, MapPinned, BellRing, } from 'lucide-react'
 import { api } from '../../services/api'
-import { pageNums } from '../shared/tableUtils'
+import { pageNums, usePageSize, RowsSelect } from '../shared/tableUtils'
+import { useFieldErrors, FieldError, isPhone } from '../shared/fieldErrors'
 import FleetMap, { type MapVehicle, type MapStop, type MapZone } from './FleetMap'
 import FleetService from './FleetService'
 import FleetExpenses from './FleetExpenses'
 import FleetAlerts from './FleetAlerts'
 import FleetReports from './FleetReports'
+import PhoneInput from '../shared/PhoneInput'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 type VStatus = 'Available' | 'On Trip' | 'Maintenance' | 'Inactive'
@@ -51,7 +52,6 @@ const PAY_TYPES: { key: PayType; label: string; unit: string }[] = [
 
 const VEHICLE_TYPES = ['Car', 'SUV', 'MUV', 'Tempo Traveller', 'Mini Bus', 'Bus', 'Van', 'Truck', 'Bike', 'Other']
 const FUEL_TYPES = ['Diesel', 'Petrol', 'CNG', 'Electric', 'Hybrid']
-const PAGE_SIZE = 10
 const STATUS_COLOUR: Record<string, string> = { Available: '#16a34a', 'On Trip': '#2563eb', Maintenance: '#d97706', Inactive: '#94a3b8' }
 const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? `${window.location.origin}/api`
 
@@ -104,10 +104,10 @@ type Props = {
 }
 
 export default function VehiclePage({ canWrite, onSuccess, onError, activeTab, onTabChange }: Props) {
+  const [pageSize, setPageSize] = usePageSize()
   const [ownTab, setOwnTab] = useState<Tab>('live')
   const tab = activeTab ?? ownTab
   const setTab = (t: Tab) => { setOwnTab(t); onTabChange?.(t) }
-  const [showSummary, setShowSummary] = useState(true)
   const [vehicles, setVehicles] = useState<Vehicle[]>([])
   const [drivers, setDrivers]   = useState<Driver[]>([])
   const [trips, setTrips]       = useState<Trip[]>([])
@@ -157,17 +157,17 @@ export default function VehiclePage({ canWrite, onSuccess, onError, activeTab, o
   const blankVehicle = { regNo: '', name: '', type: 'Car', seats: '4', fuelType: 'Diesel', ownership: 'Own', ownerName: '', status: 'Available', odometer: '0', insuranceExpiry: '', permitExpiry: '', fitnessExpiry: '', pucExpiry: '', notes: '' }
   const [vForm, setVForm] = useState<typeof blankVehicle | null>(null)
   const [vEdit, setVEdit] = useState<number | null>(null)
-  const [vErr, setVErr]   = useState(false)
+  const vFe = useFieldErrors(vForm)
   const [full, setFull]   = useState(false)
   const [saving, setSaving] = useState(false)
   const openVehicle = (v?: Vehicle) => {
-    setVEdit(v?.id ?? null); setVErr(false); setFull(false)
+    setVEdit(v?.id ?? null); vFe.reset(); setFull(false)
     setVForm(v ? { regNo: v.regNo, name: v.name, type: v.type, seats: String(v.seats), fuelType: v.fuelType, ownership: v.ownership, ownerName: v.ownerName, status: v.status, odometer: String(v.odometer),
       insuranceExpiry: v.insuranceExpiry?.slice(0, 10) ?? '', permitExpiry: v.permitExpiry?.slice(0, 10) ?? '', fitnessExpiry: v.fitnessExpiry?.slice(0, 10) ?? '', pucExpiry: v.pucExpiry?.slice(0, 10) ?? '', notes: v.notes } : { ...blankVehicle })
   }
   const saveVehicle = async () => {
     if (!vForm) return
-    if (!vForm.regNo.trim()) { setVErr(true); onError('Registration number is required'); return }
+    if (!vFe.validate({ regNo: !vForm.regNo.trim() && 'Registration number is required.' })) return
     setSaving(true)
     try {
       const body = { ...vForm, seats: Number(vForm.seats), odometer: Number(vForm.odometer) }
@@ -183,14 +183,18 @@ export default function VehiclePage({ canWrite, onSuccess, onError, activeTab, o
   const blankDriver = { name: '', phone: '', licenseNo: '', licenseExpiry: '', status: 'Active', vehicleId: '', notes: '', payType: 'none' as PayType, payRate: '' }
   const [dForm, setDForm] = useState<typeof blankDriver | null>(null)
   const [dEdit, setDEdit] = useState<number | null>(null)
-  const [dErr, setDErr]   = useState(false)
+  const dFe = useFieldErrors(dForm)
   const openDriver = (d?: Driver) => {
-    setDEdit(d?.id ?? null); setDErr(false); setFull(false)
+    setDEdit(d?.id ?? null); dFe.reset(); setFull(false)
     setDForm(d ? { name: d.name, phone: d.phone, licenseNo: d.licenseNo, licenseExpiry: d.licenseExpiry?.slice(0, 10) ?? '', status: d.status, vehicleId: d.vehicleId ? String(d.vehicleId) : '', notes: d.notes, payType: d.payType ?? 'none', payRate: d.payRate ? String(d.payRate) : '' } : { ...blankDriver })
   }
   const saveDriver = async () => {
     if (!dForm) return
-    if (!dForm.name.trim()) { setDErr(true); onError('Driver name is required'); return }
+    if (!dFe.validate({
+      name:    !dForm.name.trim() && 'Driver name is required.',
+      phone:   !!dForm.phone.trim() && !isPhone(dForm.phone.trim()) && 'Enter a 10-digit phone number.',
+      payRate: dForm.payType !== 'none' && !(Number(dForm.payRate) > 0) && 'Enter the pay rate.',
+    })) return
     setSaving(true)
     try {
       const body = { ...dForm, vehicleId: dForm.vehicleId ? Number(dForm.vehicleId) : null, payRate: dForm.payType === 'none' ? 0 : Number(dForm.payRate) || 0 }
@@ -205,9 +209,9 @@ export default function VehiclePage({ canWrite, onSuccess, onError, activeTab, o
   const blankTrip = { vehicleId: '', driverId: '', customerName: '', customerPhone: '', pickup: '', dropoff: '', scheduledAt: '', notes: '', stops: [] as { name: string; coords: string }[] }
   const [tForm, setTForm] = useState<typeof blankTrip | null>(null)
   const [tEdit, setTEdit] = useState<number | null>(null)
-  const [tErr, setTErr]   = useState<{ vehicle?: boolean; pickup?: boolean }>({})
+  const tFe = useFieldErrors(tForm)
   const openTrip = (t?: Trip) => {
-    setTEdit(t?.id ?? null); setTErr({}); setFull(false)
+    setTEdit(t?.id ?? null); tFe.reset(); setFull(false)
     setTForm(t ? {
       vehicleId: t.vehicleId ? String(t.vehicleId) : '', driverId: t.driverId ? String(t.driverId) : '', customerName: t.customerName, customerPhone: t.customerPhone,
       pickup: t.pickup, dropoff: t.dropoff, scheduledAt: toLocalInput(t.scheduledAt), notes: t.notes,
@@ -216,8 +220,11 @@ export default function VehiclePage({ canWrite, onSuccess, onError, activeTab, o
   }
   const saveTrip = async () => {
     if (!tForm) return
-    const errs = { vehicle: !tForm.vehicleId, pickup: !tForm.pickup.trim() }
-    if (errs.vehicle || errs.pickup) { setTErr(errs); onError(errs.vehicle ? 'Choose a vehicle' : 'Enter the pickup location'); return }
+    if (!tFe.validate({
+      vehicleId:     !tForm.vehicleId && 'Choose a vehicle.',
+      pickup:        !tForm.pickup.trim() && 'Enter the pickup location.',
+      customerPhone: !!tForm.customerPhone.trim() && !isPhone(tForm.customerPhone.trim()) && 'Enter a 10-digit phone number.',
+    })) return
     setSaving(true)
     try {
       const body = {
@@ -234,10 +241,14 @@ export default function VehiclePage({ canWrite, onSuccess, onError, activeTab, o
 
   // ── Trip actions: start / complete (odometer), cancel (reason) ──────────────
   const [tripAction, setTripAction] = useState<{ trip: Trip; kind: 'start' | 'complete' | 'cancel'; value: string } | null>(null)
+  const taFe = useFieldErrors(tripAction)
   const runTripAction = async () => {
     if (!tripAction) return
     const { trip, kind, value } = tripAction
-    if (kind === 'cancel' && !value.trim()) { onError('Give a reason for cancelling'); return }
+    if (!taFe.validate({
+      value: kind === 'cancel' ? !value.trim() && 'Give a reason for cancelling.'
+        : !!value.trim() && !(Number(value) >= 0) && 'Enter a valid odometer reading.',
+    })) return
     setSaving(true)
     try {
       const body = kind === 'cancel' ? { reason: value.trim() } : { odometer: value.trim() === '' ? null : Number(value) }
@@ -301,13 +312,12 @@ export default function VehiclePage({ canWrite, onSuccess, onError, activeTab, o
   const fDrivers  = drivers.filter(d => (filter === 'All' || d.status === filter) && (!q || [d.name, d.phone, d.licenseNo, vehicleById(d.vehicleId)?.regNo ?? ''].some(s => s.toLowerCase().includes(q))))
   const fTrips    = trips.filter(t => (filter === 'All' || t.status === filter) && (!q || [t.tripNo, t.customerName, t.pickup, t.dropoff, t.vehicleReg ?? '', t.driverName ?? ''].some(s => s.toLowerCase().includes(q))))
   const rows = tab === 'vehicles' ? fVehicles : tab === 'drivers' ? fDrivers : fTrips
-  const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE))
-  const slice = <T,>(l: T[]) => l.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+  const totalPages = Math.max(1, Math.ceil(rows.length / pageSize))
+  const slice = <T,>(l: T[]) => l.slice((page - 1) * pageSize, page * pageSize)
 
   const statusFilters: Partial<Record<Tab, string[]>> = {
     vehicles: ['Available', 'On Trip', 'Maintenance', 'Inactive'], drivers: ['Active', 'Off Duty', 'Inactive'], trips: ['Scheduled', 'Started', 'Completed', 'Cancelled'],
   }
-  const counts = { vehicles: vehicles.length, drivers: drivers.length, trips: trips.filter(t => t.status === 'Scheduled' || t.status === 'Started').length }
 
   // ── Forms (shared between modal and full page) ──────────────────────────────
   const formTitle = vForm ? (vEdit ? 'Edit Vehicle' : 'Add Vehicle') : dForm ? (dEdit ? 'Edit Driver' : 'Add Driver') : tForm ? (tEdit ? 'Edit Trip' : 'New Trip') : ''
@@ -315,15 +325,15 @@ export default function VehiclePage({ canWrite, onSuccess, onError, activeTab, o
   const formBody = vForm ? (
     <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(3,1fr)' }}>
       <label>Registration No <span className="req">*</span>
-        <input value={vForm.regNo} onChange={e => setVForm({ ...vForm, regNo: e.target.value.toUpperCase() })} placeholder="TN 09 AB 1234" style={vErr && !vForm.regNo.trim() ? { borderColor: '#fca5a5' } : undefined}/></label>
-      <label>Make / Model<input value={vForm.name} onChange={e => setVForm({ ...vForm, name: e.target.value })} placeholder="Toyota Innova Crysta"/></label>
+        <input maxLength={20} value={vForm.regNo} onChange={e => setVForm({ ...vForm, regNo: e.target.value.toUpperCase() })} placeholder="TN 09 AB 1234" className={vFe.cls('regNo')}/><FieldError msg={vFe.errors.regNo}/></label>
+      <label>Make / Model<input maxLength={80} value={vForm.name} onChange={e => setVForm({ ...vForm, name: e.target.value })} placeholder="Toyota Innova Crysta"/></label>
       <label>Type<select value={vForm.type} onChange={e => setVForm({ ...vForm, type: e.target.value })}>{VEHICLE_TYPES.map(t => <option key={t}>{t}</option>)}</select></label>
       <label>Seats<input type="number" min={1} value={vForm.seats} onChange={e => setVForm({ ...vForm, seats: e.target.value })}/></label>
       <label>Fuel<select value={vForm.fuelType} onChange={e => setVForm({ ...vForm, fuelType: e.target.value })}>{FUEL_TYPES.map(t => <option key={t}>{t}</option>)}</select></label>
       <label>Odometer (km)<input type="number" min={0} value={vForm.odometer} onChange={e => setVForm({ ...vForm, odometer: e.target.value })}/></label>
       <label>Ownership<select value={vForm.ownership} onChange={e => setVForm({ ...vForm, ownership: e.target.value })}><option>Own</option><option>Attached</option></select></label>
       {vForm.ownership === 'Attached'
-        ? <label>Owner Name<input value={vForm.ownerName} onChange={e => setVForm({ ...vForm, ownerName: e.target.value })} placeholder="Vehicle owner"/></label>
+        ? <label>Owner Name<input maxLength={120} value={vForm.ownerName} onChange={e => setVForm({ ...vForm, ownerName: e.target.value })} placeholder="Vehicle owner"/></label>
         : <span/>}
       <label>Status
         <select value={vForm.status} onChange={e => setVForm({ ...vForm, status: e.target.value })} disabled={vForm.status === 'On Trip'}>
@@ -333,13 +343,13 @@ export default function VehiclePage({ canWrite, onSuccess, onError, activeTab, o
       <label>Permit Expiry<input type="date" value={vForm.permitExpiry} onChange={e => setVForm({ ...vForm, permitExpiry: e.target.value })}/></label>
       <label>Fitness (FC) Expiry<input type="date" value={vForm.fitnessExpiry} onChange={e => setVForm({ ...vForm, fitnessExpiry: e.target.value })}/></label>
       <label>PUC Expiry<input type="date" value={vForm.pucExpiry} onChange={e => setVForm({ ...vForm, pucExpiry: e.target.value })}/></label>
-      <label className="coa-form-full">Notes<textarea rows={2} value={vForm.notes} onChange={e => setVForm({ ...vForm, notes: e.target.value })}/></label>
+      <label className="coa-form-full">Notes<textarea maxLength={500} rows={2} value={vForm.notes} onChange={e => setVForm({ ...vForm, notes: e.target.value })}/></label>
     </div>
   ) : dForm ? (
     <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
-      <label>Name <span className="req">*</span><input value={dForm.name} onChange={e => setDForm({ ...dForm, name: e.target.value })} style={dErr && !dForm.name.trim() ? { borderColor: '#fca5a5' } : undefined}/></label>
-      <label>Phone<input value={dForm.phone} onChange={e => setDForm({ ...dForm, phone: e.target.value })} placeholder="+91 98400 00000"/></label>
-      <label>Licence No<input value={dForm.licenseNo} onChange={e => setDForm({ ...dForm, licenseNo: e.target.value.toUpperCase() })}/></label>
+      <label>Name <span className="req">*</span><input maxLength={120} className={dFe.cls('name')} value={dForm.name} onChange={e => setDForm({ ...dForm, name: e.target.value })}/><FieldError msg={dFe.errors.name}/></label>
+      <label>Phone<PhoneInput className={dFe.cls('phone')} value={dForm.phone} onChange={e => setDForm({ ...dForm, phone: e.target.value })}/><FieldError msg={dFe.errors.phone}/></label>
+      <label>Licence No<input maxLength={30} value={dForm.licenseNo} onChange={e => setDForm({ ...dForm, licenseNo: e.target.value.toUpperCase() })}/></label>
       <label>Licence Expiry<input type="date" value={dForm.licenseExpiry} onChange={e => setDForm({ ...dForm, licenseExpiry: e.target.value })}/></label>
       <label>Assigned Vehicle
         <select value={dForm.vehicleId} onChange={e => setDForm({ ...dForm, vehicleId: e.target.value })}>
@@ -348,14 +358,14 @@ export default function VehiclePage({ canWrite, onSuccess, onError, activeTab, o
         </select></label>
       <label>Status<select value={dForm.status} onChange={e => setDForm({ ...dForm, status: e.target.value })}><option>Active</option><option>Off Duty</option><option>Inactive</option></select></label>
       <label>Pay Rule<select value={dForm.payType} onChange={e => setDForm({ ...dForm, payType: e.target.value as PayType })}>{PAY_TYPES.map(p => <option key={p.key} value={p.key}>{p.label}</option>)}</select></label>
-      {dForm.payType !== 'none' && <label>Rate ({PAY_TYPES.find(p => p.key === dForm.payType)!.unit})<input type="number" min={0} max={dForm.payType === 'percent' ? 100 : undefined} step="0.01" value={dForm.payRate} onChange={e => setDForm({ ...dForm, payRate: e.target.value })}/></label>}
-      <label className="coa-form-full">Notes<textarea rows={2} value={dForm.notes} onChange={e => setDForm({ ...dForm, notes: e.target.value })}/></label>
+      {dForm.payType !== 'none' && <label>Rate ({PAY_TYPES.find(p => p.key === dForm.payType)!.unit})<input type="number" min={0} max={dForm.payType === 'percent' ? 100 : undefined} step="0.01" className={dFe.cls('payRate')} value={dForm.payRate} onChange={e => setDForm({ ...dForm, payRate: e.target.value })}/><FieldError msg={dFe.errors.payRate}/></label>}
+      <label className="coa-form-full">Notes<textarea maxLength={500} rows={2} value={dForm.notes} onChange={e => setDForm({ ...dForm, notes: e.target.value })}/></label>
     </div>
   ) : tForm ? (
     <>
       <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(3,1fr)' }}>
         <label>Vehicle <span className="req">*</span>
-          <select value={tForm.vehicleId} style={tErr.vehicle ? { borderColor: '#fca5a5' } : undefined}
+          <select value={tForm.vehicleId} className={tFe.cls('vehicleId')}
             onChange={e => {
               const vid = e.target.value
               const assigned = drivers.find(d => String(d.vehicleId) === vid && d.status === 'Active')
@@ -363,19 +373,19 @@ export default function VehiclePage({ canWrite, onSuccess, onError, activeTab, o
             }}>
             <option value="">Choose…</option>
             {vehicles.filter(v => v.status !== 'Inactive').map(v => <option key={v.id} value={v.id}>{v.regNo}{v.name ? ` · ${v.name}` : ''} ({v.status})</option>)}
-          </select></label>
+          </select><FieldError msg={tFe.errors.vehicleId}/></label>
         <label>Driver
           <select value={tForm.driverId} onChange={e => setTForm({ ...tForm, driverId: e.target.value })}>
             <option value="">— None —</option>
             {drivers.filter(d => d.status !== 'Inactive').map(d => <option key={d.id} value={d.id}>{d.name}{d.status === 'Off Duty' ? ' (off duty)' : ''}</option>)}
           </select></label>
         <label>Scheduled At<input type="datetime-local" value={tForm.scheduledAt} onChange={e => setTForm({ ...tForm, scheduledAt: e.target.value })}/></label>
-        <label>Customer<input value={tForm.customerName} onChange={e => setTForm({ ...tForm, customerName: e.target.value })}/></label>
-        <label>Customer Phone<input value={tForm.customerPhone} onChange={e => setTForm({ ...tForm, customerPhone: e.target.value })}/></label>
+        <label>Customer<input maxLength={120} value={tForm.customerName} onChange={e => setTForm({ ...tForm, customerName: e.target.value })}/></label>
+        <label>Customer Phone<PhoneInput className={tFe.cls('customerPhone')} value={tForm.customerPhone} onChange={e => setTForm({ ...tForm, customerPhone: e.target.value })}/><FieldError msg={tFe.errors.customerPhone}/></label>
         <span/>
         <label style={{ gridColumn: 'span 1' }}>Pickup <span className="req">*</span>
-          <input value={tForm.pickup} onChange={e => setTForm({ ...tForm, pickup: e.target.value })} placeholder="Chennai Airport, T1" style={tErr.pickup ? { borderColor: '#fca5a5' } : undefined}/></label>
-        <label style={{ gridColumn: 'span 2' }}>Drop<input value={tForm.dropoff} onChange={e => setTForm({ ...tForm, dropoff: e.target.value })} placeholder="Hotel / address"/></label>
+          <input maxLength={200} value={tForm.pickup} onChange={e => setTForm({ ...tForm, pickup: e.target.value })} placeholder="Chennai Airport, T1" className={tFe.cls('pickup')}/><FieldError msg={tFe.errors.pickup}/></label>
+        <label style={{ gridColumn: 'span 2' }}>Drop<input maxLength={200} value={tForm.dropoff} onChange={e => setTForm({ ...tForm, dropoff: e.target.value })} placeholder="Hotel / address"/></label>
       </div>
       <div style={{ marginTop: '0.8rem' }}>
         <strong style={{ fontSize: '0.8rem', color: '#334155' }}>Stops <span style={{ fontWeight: 400, color: '#94a3b8' }}>— paste coordinates from Google Maps (e.g. 12.97, 80.24) to show them on the map</span></strong>
@@ -384,9 +394,9 @@ export default function VehiclePage({ canWrite, onSuccess, onError, activeTab, o
             {tForm.stops.map((s, i) => (
               <div key={i} className="po-item-row" style={{ flexWrap: 'nowrap', gap: '0.4rem', padding: '0.35rem 0.5rem', borderTop: i ? '1px solid #f1f5f9' : undefined }}>
                 <span style={{ flex: '0 0 22px', fontWeight: 700, color: '#64748b', fontSize: '0.78rem' }}>{i + 1}</span>
-                <input className="po-item-input" style={{ flex: '2 1 200px' }} placeholder="Stop name" value={s.name}
+                <input maxLength={120} className="po-item-input" style={{ flex: '2 1 200px' }} placeholder="Stop name" value={s.name}
                   onChange={e => setTForm({ ...tForm, stops: tForm.stops.map((x, j) => j === i ? { ...x, name: e.target.value } : x) })}/>
-                <input className="po-item-input" style={{ flex: '1 1 160px', borderColor: s.coords && !parseLatLng(s.coords) ? '#fca5a5' : undefined }} placeholder="lat, lng (optional)" value={s.coords}
+                <input maxLength={60} className="po-item-input" style={{ flex: '1 1 160px', borderColor: s.coords && !parseLatLng(s.coords) ? '#fca5a5' : undefined }} placeholder="lat, lng (optional)" value={s.coords}
                   onChange={e => setTForm({ ...tForm, stops: tForm.stops.map((x, j) => j === i ? { ...x, coords: e.target.value } : x) })}/>
                 <button type="button" className="coa-btn-edit" style={{ color: '#dc2626' }} onClick={() => setTForm({ ...tForm, stops: tForm.stops.filter((_, j) => j !== i) })}><X size={12}/></button>
               </div>
@@ -398,7 +408,7 @@ export default function VehiclePage({ canWrite, onSuccess, onError, activeTab, o
         )}
       </div>
       <div className="coa-form-grid" style={{ gridTemplateColumns: '1fr', marginTop: '0.6rem' }}>
-        <label className="coa-form-full">Notes<textarea rows={2} value={tForm.notes} onChange={e => setTForm({ ...tForm, notes: e.target.value })}/></label>
+        <label className="coa-form-full">Notes<textarea maxLength={500} rows={2} value={tForm.notes} onChange={e => setTForm({ ...tForm, notes: e.target.value })}/></label>
       </div>
     </>
   ) : null
@@ -425,36 +435,13 @@ export default function VehiclePage({ canWrite, onSuccess, onError, activeTab, o
     )
   }
 
-  const TABS: { key: Tab; label: string; icon: ReactNode; count?: number }[] = [
-    { key: 'live', label: 'Live Map', icon: <Radio size={13}/> },
-    { key: 'vehicles', label: 'Vehicles', icon: <Car size={13}/>, count: counts.vehicles },
-    { key: 'drivers', label: 'Drivers', icon: <Users size={13}/>, count: counts.drivers },
-    { key: 'trips', label: 'Trips', icon: <Route size={13}/>, count: counts.trips },
-    { key: 'service', label: 'Maintenance', icon: <Wrench size={13}/> },
-    { key: 'expenses', label: 'Fuel & Expenses', icon: <Fuel size={13}/> },
-    { key: 'alerts', label: 'Alerts & Zones', icon: <BellRing size={13}/>, count: openAlerts },
-    { key: 'reports', label: 'Reports', icon: <BarChart3 size={13}/> },
-  ]
   const onTripCount = vehicles.filter(v => v.status === 'On Trip').length
   const tracked = live.filter(v => v.lastSeen && Date.now() - new Date(v.lastSeen).getTime() < 10 * 60000).length
 
   return (
     <div className="coa-page">
-      <div className="coa-tab-nav" style={{ alignItems: 'center' }}>
-        {TABS.map(t => (
-          <button key={t.key} className={`coa-tab-btn${tab === t.key ? ' active' : ''}`} onClick={() => setTab(t.key)} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            {t.icon} {t.label}
-            {t.count ? <span className="tab-count-badge tab-count-blue">{t.count}</span> : null}
-          </button>
-        ))}
-        <span onClick={() => setShowSummary(v => !v)} title={showSummary ? 'Hide summary' : 'Show summary'}
-          style={{ marginLeft: 'auto', flexShrink: 0, cursor: 'pointer', display: 'flex', alignItems: 'center', padding: '0 4px', color: showSummary ? '#4f46e5' : '#cbd5e1' }}>
-          <BarChart2 size={15} strokeWidth={2.5}/>
-        </span>
-      </div>
 
-      {showSummary && (
-        <div className={`ldg-summary ${docAlerts ? 'unbalanced' : 'balanced'}`}>
+      <div className={`ldg-summary ${docAlerts ? 'unbalanced' : 'balanced'}`}>
           <span className="ldg-summary-head">Fleet</span>
           <span className="ldg-summary-sep"/>
           <span className="ldg-summary-stat"><strong style={{ color: '#1e293b' }}>{vehicles.length}</strong><span style={{ color: '#6b7280', fontWeight: 400 }}> vehicles</span></span>
@@ -468,7 +455,6 @@ export default function VehiclePage({ canWrite, onSuccess, onError, activeTab, o
           <span className={`tab-count-badge ${docAlerts ? 'tab-count-amber' : 'tab-count-green'}`}>{docAlerts ? `${docAlerts} document alert${docAlerts > 1 ? 's' : ''}` : '✓ Documents valid'}</span>
           <div className="ldg-summary-icon-wrap"><MapPinned size={18}/></div>
         </div>
-      )}
 
       {/* ── Live map ────────────────────────────────────────────────────── */}
       {tab === 'live' && (
@@ -513,7 +499,7 @@ export default function VehiclePage({ canWrite, onSuccess, onError, activeTab, o
         <div className="coa-toolbar">
           <div className="coa-search-wrap" style={{ flex: '1 1 180px', minWidth: 140 }}>
             <Search size={14} className="coa-search-icon"/>
-            <input className="coa-search" value={search} onChange={e => setSearch(e.target.value)}
+            <input maxLength={100} className="coa-search" value={search} onChange={e => setSearch(e.target.value)}
               placeholder={tab === 'vehicles' ? 'Search reg no, model, type…' : tab === 'drivers' ? 'Search name, phone, licence…' : 'Search trip, customer, place, vehicle…'}/>
           </div>
           <select className="coa-filter-select" value={filter} onChange={e => setFilter(e.target.value)}>
@@ -606,6 +592,7 @@ export default function VehiclePage({ canWrite, onSuccess, onError, activeTab, o
         </div>
 
         <div className="coa-pagination">
+          <RowsSelect value={pageSize} onChange={n => { setPageSize(n); setPage(1) }}/>
           <span className="coa-pagination-info">Page {page} of {totalPages} · {rows.length} {tab === 'vehicles' ? 'vehicle' : tab === 'drivers' ? 'driver' : 'trip'}{rows.length !== 1 ? 's' : ''}</span>
           <div className="coa-pagination-controls">
             <button className="coa-pg-btn" onClick={() => setPage(1)} disabled={page === 1} title="First">«</button>
@@ -652,9 +639,11 @@ export default function VehiclePage({ canWrite, onSuccess, onError, activeTab, o
               <div className="coa-form-grid" style={{ gridTemplateColumns: '1fr' }}>
                 <label className="coa-form-full">
                   {tripAction.kind === 'cancel' ? <>Reason <span className="req">*</span></> : tripAction.kind === 'start' ? 'Start odometer (km)' : 'End odometer (km)'}
-                  <input autoFocus type={tripAction.kind === 'cancel' ? 'text' : 'number'} value={tripAction.value}
+                  <input maxLength={300} autoFocus type={tripAction.kind === 'cancel' ? 'text' : 'number'} value={tripAction.value}
                     placeholder={tripAction.kind === 'complete' ? `Blank = start ${tripAction.trip.startOdometer ?? ''} + GPS km` : tripAction.kind === 'cancel' ? 'e.g. Customer cancelled' : ''}
+                    className={taFe.cls('value')}
                     onChange={e => setTripAction({ ...tripAction, value: e.target.value })} onKeyDown={e => { if (e.key === 'Enter') void runTripAction() }}/>
+                  <FieldError msg={taFe.errors.value}/>
                 </label>
               </div>
             </div>

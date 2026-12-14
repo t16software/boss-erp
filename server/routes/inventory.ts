@@ -6,7 +6,7 @@ import { authenticate } from '../middleware/auth.js'
 import { toCamel } from '../lib/transform.js'
 import type { PoolClient } from 'pg'
 import { accountFor, postVoucher, round2 } from '../lib/sales-effects.js'
-import { RuleError, sqlDate } from '../lib/sales-rules.js'
+import { RuleError, sqlDate, nextDocNo } from '../lib/sales-rules.js'
 
 const router = Router()
 router.use(authenticate)
@@ -154,13 +154,14 @@ router.post('/adjustments', async (req: Request, res: Response, next) => {
     const client = await pool.connect()
     try {
     await client.query('BEGIN')
+    const adjNo = await nextDocNo(client, 'stock_adjustments', 'adj_no', tenantId, b.adjNo ?? b.adj_no, 'ADJ-', 5)
     const { rows: [adj] } = await client.query(
       `INSERT INTO stock_adjustments
          (tenant_id, adj_no, date, location_id, reason, status, total_variance_cost, approved_by, notes, branch_code)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
       [
         tenantId,
-        b.adjNo ?? b.adj_no,
+        adjNo,
         b.date,
         b.locationId ?? b.location_id,
         b.reason,
@@ -268,13 +269,14 @@ router.post('/movements', async (req: Request, res: Response, next) => {
     try {
       await client.query('BEGIN')
       await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`stock_movements:${tenantId}`])
-      const { rows: [n] } = await client.query(`SELECT COUNT(*)::int + 1 AS n FROM stock_movements WHERE tenant_id = $1 AND mov_no LIKE 'MOV-%'`, [tenantId])
+      // Highest existing number + 1 (deleted rows and every branch included) — a count would repeat numbers
+      const movNo = await nextDocNo(client, 'stock_movements', 'mov_no', tenantId, null, 'MOV-', 5)
       const { rows: [mov] } = await client.query(
         `INSERT INTO stock_movements
            (tenant_id, mov_no, date, type, product_id, product_code, product_name, unit, qty, unit_cost, total_cost,
             from_location_id, to_location_id, reference_no, branch_code, notes)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *`,
-        [tenantId, `MOV-${String(n.n).padStart(5, '0')}`, date, type, p.id, p.code, p.name, p.unit ?? 'Nos', qty, unitCost,
+        [tenantId, movNo, date, type, p.id, p.code, p.name, p.unit ?? 'Nos', qty, unitCost,
          Math.round(qty * unitCost * 100) / 100, b.fromLocationId ?? null, b.toLocationId ?? null,
          b.referenceNo ?? '', b.branchCode ?? '', b.notes ?? ''])
       await client.query('UPDATE products SET stock_qty = stock_qty + $1 WHERE id = $2 AND tenant_id = $3',

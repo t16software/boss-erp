@@ -273,7 +273,8 @@ export async function stepBack(client: PoolClient, tenantId: number, runId: numb
 
 /** Bank salary transfer file (CSV) */
 export function bankCsv(month: string, slips: J[]) {
-  const q = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`
+  // Quoted; text starting like a spreadsheet formula (=, +, -, @) gets a leading ' so Excel shows it as text
+  const q = (v: unknown) => { const s = String(v ?? ''); return `"${(/^[=+\-@\t\r]/.test(s) && !/^[+-]?\d[\d,]*(\.\d+)?$/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"` }
   const head = ['Employee Code', 'Name', 'Account Holder', 'Account Number', 'IFSC', 'Bank', 'Amount', 'Narration']
   const lines = slips.filter(p => Number(p.net) > 0).map(p => {
     const e = p.employee as J

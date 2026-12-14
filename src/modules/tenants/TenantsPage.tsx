@@ -1,10 +1,12 @@
 import { useState, useMemo, useEffect } from 'react'
-import { Plus, Search, ChevronLeft, ChevronRight, X, Building2, Settings2, PauseCircle, BarChart2, Maximize2, Minimize2, ArrowLeft, Pencil, Check, Globe } from 'lucide-react'
+import { Plus, Search, ChevronLeft, ChevronRight, X, Building2, Settings2, PauseCircle, Maximize2, Minimize2, ArrowLeft, Pencil, Check, Globe } from 'lucide-react'
 import type { ModuleKey, Tenant } from '../../types'
 import * as TenantService from '../../services/tenant.service'
 import TenantConfigPage, { type ModuleItem } from './TenantConfigPage'
 import { loadHostBranding } from '../../services/branding'
 import { api } from '../../services/api'
+import { useFieldErrors, FieldError, GST_RE } from '../shared/fieldErrors'
+import { usePageSize, RowsSelect } from '../shared/tableUtils'
 
 const TIMEZONES = ['Asia/Kolkata', 'America/New_York', 'Europe/London', 'Asia/Dubai', 'Asia/Singapore', 'America/Los_Angeles', 'Europe/Berlin', 'Asia/Tokyo']
 const CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'AED', 'SGD', 'JPY', 'CAD', 'AUD']
@@ -31,15 +33,15 @@ type Props = {
 }
 
 export default function TenantsPage({ tenants, onUpdate, canWrite, onError, onSuccess, allModules, defaultModules, globalModules, lockedModules }: Props) {
+  const [pageSize, setPageSize] = usePageSize()
   const [search, setSearch]       = useState('')
   const [statusFilter, setStatus] = useState<Tenant['status'] | 'All'>('All')
   const [page, setPage]           = useState(1)
-  const PAGE_SIZE                 = 10
   const [showForm, setShowForm]   = useState(false)
   const [form, setForm]           = useState<FormDraft>({ ...EMPTY_FORM })
+  const fe = useFieldErrors(form)
   const [configTenant, setConfigTenant] = useState<Tenant | null>(null)
   const [suspendTarget, setSuspendTarget] = useState<Tenant | null>(null)
-  const [showSummary, setShowSummary] = useState(true)
   const [formFullPage, setFormFullPage] = useState(false)
 
   useEffect(() => { setPage(1) }, [search, statusFilter])
@@ -79,11 +81,12 @@ export default function TenantsPage({ tenants, onUpdate, canWrite, onError, onSu
     ).sort((a, b) => a.name.localeCompare(b.name))
   }, [tenants, search, statusFilter])
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
-  const paged = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
+  const paged = filtered.slice((page - 1) * pageSize, page * pageSize)
 
   const openAdd = () => {
     setForm({ ...EMPTY_FORM })
+    fe.reset()
     setFormFullPage(false)
     setShowForm(true)
   }
@@ -93,10 +96,19 @@ export default function TenantsPage({ tenants, onUpdate, canWrite, onError, onSu
   const handleSave = () => {
     // Empty = the server makes one from the code
     const sub = (form.subdomain ?? '').trim()
-    if (sub && !SUB_RE.test(sub)) { onError('Subdomain must be 3–40 letters, numbers or hyphens, and cannot start or end with a hyphen.'); return }
-    if (sub && tenants.some(t => (t.subdomain ?? '').toLowerCase() === sub)) { onError(`Subdomain "${sub}" is already used by another organisation.`); return }
+    if (!fe.validate({
+      code:      !form.code.trim() && 'Tenant code is required.',
+      name:      !form.name.trim() && 'Company name is required.',
+      subdomain: !!sub && (!SUB_RE.test(sub) ? 'Subdomain must be 3–40 letters, numbers or hyphens, and cannot start or end with a hyphen.'
+        : tenants.some(t => (t.subdomain ?? '').toLowerCase() === sub) && `Subdomain "${sub}" is already used by another organisation.`),
+      gstNo:     !!form.gstNo.trim() && !GST_RE.test(form.gstNo.trim().toUpperCase()) && 'GST must be 15-char format (e.g. 33AABCS0001N1Z2).',
+    })) return
     const result = TenantService.addTenant(tenants, { ...form, subdomain: sub || null })
-    if (!result.ok) { onError(result.error); return }
+    if (!result.ok) {
+      if (/already exists/i.test(result.error)) fe.setErrors({ code: result.error })
+      else onError(result.error)
+      return
+    }
     onUpdate(result.data)
     onSuccess(`Tenant "${form.name}" added`)
     closeForm()
@@ -141,21 +153,9 @@ export default function TenantsPage({ tenants, onUpdate, canWrite, onError, onSu
 
   return (
     <div className="module-card">
-      {/* ── Tab nav ────────────────────────────────────────────────── */}
-      <div className="coa-tab-nav" style={{ marginBottom: showSummary ? '0.15rem' : '0.5rem', alignItems: 'center' }}>
-        <button className="coa-tab-btn active"><Building2 size={14}/> Tenants</button>
-        <span
-          onClick={() => setShowSummary(v => !v)}
-          title={showSummary ? 'Hide summary' : 'Show summary'}
-          style={{ marginLeft: 'auto', flexShrink: 0, cursor: 'pointer', display: 'flex', alignItems: 'center', padding: '0 4px', color: showSummary ? '#4f46e5' : '#cbd5e1' }}
-        >
-          <BarChart2 size={15} strokeWidth={2.5}/>
-        </span>
-      </div>
 
       {/* ── Summary strip ──────────────────────────────────────────── */}
-      {showSummary && (
-        <div className="summary-strip" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '3px 12px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 6, marginBottom: '0.2rem', flexWrap: 'wrap' }}>
+      <div className="summary-strip" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '3px 12px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 6, marginBottom: '0.2rem', flexWrap: 'wrap' }}>
           <span style={{ fontSize: '0.7rem', fontWeight: 600, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.06em', whiteSpace: 'nowrap', flexShrink: 0 }}>Summary</span>
           <span style={{ width: 1, height: 12, background: '#e2e8f0', flexShrink: 0 }}/>
           <span style={{ fontSize: '0.8rem', whiteSpace: 'nowrap' }}>
@@ -168,13 +168,12 @@ export default function TenantsPage({ tenants, onUpdate, canWrite, onError, onSu
             <span className="tab-count-badge tab-count-amber">{summary.total - summary.active} suspended</span>
           )}
         </div>
-      )}
 
       {/* ── Toolbar ────────────────────────────────────────────────── */}
       <div className="coa-toolbar">
         <div className="coa-search-wrap">
           <Search size={14} className="coa-search-icon" />
-          <input
+          <input maxLength={100}
             className="coa-search"
             placeholder="Search code, name, GST, subdomain..."
             value={search}
@@ -287,8 +286,9 @@ export default function TenantsPage({ tenants, onUpdate, canWrite, onError, onSu
 
       {/* ── Pagination ─────────────────────────────────────────────── */}
       <div className="coa-pagination">
+        <RowsSelect value={pageSize} onChange={n => { setPageSize(n); setPage(1) }}/>
         <span className="coa-pagination-info">
-            {filtered.length === 0 ? 'No tenants' : `Showing ${(page-1)*PAGE_SIZE+1}\u2013${Math.min(page*PAGE_SIZE, filtered.length)} of ${filtered.length}`}
+            {filtered.length === 0 ? 'No tenants' : `Showing ${(page-1)*pageSize+1}\u2013${Math.min(page*pageSize, filtered.length)} of ${filtered.length}`}
         </span>
         <div className="coa-pagination-controls">
           <button className="coa-pg-btn" disabled={page === 1} onClick={() => setPage(1)}>«</button>
@@ -310,8 +310,8 @@ export default function TenantsPage({ tenants, onUpdate, canWrite, onError, onSu
             <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
               <label className="coa-label">
                 Tenant Code <span className="req">*</span>
-                <input
-                  className="coa-input"
+                <input maxLength={20}
+                  className={fe.cls('code', 'coa-input')}
                   value={form.code}
                   onChange={e => {
                     const code = e.target.value.toUpperCase()
@@ -320,19 +320,19 @@ export default function TenantsPage({ tenants, onUpdate, canWrite, onError, onSu
                   }}
                   placeholder="e.g. ACME"
                 />
-              </label>
+              <FieldError msg={fe.errors.code}/></label>
               <label className="coa-label">
                 Sign-in address (subdomain)
-                <input className="coa-input" value={form.subdomain ?? ''} maxLength={40} placeholder="e.g. acme"
+                <input className={fe.cls('subdomain', 'coa-input')} value={form.subdomain ?? ''} maxLength={40} placeholder="e.g. acme"
                   onChange={e => set('subdomain', e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))} />
                 <small style={{ color: '#64748b', fontWeight: 400 }}>
                   {form.subdomain ? <>Signs in at <b>{form.subdomain}.{baseDomain}</b></> : 'Leave empty to make one from the code'}
                 </small>
-              </label>
+              <FieldError msg={fe.errors.subdomain}/></label>
               <label className="coa-label">
                 Company Name <span className="req">*</span>
-                <input className="coa-input" value={form.name} onChange={e => set('name', e.target.value)} placeholder="Company name" />
-              </label>
+                <input maxLength={120} className={fe.cls('name', 'coa-input')} value={form.name} onChange={e => set('name', e.target.value)} placeholder="Company name" />
+              <FieldError msg={fe.errors.name}/></label>
               <label className="coa-label">
                 Currency
                 <select className="coa-input" value={form.currency} onChange={e => set('currency', e.target.value)}>
@@ -347,8 +347,8 @@ export default function TenantsPage({ tenants, onUpdate, canWrite, onError, onSu
               </label>
               <label className="coa-label">
                 GST No.
-                <input className="coa-input" value={form.gstNo} onChange={e => set('gstNo', e.target.value)} placeholder="GSTIN (optional)" />
-              </label>
+                <input maxLength={15} className={fe.cls('gstNo', 'coa-input')} value={form.gstNo} onChange={e => set('gstNo', e.target.value)} placeholder="GSTIN (optional)" />
+              <FieldError msg={fe.errors.gstNo}/></label>
               <label className="coa-label">
                 Status
                 <select className="coa-input" value={form.status} onChange={e => set('status', e.target.value as Tenant['status'])}>

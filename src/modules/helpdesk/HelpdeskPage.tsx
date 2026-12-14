@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Plus, X, Search, Pencil, Trash2 } from 'lucide-react'
 import type { Ticket, TicketStatus, TicketPriority } from '../../types'
 import { localToday } from '../../services/dates'
+import { usePagedRows } from '../shared/tableUtils'
 
 type Props = {
   canWrite: boolean
@@ -83,6 +84,8 @@ export default function HelpdeskPage({ canWrite, tenantId, onSuccess }: Props) {
     Critical: tickets.filter(t => t.priority === 'Critical').length,
   }
 
+  const { paged, pager } = usePagedRows(filtered, 'ticket')
+
   return (
     <div className="coa-page">
       {/* Tab nav */}
@@ -115,7 +118,7 @@ export default function HelpdeskPage({ canWrite, tenantId, onSuccess }: Props) {
           <div className="coa-toolbar">
             <div className="coa-search-wrap">
               <Search size={14} className="coa-search-icon"/>
-              <input className="coa-search" placeholder="Search tickets…"
+              <input maxLength={100} className="coa-search" placeholder="Search tickets…"
                 value={search} onChange={e => setSearch(e.target.value)}/>
             </div>
             {canWrite && (
@@ -135,7 +138,7 @@ export default function HelpdeskPage({ canWrite, tenantId, onSuccess }: Props) {
                 </tr>
               </thead>
               <tbody>
-                {filtered.map(t => (
+                {paged.map(t => (
                   <tr key={t.id}>
                     <td>#{t.id}</td>
                     <td>
@@ -163,6 +166,7 @@ export default function HelpdeskPage({ canWrite, tenantId, onSuccess }: Props) {
               </tbody>
             </table>
           </div>
+          {pager}
         </>
       )}
 
@@ -204,13 +208,13 @@ export default function HelpdeskPage({ canWrite, tenantId, onSuccess }: Props) {
             <div className="coa-modal-body">
               <div className="coa-form-grid">
                 <label className="coa-form-full">Subject *
-                  <input value={modal.item.subject} onChange={e => setModal(p => p && { ...p, item: { ...p.item, subject: e.target.value } })} />
+                  <input maxLength={255} value={modal.item.subject} onChange={e => setModal(p => p && { ...p, item: { ...p.item, subject: e.target.value } })} />
                 </label>
                 <label>Customer
-                  <input value={modal.item.customer} onChange={e => setModal(p => p && { ...p, item: { ...p.item, customer: e.target.value } })} />
+                  <input maxLength={255} value={modal.item.customer} onChange={e => setModal(p => p && { ...p, item: { ...p.item, customer: e.target.value } })} />
                 </label>
                 <label>Agent
-                  <input value={modal.item.agent} onChange={e => setModal(p => p && { ...p, item: { ...p.item, agent: e.target.value } })} />
+                  <input maxLength={255} value={modal.item.agent} onChange={e => setModal(p => p && { ...p, item: { ...p.item, agent: e.target.value } })} />
                 </label>
                 <label>Category
                   <select value={modal.item.category} onChange={e => setModal(p => p && { ...p, item: { ...p.item, category: e.target.value } })}>

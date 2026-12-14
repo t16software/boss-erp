@@ -97,7 +97,7 @@ router.get('/', async (req, res) => {
   const q = req.query as Record<string, string>
   const where = ['tenant_id = $1'], params: unknown[] = [req.user!.tenantId]
   const add = (sql: string, v: unknown) => { params.push(v); where.push(sql.replace('?', `$${params.length}`)) }
-  if (q.type && q.type in VOUCHER_TYPES) add('type = ?', q.type)
+  if (q.type && Object.hasOwn(VOUCHER_TYPES, q.type)) add('type = ?', q.type)
   if (q.status === 'Posted' || q.status === 'Cancelled') add('status = ?', q.status)
   if (/^\d{4}-\d{2}-\d{2}$/.test(q.from ?? '')) add('date >= ?', q.from)
   if (/^\d{4}-\d{2}-\d{2}$/.test(q.to ?? '')) add('date <= ?', q.to)
@@ -128,7 +128,7 @@ router.get('/:id', async (req, res) => {
 router.post('/', WRITERS, async (req, res) => {
   const u = req.user!, b = req.body as Record<string, unknown>
   const type = String(b.type ?? '') as VoucherType
-  if (!(type in VOUCHER_TYPES)) throw new RuleError('Choose a voucher type.')
+  if (!Object.hasOwn(VOUCHER_TYPES, type)) throw new RuleError('Choose a voucher type.')
   const date = sqlDate(String(b.date ?? ''))
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new RuleError('Voucher date is missing or not valid.')
   const prefix = VOUCHER_TYPES[type].prefix

@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, Lock, Search, CheckCheck } from 'lucide-reac
 import { api } from '../../services/api'
 import { errMsg } from '../travel/travelUi'
 import { ATT_LABEL, ATT_STYLE, WEEKDAYS, monthLabel, shiftMonth, thisMonth, type AttCode, type DayCell } from './hrTypes'
+import { usePagedRows } from '../shared/tableUtils'
 
 type Row = { id: number; empCode: string; name: string; designation: string; departmentName: string | null; days: DayCell[]; counts: Record<string, number>; lopDays: number; payableDays: number }
 const CODES: AttCode[] = ['P', 'A', 'HD', 'L', 'LOP', 'H', 'WO']
@@ -42,6 +43,8 @@ export default function Attendance({ canWrite, onSuccess, onError }: { canWrite:
     } catch (e) { onError(errMsg(e, 'Could not mark attendance')) }
   }
 
+  const { paged, pager } = usePagedRows(list, 'record')
+
   return (<>
     <div className="coa-toolbar" style={{ flexWrap: 'wrap' }}>
       <div className="hr-month">
@@ -50,7 +53,7 @@ export default function Attendance({ canWrite, onSuccess, onError }: { canWrite:
         <button className="coa-btn-edit" onClick={() => setMonth(shiftMonth(month, 1))} title="Next month" disabled={month >= shiftMonth(thisMonth(), 1)}><ChevronRight size={14}/></button>
       </div>
       <div className="coa-search-wrap" style={{ flex: '1 1 160px', minWidth: 140 }}>
-        <Search size={14} className="coa-search-icon"/><input className="coa-search" placeholder="Search employee…" value={search} onChange={e => setSearch(e.target.value)}/>
+        <Search size={14} className="coa-search-icon"/><input maxLength={100} className="coa-search" placeholder="Search employee…" value={search} onChange={e => setSearch(e.target.value)}/>
       </div>
       {editable && (
         <div className="hr-bulk">
@@ -75,7 +78,7 @@ export default function Attendance({ canWrite, onSuccess, onError }: { canWrite:
         </thead>
         <tbody>
           {list.length === 0 && <tr><td colSpan={days.length + 5} className="coa-empty-row">{loading ? 'Loading…' : 'No employees in this month.'}</td></tr>}
-          {list.map(r => (
+          {paged.map(r => (
             <tr key={r.id}>
               <td className="hr-att-name"><b>{r.name}</b><small>{r.empCode}{r.designation ? ` · ${r.designation}` : ''}</small></td>
               {r.days.map(c => {
@@ -100,6 +103,7 @@ export default function Attendance({ canWrite, onSuccess, onError }: { canWrite:
         </tbody>
       </table>
     </div>
+    {pager}
 
     {pick && (
       <>

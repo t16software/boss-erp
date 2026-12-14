@@ -29,6 +29,7 @@ import ecommerceRouter    from './routes/ecommerce.js'
 import hrmRouter          from './routes/hrm.js'
 import payrollRouter      from './routes/payroll.js'
 import mfgRouter          from './routes/mfg.js'
+import assetsRouter       from './routes/assets.js'
 import ecomWebhookRouter  from './routes/ecomWebhook.js'
 import aiRouter           from './routes/ai.js'
 import aiPublicRouter     from './routes/aiPublic.js'
@@ -121,7 +122,16 @@ app.use((req, res, next) => {
   if (req.path.startsWith(PUBLIC_LEADS)) return jsonLeads(req, res, err => (err ? next(err) : formLeads(req, res, next)))
   if (req.path.startsWith(PUBLIC_ECOM) || req.path.startsWith(PUBLIC_AI) || req.path.startsWith(PUBLIC_WA)) return jsonEcom(req, res, err => (err ? next(err) : formLeads(req, res, next)))
   // Printed documents and files sent by email or WhatsApp are larger than ordinary requests
-  return (req.path === '/api/mail/send' || req.path === '/api/whatsapp/send-document' || /^\/api\/whatsapp\/contacts\/\d+\/file$/.test(req.path) || /^\/api\/hrm\/employees\/\d+\/documents$/.test(req.path) ? jsonMail : jsonSmall)(req, res, next)
+  return (req.path === '/api/mail/send' || req.path === '/api/whatsapp/send-document' || /^\/api\/whatsapp\/contacts\/\d+\/file$/.test(req.path) || /^\/api\/hrm\/employees\/\d+\/documents$/.test(req.path) || req.path === '/api/documents' ? jsonMail : jsonSmall)(req, res, next)
+})
+// API bodies are JSON objects; a bare list / value would break the handlers' field reads (500).
+// The public lead webhook is the one caller allowed to post a list of leads.
+app.use((req, res, next) => {
+  const b: unknown = req.body
+  if (b !== undefined && (b === null || typeof b !== 'object' || (Array.isArray(b) && !req.path.startsWith(PUBLIC_LEADS)))) {
+    res.status(400).json({ error: 'The request body must be a JSON object.' }); return
+  }
+  next()
 })
 
 // ── Health check ───────────────────────────────────────────────────────────────
@@ -158,6 +168,7 @@ app.use('/api/ecommerce',     ecommerceRouter)
 app.use('/api/hrm',           hrmRouter)
 app.use('/api/payroll',       payrollRouter)
 app.use('/api/mfg',           mfgRouter)
+app.use('/api/assets',        assetsRouter)
 app.use('/api/ai',            aiRouter)
 app.use('/api/whatsapp',      whatsappRouter)
 app.use('/api/mail',          mailRouter)
@@ -182,6 +193,9 @@ app.use('/api/config',        configRouter)
 app.use('/api/roles',         rolesRouter)
 app.use('/api/plans',         plansRouter)
 app.use('/api/extensions',    extensionsRouter)
+// Served under a neutral path too: browser privacy / ad blockers drop requests to "…activity-logs"
+// URLs, which showed up as "Failed to fetch" and silently lost history entries
+app.use('/api/doc-history', activityLogsRouter)
 app.use('/api/activity-logs', activityLogsRouter)
 app.use('/api/billing',      billingRouter)
 
@@ -200,9 +214,28 @@ app.use((err: Error & { status?: number; code?: string; detail?: string }, req: 
     res.status(err.status).json({ error: err.message }); return
   }
   // Postgres constraint errors — explain instead of a bare 500
-  if (err.code === '23505') { res.status(409).json({ error: `Already exists: ${err.detail ?? 'duplicate value'}` }); return }
+  if (err.code === '23505') {
+    // A branch user can't see other branches' records, so say where the duplicate may be
+    const elsewhere = req.user?.branchScope ? ' (it may belong to another branch)' : ''
+    res.status(409).json({ error: `Already exists${elsewhere}: ${err.detail ?? 'duplicate value'}` }); return
+  }
+  // Row-level security: the record belongs to a branch this user doesn't work in
+  if (err.code === '42501' && /row-level security/i.test(err.message)) {
+    res.status(403).json({ error: 'This record belongs to another branch.' }); return
+  }
   if (err.code === '23514') { res.status(400).json({ error: 'Invalid value for this record (check constraint failed).' }); return }
   if (err.code === '23503') { res.status(400).json({ error: 'This record references something that no longer exists.' }); return }
+  // Text longer than its column, e.g. "value too long for type character varying(80)"
+  if (err.code === '22001') {
+    const max = /\((\d+)\)/.exec(err.message)?.[1]
+    res.status(400).json({ error: `A value is too long${max ? ` — one of the fields allows at most ${max} characters` : ''}. Shorten it and try again.` }); return
+  }
+  if (err.code === '22003') { res.status(400).json({ error: 'A number is too large for this field.' }); return }
+  // Malformed input that reached the database: text where a number / date / id belongs, bad JSON …
+  if (err.code === '22P02') { res.status(400).json({ error: 'A value has the wrong format — check numbers and IDs and try again.' }); return }
+  if (err.code === '22007' || err.code === '22008') { res.status(400).json({ error: 'A date is not valid — use the date picker and try again.' }); return }
+  if (err.code === '22023' || err.code === '22004' || err.code === '2201X' || err.code === '2201W') { res.status(400).json({ error: 'A value is not valid for this field.' }); return }
+  if (err.code === '22021' || err.code === '22P05') { res.status(400).json({ error: 'The text contains characters that can\'t be saved.' }); return }
   // Anything else is a server fault — keep it in the platform error log
   void recordError({ source: 'server', ...describe(err), status: 500, ...requestInfo(req), context: { query: req.query, detail: err.detail } })
   res.status(500).json({ error: 'Internal server error' })

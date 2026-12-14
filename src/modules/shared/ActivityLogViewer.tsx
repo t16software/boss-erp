@@ -67,9 +67,15 @@ export default function ActivityLogViewer({ docType, docId, docNo, onClose }: Pr
   const load = () => {
     setLoading(true)
     setError(null)
-    api.get<ActivityLogEntry[]>(`/activity-logs?docType=${encodeURIComponent(docType)}&docId=${docId}`)
+    api.get<ActivityLogEntry[]>(`/doc-history?docType=${encodeURIComponent(docType)}&docId=${docId}`)
       .then(data => setLogs(data))
-      .catch(e => setError((e as Error).message))
+      .catch(e => {
+        const msg = (e as Error).message
+        // fetch() itself failed: the request never reached the server
+        setError(/failed to fetch|networkerror|load failed/i.test(msg)
+          ? "Couldn't reach the server. Check your connection, or a browser extension that blocks requests, then retry."
+          : msg)
+      })
       .finally(() => setLoading(false))
   }
 
@@ -102,8 +108,9 @@ export default function ActivityLogViewer({ docType, docId, docNo, onClose }: Pr
           )}
 
           {!loading && error && (
-            <div style={{ padding: '0.75rem', background: '#fef2f2', color: '#dc2626', borderRadius: 6, fontSize: '0.83rem' }}>
-              {error}
+            <div style={{ padding: '0.75rem', background: '#fef2f2', color: '#dc2626', borderRadius: 6, fontSize: '0.83rem', display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
+              <span style={{ flex: 1 }}>{error}</span>
+              <button className="coa-btn-outline" style={{ flexShrink: 0 }} onClick={load}>Retry</button>
             </div>
           )}
 

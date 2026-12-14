@@ -1,9 +1,11 @@
 import { useState, useMemo, useEffect, useRef } from 'react'
-import { Plus, Search, Download, Upload, ChevronLeft, ChevronRight, Pencil, X, BarChart2, BookOpen, FilePlus } from 'lucide-react'
+import { Plus, Search, Download, Upload, ChevronLeft, ChevronRight, Pencil, X, BookOpen, FilePlus } from 'lucide-react'
 import type { CoaAccount, CoaAccountType, CoaNormalBalance } from '../../types'
 import * as CoaService from '../../services/coa.service'
 import { api } from '../../services/api'
-import { accountsTabs } from '../shared/accountsTabs'
+import { csvRow } from '../../services/csv'
+import { useFieldErrors, FieldError } from '../shared/fieldErrors'
+import { usePageSize, RowsSelect } from '../shared/tableUtils'
 
 const COA_TYPES: CoaAccountType[] = ['Asset', 'Liability', 'Equity', 'Income', 'Expense']
 
@@ -23,8 +25,6 @@ const TYPE_COLOR: Record<CoaAccountType, string> = {
   Income:    '#22c55e',
   Expense:   '#f97316',
 }
-
-const PAGE_SIZE = 10
 
 function pageNums(cur: number, total: number): (number | '…')[] {
   if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1)
@@ -54,19 +54,20 @@ type Props = {
   showVouchers?: boolean
 }
 
-export default function CoaPage({ accounts, onUpdate, canWrite, tenantId, onError, onSuccess, onModuleChange, showVouchers }: Props) {
+export default function CoaPage({ accounts, onUpdate, canWrite, tenantId, onError, onSuccess}: Props) {
+  const [pageSize, setPageSize] = usePageSize()
   const [installing, setInstalling] = useState(false)
   const [search, setSearch]         = useState('')
   const [typeFilter, setTypeFilter] = useState<CoaAccountType | 'All'>('All')
   const [statusFilter, setStatus]   = useState<'All' | 'Active' | 'Inactive'>('All')
   const [showForm, setShowForm]     = useState(false)
   const [form, setForm]             = useState<Omit<CoaAccount, 'id' | 'active' | 'tenantId'>>(EMPTY_FORM)
+  const fe = useFieldErrors(form)
   const [editId, setEditId]         = useState<number | null>(null)
   const [sortCol, setSortCol]       = useState<'code' | 'name' | 'type' | 'group'>('code')
   const [sortAsc, setSortAsc]       = useState(true)
   const [page, setPage]             = useState(1)
   const [showImport, setShowImport] = useState(false)
-  const [showSummary, setShowSummary] = useState(true)
   const fileRef                     = useRef<HTMLInputElement>(null)
 
   useEffect(() => { setPage(1) }, [search, typeFilter, statusFilter, sortCol, sortAsc])
@@ -92,22 +93,32 @@ export default function CoaPage({ accounts, onUpdate, canWrite, tenantId, onErro
   }
   const sortIcon = (col: typeof sortCol) => sortCol === col ? (sortAsc ? ' ?' : ' ?') : ''
 
-  const openAdd = () => { setEditId(null); setForm(EMPTY_FORM); setShowForm(true) }
+  const openAdd = () => { setEditId(null); setForm(EMPTY_FORM); fe.reset(); setShowForm(true) }
   const openEdit = (a: CoaAccount) => {
     setEditId(a.id)
     setForm({ code: a.code, name: a.name, type: a.type, group: a.group, normalBalance: a.normalBalance, openingBalance: a.openingBalance, description: a.description ?? '', parentCode: a.parentCode })
+    fe.reset()
     setShowForm(true)
   }
 
   const handleSubmit = () => {
+    if (!fe.validate({
+      code:  !form.code.trim() && 'Account code is required.',
+      name:  !form.name.trim() && 'Account name is required.',
+      group: !form.group && 'Account group is required.',
+    })) return
+    const fail = (error: string) => {
+      if (/already exists/i.test(error)) fe.setErrors({ code: error })
+      else onError(error)
+    }
     if (editId !== null) {
       const result = CoaService.updateCoa(accounts, editId, form)
-      if (!result.ok) { onError(result.error); return }
+      if (!result.ok) { fail(result.error); return }
       onUpdate(result.data)
       onSuccess?.(`Account "${form.code} – ${form.name}" updated`)
     } else {
       const result = CoaService.addCoa(accounts, form, tenantId)
-      if (!result.ok) { onError(result.error); return }
+      if (!result.ok) { fail(result.error); return }
       onUpdate(result.data)
       onSuccess?.(`Account "${form.code} – ${form.name}" added`)
     }
@@ -167,7 +178,7 @@ export default function CoaPage({ accounts, onUpdate, canWrite, tenantId, onErro
   const exportCsv = () => {
     const header = 'Code,Name,Type,Group,Normal Balance,Opening Balance,Status'
     const rows = accounts.map(a =>
-      `${a.code},"${a.name}",${a.type},${a.group},${a.normalBalance},${a.openingBalance},${a.active ? 'Active' : 'Inactive'}`
+      csvRow([a.code, a.name, a.type, a.group, a.normalBalance, a.openingBalance, a.active ? 'Active' : 'Inactive'])
     )
     const blob = new Blob([[header, ...rows].join('\n')], { type: 'text/csv' })
     const url = URL.createObjectURL(blob)
@@ -191,23 +202,13 @@ export default function CoaPage({ accounts, onUpdate, canWrite, tenantId, onErro
 
   const groupOptions = form.type ? TYPE_GROUPS[form.type] : []
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
-  const paged = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
+  const paged = filtered.slice((page - 1) * pageSize, page * pageSize)
 
   // ── Empty state — no COA accounts yet ──────────────────────────────────
   if (accounts.length === 0) {
     return (
       <div className="coa-page">
-        {onModuleChange && (
-          <div className="coa-tab-nav" style={{ marginBottom: '1rem', alignItems: 'center' }}>
-            {accountsTabs(showVouchers).map(t => (
-              <button key={t.key} className={`coa-tab-btn${t.key === 'coa' ? ' active' : ''}`}
-                onClick={() => onModuleChange(t.mod, t.tab)}>
-                {t.label}
-              </button>
-            ))}
-          </div>
-        )}
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '4rem 1rem', gap: '1.5rem', textAlign: 'center' }}>
           <div style={{ width: 64, height: 64, borderRadius: '50%', background: '#f1f5f9', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             <BookOpen size={28} style={{ color: '#94a3b8' }}/>
@@ -256,17 +257,18 @@ export default function CoaPage({ accounts, onUpdate, canWrite, tenantId, onErro
               </div>
               <div className="coa-modal-body">
                 <div className="coa-form-grid">
-                  <label>Code <span className="req">*</span><input value={form.code} onChange={e => setForm(p => ({ ...p, code: e.target.value }))} placeholder="e.g. 1001" /></label>
-                  <label>Account Name <span className="req">*</span><input value={form.name} onChange={e => setForm(p => ({ ...p, name: e.target.value }))} placeholder="e.g. Cash in Hand" /></label>
+                  <label>Code <span className="req">*</span><input maxLength={20} className={fe.cls('code')} value={form.code} onChange={e => setForm(p => ({ ...p, code: e.target.value }))} placeholder="e.g. 1001" /><FieldError msg={fe.errors.code}/></label>
+                  <label>Account Name <span className="req">*</span><input maxLength={120} className={fe.cls('name')} value={form.name} onChange={e => setForm(p => ({ ...p, name: e.target.value }))} placeholder="e.g. Cash in Hand" /><FieldError msg={fe.errors.name}/></label>
                   <label>Type <span className="req">*</span>
                     <select value={form.type} onChange={e => { const t = e.target.value as CoaAccountType; setForm(p => ({ ...p, type: t, group: TYPE_GROUPS[t][0], normalBalance: (t === 'Asset' || t === 'Expense') ? 'Debit' : 'Credit' })) }}>
                       {COA_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
                     </select>
                   </label>
                   <label>Group <span className="req">*</span>
-                    <select value={form.group} onChange={e => setForm(p => ({ ...p, group: e.target.value }))}>
+                    <select className={fe.cls('group')} value={form.group} onChange={e => setForm(p => ({ ...p, group: e.target.value }))}>
                       {groupOptions.map(g => <option key={g} value={g}>{g}</option>)}
                     </select>
+                    <FieldError msg={fe.errors.group}/>
                   </label>
                   <label>Normal Balance<select value={form.normalBalance} onChange={e => setForm(p => ({ ...p, normalBalance: e.target.value as CoaNormalBalance }))}><option>Debit</option><option>Credit</option></select></label>
                   <label>Opening Balance (Rs)<input type="number" min="0" value={form.openingBalance} onChange={e => setForm(p => ({ ...p, openingBalance: Number(e.target.value) || 0 }))} /></label>
@@ -285,26 +287,8 @@ export default function CoaPage({ accounts, onUpdate, canWrite, tenantId, onErro
 
   return (
     <div className="coa-page">
-      {onModuleChange && (
-        <div className="coa-tab-nav" style={{ marginBottom: '1rem', alignItems: 'center' }}>
-          {accountsTabs(showVouchers).map(t => (
-            <button key={t.key} className={`coa-tab-btn${t.key === 'coa' ? ' active' : ''}`}
-              onClick={() => onModuleChange(t.mod, t.tab)}>
-              {t.label}
-            </button>
-          ))}
-          <span
-            onClick={() => setShowSummary(v => !v)}
-            title={showSummary ? 'Hide summary' : 'Show summary'}
-            style={{ marginLeft: 'auto', flexShrink: 0, cursor: 'pointer', display: 'flex', alignItems: 'center', padding: '0 4px', color: showSummary ? '#4f46e5' : '#cbd5e1' }}
-          >
-            <BarChart2 size={15} strokeWidth={2.5}/>
-          </span>
-        </div>
-      )}
 
       {/* Summary */}
-      {showSummary && (
       <div className="ldg-summary">
         <span className="ldg-summary-head">Summary</span>
         <span className="ldg-summary-sep"/>
@@ -326,13 +310,12 @@ export default function CoaPage({ accounts, onUpdate, canWrite, tenantId, onErro
           {canWrite && <button className="coa-btn-outline" onClick={() => setShowImport(p => !p)}><Upload size={14}/> Import</button>}
         </div>
       </div>
-      )}
 
       {/* Filter toolbar */}
       <div className="coa-toolbar">
         <div className="coa-search-wrap">
           <Search size={14} className="coa-search-icon" />
-          <input
+          <input maxLength={100}
             className="coa-search"
             placeholder="Search code, name or group..."
             value={search}
@@ -434,6 +417,7 @@ export default function CoaPage({ accounts, onUpdate, canWrite, tenantId, onErro
 
       {/* Pagination */}
       <div className="coa-pagination">
+        <RowsSelect value={pageSize} onChange={n => { setPageSize(n); setPage(1) }}/>
         <span className="coa-pagination-info">
           Page {page} of {totalPages} · {filtered.length} account{filtered.length !== 1 ? 's' : ''}
         </span>
@@ -462,11 +446,13 @@ export default function CoaPage({ accounts, onUpdate, canWrite, tenantId, onErro
               <div className="coa-form-grid">
                 <label>
                   Code <span className="req">*</span>
-                  <input value={form.code} onChange={e => setForm(p => ({ ...p, code: e.target.value }))} placeholder="e.g. 1001" />
+                  <input maxLength={20} className={fe.cls('code')} value={form.code} onChange={e => setForm(p => ({ ...p, code: e.target.value }))} placeholder="e.g. 1001" />
+                  <FieldError msg={fe.errors.code}/>
                 </label>
                 <label>
                   Account Name <span className="req">*</span>
-                  <input value={form.name} onChange={e => setForm(p => ({ ...p, name: e.target.value }))} placeholder="e.g. Cash in Hand" />
+                  <input maxLength={120} className={fe.cls('name')} value={form.name} onChange={e => setForm(p => ({ ...p, name: e.target.value }))} placeholder="e.g. Cash in Hand" />
+                  <FieldError msg={fe.errors.name}/>
                 </label>
                 {editId !== null ? (
                   /* Edit mode: Type & Group are read-only — change via Import only */
@@ -506,11 +492,13 @@ export default function CoaPage({ accounts, onUpdate, canWrite, tenantId, onErro
                     <label>
                       Group <span className="req">*</span>
                       <select
+                        className={fe.cls('group')}
                         value={form.group}
                         onChange={e => setForm(p => ({ ...p, group: e.target.value }))}
                       >
                         {groupOptions.map(g => <option key={g} value={g}>{g}</option>)}
                       </select>
+                      <FieldError msg={fe.errors.group}/>
                     </label>
                   </>
                 )}
@@ -527,11 +515,11 @@ export default function CoaPage({ accounts, onUpdate, canWrite, tenantId, onErro
                 </label>
                 <label>
                   Parent Account Code
-                  <input value={form.parentCode ?? ''} onChange={e => setForm(p => ({ ...p, parentCode: e.target.value || undefined }))} placeholder="Optional" />
+                  <input maxLength={20} value={form.parentCode ?? ''} onChange={e => setForm(p => ({ ...p, parentCode: e.target.value || undefined }))} placeholder="Optional" />
                 </label>
                 <label className="coa-form-full">
                   Description
-                  <input value={form.description ?? ''} onChange={e => setForm(p => ({ ...p, description: e.target.value }))} placeholder="Optional notes" />
+                  <input maxLength={2000} value={form.description ?? ''} onChange={e => setForm(p => ({ ...p, description: e.target.value }))} placeholder="Optional notes" />
                 </label>
               </div>
             </div>

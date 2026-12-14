@@ -10,6 +10,8 @@ import {
 import type { Plan, OrgTypeConfig } from '../../types'
 import { api, setToken } from '../../services/api'
 import { fetchLook } from '../../services/lookCache'
+import { PHONE_PREFIX, phoneDigits, formatPhone, isPhone } from '../../services/phone'
+import PhoneInput from '../shared/PhoneInput'
 
 import type { AppUser } from '../../types'
 
@@ -183,6 +185,7 @@ export default function OnboardPage({ onBackToLogin, onLogin }: Props) {
     if (!adminEmail.trim())      errs.adminEmail = 'Work email is required'
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(adminEmail.trim()))
                                  errs.adminEmail = 'Enter a valid email address'
+    if (adminPhone && !isPhone(adminPhone)) errs.adminPhone = 'Enter a 10-digit phone number'
     if (Object.keys(errs).length > 0) { setFieldErrors(errs); return }
     // Ensure org code is valid (auto-generated fallback)
     if (!orgCode || orgCode.length < 2) {
@@ -535,15 +538,15 @@ export default function OnboardPage({ onBackToLogin, onLogin }: Props) {
                   <p className="ob-ent-desc">Let's build something extraordinary together. Share your details and our enterprise team will craft a solution just for you.</p>
                   <label className="ob-ent-field">
                     <span><User size={13}/> Full Name</span>
-                    <input required placeholder="John Smith" value={entName} onChange={e => setEntName(e.target.value)} />
+                    <input maxLength={120} required placeholder="John Smith" value={entName} onChange={e => setEntName(e.target.value)} />
                   </label>
                   <label className="ob-ent-field">
                     <span><Phone size={13}/> Phone Number</span>
-                    <input required type="tel" placeholder="+91 98765 43210" value={entPhone} onChange={e => setEntPhone(e.target.value)} />
+                    <PhoneInput required value={entPhone} onChange={e => setEntPhone(e.target.value)} />
                   </label>
                   <label className="ob-ent-field">
                     <span><Mail size={13}/> Email Address</span>
-                    <input required type="email" placeholder="john@company.com" value={entEmail} onChange={e => setEntEmail(e.target.value)} />
+                    <input maxLength={120} required type="email" placeholder="john@company.com" value={entEmail} onChange={e => setEntEmail(e.target.value)} />
                   </label>
                   <button className="ob-ent-submit" type="submit" disabled={entSending}>
                     {entSending ? 'Sending…' : <><ArrowRight size={15}/> Request a Callback</>}
@@ -626,7 +629,7 @@ export default function OnboardPage({ onBackToLogin, onLogin }: Props) {
                     <label className="lp-label" htmlFor="ob-orgname">Organisation Name *</label>
                     <div className="lp-input-wrap">
                       <span className="lp-input-icon"><Building2 size={15}/></span>
-                      <input id="ob-orgname" className={`lp-input${fieldErrors.orgName ? ' lp-input--error' : ''}`} type="text"
+                      <input maxLength={120} id="ob-orgname" className={`lp-input${fieldErrors.orgName ? ' lp-input--error' : ''}`} type="text"
                         placeholder="Acme Pvt Ltd" value={orgName} required
                         onChange={e => { setOrgName(e.target.value); setFieldErrors(p => ({ ...p, orgName: '' })) }} />
                     </div>
@@ -637,7 +640,7 @@ export default function OnboardPage({ onBackToLogin, onLogin }: Props) {
                     <label className="lp-label" htmlFor="ob-aname">Your Full Name *</label>
                     <div className="lp-input-wrap">
                       <span className="lp-input-icon"><User size={15}/></span>
-                      <input id="ob-aname" className={`lp-input${fieldErrors.adminName ? ' lp-input--error' : ''}`} type="text"
+                      <input maxLength={120} id="ob-aname" className={`lp-input${fieldErrors.adminName ? ' lp-input--error' : ''}`} type="text"
                         placeholder="Jane Smith" value={adminName} required
                         onChange={e => { setAdminName(e.target.value); setFieldErrors(p => ({ ...p, adminName: '' })) }} />
                     </div>
@@ -650,7 +653,7 @@ export default function OnboardPage({ onBackToLogin, onLogin }: Props) {
                     <label className="lp-label" htmlFor="ob-email">Work Email *</label>
                     <div className="lp-input-wrap">
                       <span className="lp-input-icon"><Mail size={15}/></span>
-                      <input id="ob-email" className={`lp-input${fieldErrors.adminEmail ? ' lp-input--error' : ''}`} type="email"
+                      <input maxLength={120} id="ob-email" className={`lp-input${fieldErrors.adminEmail ? ' lp-input--error' : ''}`} type="email"
                         placeholder="jane@acme.com" value={adminEmail} required
                         onChange={e => { setAdminEmail(e.target.value); setFieldErrors(p => ({ ...p, adminEmail: '' })) }} />
                     </div>
@@ -660,11 +663,12 @@ export default function OnboardPage({ onBackToLogin, onLogin }: Props) {
                   <div className="lp-field">
                     <label className="lp-label" htmlFor="ob-phone">Phone <span className="ob-hint">(optional)</span></label>
                     <div className="lp-input-wrap">
-                      <span className="lp-input-icon"><Phone size={15}/></span>
-                      <input id="ob-phone" className="lp-input" type="tel"
-                        placeholder="+91 98765 43210" value={adminPhone}
-                        onChange={e => setAdminPhone(e.target.value)} />
+                      <span className="lp-input-icon lp-input-prefix">{PHONE_PREFIX}</span>
+                      <input id="ob-phone" className={`lp-input lp-input--phone${fieldErrors.adminPhone ? ' lp-input--error' : ''}`} type="tel" inputMode="numeric"
+                        placeholder="98765 43210" value={phoneDigits(adminPhone)}
+                        onChange={e => { setAdminPhone(formatPhone(phoneDigits(e.target.value))); setFieldErrors(p => ({ ...p, adminPhone: '' })) }} />
                     </div>
+                    {fieldErrors.adminPhone && <span className="ob-field-error">{fieldErrors.adminPhone}</span>}
                   </div>
                 </div>
 

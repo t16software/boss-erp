@@ -80,7 +80,7 @@ export default function AssistantPanel({ userName }: { userName: string }) {
           {busy && <div className="as-typing"><span/><span/><span/></div>}
         </div>
         <div className="as-bar">
-          <textarea ref={input} rows={1} value={text} placeholder="Ask a question…" onChange={e => setText(e.target.value)}
+          <textarea maxLength={2000} ref={input} rows={1} value={text} placeholder="Ask a question…" onChange={e => setText(e.target.value)}
             onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void ask(text) } }}/>
           <button type="button" disabled={busy || !text.trim()} onClick={() => void ask(text)}><Send size={15}/></button>
         </div>

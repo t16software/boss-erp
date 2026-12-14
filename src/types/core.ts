@@ -205,6 +205,8 @@ export type AppUser = {
   lastLogin?: string
   /** Signed in with a generated password — must set their own before using the app */
   mustChangePassword?: boolean
+  /** Branch the user works in; branch users only see that branch's records */
+  branchCode?: string
 }
 
 export type RoleDefinition = {

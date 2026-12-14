@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import {
   Plus, Search, Pencil, Trash2, ChevronLeft, ChevronRight, X, Users, Tag, RotateCcw,
   Maximize2, Minimize2, ArrowLeft, CalendarDays, Clock, ExternalLink, Phone, Mail,
-  MapPin, FileText, AlertCircle, Zap, User, Star, RefreshCw, Lock, BarChart2,
+  MapPin, FileText, AlertCircle, Zap, User, Star, RefreshCw, Lock,
 } from 'lucide-react'
 import type { Customer, CustomerContact, CustomerGroup, CustomerGroupDef } from '../../types'
 import type { SalesInvoice } from '../../types/operations'
@@ -12,14 +12,16 @@ import type { CustomerFormErrors } from '../../services/customer.service'
 import { api } from '../../services/api'
 import { logActivity, buildSummary, buildDiff } from '../../services/activity-log'
 import ActivityLogViewer from '../shared/ActivityLogViewer'
-import { useTableSort, applySortFilter, SortTh, pageNums } from '../shared/tableUtils'
+import { useTableSort, applySortFilter, SortTh, pageNums, usePageSize, RowsSelect, usePagedRows } from '../shared/tableUtils'
 import type { SortState } from '../shared/tableUtils'
 import './CustomersPage.css'
-import { localToday } from '../../services/dates'
+import { localToday, fromMax, clampFrom, clampTo } from '../../services/dates'
+import { useFieldErrors, FieldError, scrollToFirstError } from '../shared/fieldErrors'
+import DeletedRecords, { ShowDeletedToggle } from '../shared/DeletedRecords'
+import PhoneInput from '../shared/PhoneInput'
 
 const PAYMENT_TERMS = CustomerService.PAYMENT_TERMS
 const { contactsOf, emptyContact } = CustomerService
-const PAGE_SIZE = 10
 
 const num  = (v: unknown) => Number(v) || 0
 const inr  = (v: unknown) => '₹' + num(v).toLocaleString('en-IN', { maximumFractionDigits: 2 })
@@ -51,6 +53,9 @@ type Props = {
   onUpdate: (customers: Customer[], onCreated?: (saved: Customer) => void) => void
   groups: CustomerGroupDef[]
   onGroupsUpdate: (groups: CustomerGroupDef[]) => void
+  /** Re-read the live lists from the server (after a restore) */
+  onReload?: () => void
+  onReloadGroups?: () => void
   canWrite: boolean
   tenantId: number
   onError: (msg: string) => void
@@ -105,9 +110,10 @@ function CreditMeter({ used, limit }: { used: number; limit: number }) {
 
 // ─── Page ──────────────────────────────────────────────────────────────────────
 export default function CustomersPage({
-  customers, onUpdate, groups, onGroupsUpdate, canWrite, tenantId, onError, onSuccess,
+  customers, onUpdate, groups, onGroupsUpdate, onReload, onReloadGroups, canWrite, tenantId, onError, onSuccess,
   activeTab: activeTabProp, onTabChange, salesInvoices = [],
 }: Props) {
+  const [pageSize, setPageSize] = usePageSize()
   const [activeTab, setActiveTabInternal] = useState<'customers' | 'groups'>(activeTabProp ?? 'customers')
   const setActiveTab = (t: 'customers' | 'groups') => { setActiveTabInternal(t); onTabChange?.(t) }
   useEffect(() => { if (activeTabProp) setActiveTabInternal(activeTabProp) }, [activeTabProp])
@@ -125,7 +131,6 @@ export default function CustomersPage({
   const [showDeleted, setShowDeleted] = useState(false)
   const [deletedDocs, setDeletedDocs] = useState<Customer[]>([])
   const [page, setPage]               = useState(1)
-  const [showSummary, setShowSummary] = useState(true)
   const { sort, onSort } = useTableSort<SortCol>('name', 'asc')
 
   // ── Overlays ────────────────────────────────────────────────────────────────
@@ -140,11 +145,13 @@ export default function CustomersPage({
   const normalGroups   = useMemo(() => tenantedGroups.filter(g => (g.groupType ?? 'normal') === 'normal'), [tenantedGroups])
   const groupColor     = useMemo(() => new Map(tenantedGroups.map(g => [g.name, g.color])), [tenantedGroups])
 
-  const defaultRule = normalGroups[0] ?? { name: '', paymentTerms: '30 days', creditLimit: 0 }
+  // Group is optional: a grouped customer takes (and can't override) the group's payment terms
+  // and credit limit; a customer without a group has their own.
+  const groupRule = (name?: string) => (name ? normalGroups.find(g => g.name === name) : undefined)
   const emptyForm = (): FormDraft => ({
     code: CustomerService.nextCustomerCode(customers, tenantId),
-    name: '', group: defaultRule.name, contact: '', contacts: [emptyContact(true)], email: '', phone: '',
-    address: '', gstNo: '', creditLimit: defaultRule.creditLimit, paymentTerms: defaultRule.paymentTerms,
+    name: '', group: '', contact: '', contacts: [emptyContact(true)], email: '', phone: '',
+    address: '', gstNo: '', creditLimit: 0, paymentTerms: '30 days',
     status: 'Active', tenantId,
   })
   const [form, setForm]     = useState<FormDraft>(emptyForm)
@@ -224,10 +231,10 @@ export default function CustomersPage({
   }, [sourceList, search, statusFilter, groupFilter, quickFilter, dateFrom, dateTo, ledgers]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const sorted = useMemo(() => applySortFilter(rows, sort as SortState<string>, (a, b) => a.name.localeCompare(b.name)), [rows, sort])
-  const totalPages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE))
+  const totalPages = Math.max(1, Math.ceil(sorted.length / pageSize))
   // Clamp when the last row on the last page disappears (delete / filter change)
   const curPage = Math.min(page, totalPages)
-  const paged = sorted.slice((curPage - 1) * PAGE_SIZE, curPage * PAGE_SIZE)
+  const paged = sorted.slice((curPage - 1) * pageSize, curPage * pageSize)
 
   const filtersActive = search !== '' || statusFilter !== 'All' || groupFilter !== 'All' || quickFilter !== 'all' || !!dateFrom || !!dateTo
   const clearFilters = () => {
@@ -237,14 +244,26 @@ export default function CustomersPage({
   const drawerCustomer = drawerId !== null ? tenanted.find(c => c.id === drawerId) ?? null : null
 
   // ── Form handlers ───────────────────────────────────────────────────────────
+  // The server's next code skips every code ever used — deleted customers and other branches included
+  const suggestCode = () => api.get<{ code: string }>('/customers/next-code').then(r => r.code)
   const openAdd = () => {
-    setEditId(null); setForm(emptyForm()); setErrors({}); setShowForm(true)
+    const draft = emptyForm()
+    setEditId(null); setForm(draft); setErrors({}); setShowForm(true)
+    // replace the local guess unless the user has already typed their own code
+    suggestCode().then(code => setForm(p => (p.code === draft.code ? { ...p, code } : p))).catch(() => {})
   }
   const openEdit = (c: Customer) => {
     setEditId(c.id)
     const { id: _id, deletedAt: _d, autoGroup: _a, ...rest } = c
     const contacts = contactsOf(c)
-    setForm({ ...rest, creditLimit: num(rest.creditLimit), contacts: contacts.length ? contacts.map(k => ({ ...k })) : [emptyContact(true)] })
+    const rule = groupRule(rest.group)
+    setForm({
+      ...rest,
+      // the group's current terms win (they may have changed since the customer was saved)
+      paymentTerms: rule?.paymentTerms ?? rest.paymentTerms,
+      creditLimit: rule ? num(rule.creditLimit) : num(rest.creditLimit),
+      contacts: contacts.length ? contacts.map(k => ({ ...k })) : [emptyContact(true)],
+    })
     setErrors({})
     setShowForm(true)
   }
@@ -255,8 +274,9 @@ export default function CustomersPage({
     if (k in errors) setErrors(e => { const n = { ...e }; delete n[k as keyof CustomerFormErrors]; return n })
   }
   const handleGroupChange = (g: CustomerGroup) => {
-    const rule = normalGroups.find(d => d.name === g)
-    setForm(p => ({ ...p, group: g, paymentTerms: rule?.paymentTerms ?? p.paymentTerms, creditLimit: rule?.creditLimit ?? p.creditLimit }))
+    const rule = groupRule(g)
+    // No group → keep the current values, now editable
+    setForm(p => ({ ...p, group: g, paymentTerms: rule?.paymentTerms ?? p.paymentTerms, creditLimit: rule ? num(rule.creditLimit) : p.creditLimit }))
     setErrors(e => { const n = { ...e }; delete n.group; return n })
   }
 
@@ -278,11 +298,19 @@ export default function CustomersPage({
 
   const handleSave = () => {
     const errs = CustomerService.validateCustomer(form, true)
-    if (Object.keys(errs).length > 0) { setErrors(errs); return }
+    if (form.group && !groupRule(form.group)) errs.group = `"${form.group}" no longer exists — pick another group or none.`
+    if (Object.keys(errs).length > 0) { setErrors(errs); scrollToFirstError(); return }
+    // A grouped customer always carries the group's current payment terms and credit limit
+    const rule = groupRule(form.group)
+    const data = rule ? { ...form, paymentTerms: rule.paymentTerms, creditLimit: num(rule.creditLimit) } : form
     const result = editId === null
-      ? CustomerService.addCustomer(customers, form)
-      : CustomerService.updateCustomer(customers, editId, form)
-    if (!result.ok) { onError(result.error); return }
+      ? CustomerService.addCustomer(customers, data)
+      : CustomerService.updateCustomer(customers, editId, data)
+    if (!result.ok) {
+      if (/already exists/i.test(result.error)) { setErrors({ code: result.error }); scrollToFirstError() }
+      else onError(result.error)
+      return
+    }
     if (editId === null) {
       const snap = { ...form }
       onUpdate(result.data, saved => {
@@ -295,7 +323,7 @@ export default function CustomersPage({
       void logActivity({ tenantId, docType: 'customer', docId: editId, docNo: form.code, action: 'updated',
         notes: buildDiff([
           ['Name', before?.name, form.name], ['Group', before?.group, form.group], ['Status', before?.status, form.status],
-          ['Payment Terms', before?.paymentTerms, form.paymentTerms], ['Credit Limit', before?.creditLimit, form.creditLimit],
+          ['Payment Terms', before?.paymentTerms, data.paymentTerms], ['Credit Limit', before?.creditLimit, data.creditLimit],
           ['Contacts', contactsOf(before ?? { contact: '' }).map(k => k.name).join(', '),
             (form.contacts ?? []).filter(k => k.name.trim()).map(k => k.name.trim()).join(', ')],
         ]) })
@@ -315,12 +343,12 @@ export default function CustomersPage({
 
   const handleRestore = async (c: Customer) => {
     try {
-      await api.put(`/customers/${c.id}/restore`, {})
+      await api.patch(`/customers/${c.id}/restore`, {})
       setDeletedDocs(prev => prev.filter(d => d.id !== c.id))
-      onUpdate(await api.get<Customer[]>('/customers'))
+      onReload?.()
       onSuccess(`"${c.name}" restored`)
-    } catch {
-      onError('Restore failed')
+    } catch (e) {
+      onError(e instanceof Error ? e.message : 'Restore failed')
     }
   }
 
@@ -332,24 +360,9 @@ export default function CustomersPage({
   // ─── Render (same layout as the Vendors page) ────────────────────────────────
   return (
     <div className="module-card cu">
-      {/* Tab nav bar */}
-      <div className="coa-tab-nav" style={{ marginBottom: showSummary && activeTab === 'customers' && tenanted.length > 0 ? '0.15rem' : '0.5rem', alignItems: 'center' }}>
-        <button className={`coa-tab-btn${activeTab === 'customers' ? ' active' : ''}`} onClick={() => setActiveTab('customers')}>
-          <Users size={14}/> Customers
-        </button>
-        <button className={`coa-tab-btn${activeTab === 'groups' ? ' active' : ''}`} onClick={() => setActiveTab('groups')}>
-          <Tag size={14}/> Groups
-        </button>
-        {activeTab === 'customers' && tenanted.length > 0 && (
-          <button type="button" className="cu-summary-toggle" onClick={() => setShowSummary(v => !v)}
-            title={showSummary ? 'Hide summary' : 'Show summary'} aria-pressed={showSummary}>
-            <BarChart2 size={15} strokeWidth={2.5}/>
-          </button>
-        )}
-      </div>
 
       {/* Summary strip — counts plus receivables; overdue / over-limit act as quick filters */}
-      {activeTab === 'customers' && tenanted.length > 0 && showSummary && (
+      {activeTab === 'customers' && tenanted.length > 0 && (
         <div className="cu-summary">
           <span className="cu-summary-label">Summary</span>
           <span className="cu-summary-sep"/>
@@ -384,6 +397,7 @@ export default function CustomersPage({
           tenantId={tenantId}
           onGroupsUpdate={onGroupsUpdate}
           onCustomersUpdate={next => onUpdate(next)}
+          onReloadGroups={onReloadGroups}
           onError={onError}
           onSuccess={onSuccess}
           onGroupClick={name => {
@@ -404,7 +418,11 @@ export default function CustomersPage({
             <div style={{ fontWeight: 700, fontSize: '1.05rem', color: '#1e293b', marginBottom: '0.35rem' }}>No customers yet</div>
             <div style={{ fontSize: '0.82rem', color: '#64748b' }}>Add your first customer to start raising proposals and invoices</div>
           </div>
-          {canWrite && <button className="coa-btn-primary" onClick={openAdd} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}><Plus size={14}/> Add First Customer</button>}
+          <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', justifyContent: 'center' }}>
+            {canWrite && <button className="coa-btn-primary" onClick={openAdd} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}><Plus size={14}/> Add First Customer</button>}
+            {/* The list toolbar (with its Show Deleted toggle) is hidden while there are no active customers */}
+            <button className="coa-btn-outline" onClick={() => setShowDeleted(true)} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}><Trash2 size={14}/> Show Deleted Customers</button>
+          </div>
         </div>
       )}
 
@@ -412,7 +430,7 @@ export default function CustomersPage({
         <div className="coa-toolbar">
           <div className="coa-search-wrap" style={{ flex: '1 1 180px', minWidth: 140 }}>
             <Search size={14} className="coa-search-icon"/>
-            <input className="coa-search" placeholder="Search code, name, contact, phone, email, GST…" value={search}
+            <input maxLength={100} className="coa-search" placeholder="Search code, name, contact, phone, email, GST…" value={search}
               onChange={e => setSearch(e.target.value)}/>
           </div>
           <select className="coa-filter-select" value={statusFilter} onChange={e => setStatus(e.target.value as typeof statusFilter)}>
@@ -426,9 +444,9 @@ export default function CustomersPage({
           </select>
           <div className="coa-date-range">
             <CalendarDays size={13} style={{ color: '#94a3b8', flexShrink: 0 }}/>
-            <input type="date" className="coa-date-range-input" value={dateFrom} onChange={e => setDateFrom(e.target.value)} title="Created from"/>
+            <input max={fromMax(dateTo)} type="date" className="coa-date-range-input" value={dateFrom} onChange={e => setDateFrom(clampFrom(e.target.value, dateTo))} title="Created from"/>
             <span className="coa-date-range-sep">–</span>
-            <input type="date" className="coa-date-range-input" value={dateTo} onChange={e => setDateTo(e.target.value)} title="Created to"/>
+            <input min={dateFrom || undefined} max={localToday()} type="date" className="coa-date-range-input" value={dateTo} onChange={e => setDateTo(clampTo(e.target.value, dateFrom))} title="Created to"/>
             {(dateFrom || dateTo) && (
               <button className="coa-date-range-clear" onClick={() => { setDateFrom(''); setDateTo('') }} title="Clear">
                 <X size={11}/>
@@ -543,6 +561,7 @@ export default function CustomersPage({
 
         {/* Pagination */}
         <div className="coa-pagination">
+          <RowsSelect value={pageSize} onChange={n => { setPageSize(n); setPage(1) }}/>
           <span className="coa-pagination-info">
             Page {curPage} of {totalPages} · {sorted.length} customer{sorted.length !== 1 ? 's' : ''}
           </span>
@@ -560,35 +579,29 @@ export default function CustomersPage({
         </div>
       </>)}
 
-      {/* ═══ Detail drawer ═══ */}
+      {/* ═══ Detail (app-standard view modal) ═══ */}
       {drawerCustomer && (() => {
         const c = drawerCustomer
         const l = ledgerOf(c.id)
         const color = groupColor.get(c.group)
         return (
-          <div className="cu-drawer-overlay" onClick={() => setDrawerId(null)}>
-            <aside className="cu-drawer" onClick={e => e.stopPropagation()} aria-label={`${c.name} details`}>
-              <header className="cu-drawer-head">
-                <Avatar name={c.name} color={color} size={46}/>
-                <div className="cu-drawer-title">
-                  <h2>{c.name}</h2>
+          <div className="coa-modal-overlay" onClick={() => setDrawerId(null)}>
+            <div className="coa-modal" style={{ width: 'min(760px, 96vw)' }} onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={`${c.name} details`}>
+              <div className="coa-modal-header">
+                <h4 className="coa-form-title">{c.name}</h4>
+                <button className="coa-modal-close" onClick={() => setDrawerId(null)} aria-label="Close"><X size={16}/></button>
+              </div>
+
+              <div className="coa-modal-body cu-view-body">
+                <div className="cu-view-id">
+                  <Avatar name={c.name} color={color} size={40}/>
                   <div className="cu-drawer-badges">
                     <span className="cu-code-chip">{c.code}</span>
-                    <GroupBadge name={c.group} color={color}/>
+                    {c.group ? <GroupBadge name={c.group} color={color}/> : <span className="cu-muted" style={{ fontSize: '0.75rem' }}>No group</span>}
                     {c.autoGroup && <GroupBadge name={c.autoGroup} color={groupColor.get(c.autoGroup)} auto/>}
                     <StatusBadge status={c.status}/>
                   </div>
                 </div>
-                <button className="cu-icon-btn" onClick={() => setDrawerId(null)} aria-label="Close"><X size={17}/></button>
-              </header>
-
-              <div className="cu-drawer-actions">
-                {canWrite && <button className="cu-btn primary sm" onClick={() => openEdit(c)}><Pencil size={13}/> Edit</button>}
-                <button className="cu-btn outline sm" onClick={() => setLogDoc(c)}><Clock size={13}/> Activity</button>
-                {canWrite && <button className="cu-btn outline sm danger-text" onClick={() => setConfirmDelete(c)}><Trash2 size={13}/> Delete</button>}
-              </div>
-
-              <div className="cu-drawer-body">
                 <div className="cu-kpis">
                   <div><span>Billed</span><strong>{inr(l.billed)}</strong><small>{l.count} invoice{l.count !== 1 ? 's' : ''}</small></div>
                   <div><span>Outstanding</span><strong>{inr(l.outstanding)}</strong>
@@ -668,7 +681,18 @@ export default function CustomersPage({
                   </ul>
                 )}
               </div>
-            </aside>
+
+              <div className="coa-modal-footer">
+                <button className="coa-btn-outline" onClick={() => setDrawerId(null)}>Close</button>
+                <button className="coa-btn-outline" style={{ color: '#7c3aed', borderColor: '#7c3aed' }} onClick={() => setLogDoc(c)}>
+                  <Clock size={13} style={{ verticalAlign: 'middle', marginRight: 4 }}/>View Logs
+                </button>
+                {canWrite && <>
+                  <button className="coa-btn-outline" style={{ color: '#dc2626', borderColor: '#fca5a5' }} onClick={() => { setDrawerId(null); setConfirmDelete(c) }}><Trash2 size={13}/> Delete</button>
+                  <button className="coa-btn-primary" onClick={() => { setDrawerId(null); openEdit(c) }}><Pencil size={13}/> Edit</button>
+                </>}
+              </div>
+            </div>
           </div>
         )
       })()}
@@ -685,7 +709,7 @@ export default function CustomersPage({
               <div className="cu-form-grid">
                 <label className="coa-label full">
                   Customer name <span className="req">*</span>
-                  <input autoFocus className={`coa-input${errors.name ? ' input-error' : ''}`} value={form.name}
+                  <input maxLength={120} autoFocus className={`coa-input${errors.name ? ' input-error' : ''}`} value={form.name}
                     onChange={e => set('name', e.target.value)} placeholder="Company or person name"/>
                   {errors.name && <span className="field-error">{errors.name}</span>}
                 </label>
@@ -696,7 +720,7 @@ export default function CustomersPage({
                       <input className={`coa-input mono${errors.code ? ' input-error' : ''}`} value={form.code} maxLength={40}
                         onChange={e => set('code', e.target.value.toUpperCase().replace(/\s+/g, ''))}/>
                       <button type="button" className="cu-icon-btn" title="Regenerate code"
-                        onClick={() => set('code', CustomerService.nextCustomerCode(customers, tenantId))}><RefreshCw size={14}/></button>
+                        onClick={() => { suggestCode().then(code => set('code', code)).catch(() => set('code', CustomerService.nextCustomerCode(customers, tenantId))) }}><RefreshCw size={14}/></button>
                     </div>
                     {errors.code
                       ? <span className="field-error">{errors.code}</span>
@@ -710,17 +734,17 @@ export default function CustomersPage({
                   </>)}
                 </label>
                 <label className="coa-label">
-                  Group <span className="req">*</span>
+                  Group
                   <select className={`coa-input${errors.group ? ' input-error' : ''}`} value={form.group} onChange={e => handleGroupChange(e.target.value)}>
-                    {(groupMissing || !form.group) && <option value={form.group}>{form.group || 'Select a group'}</option>}
+                    <option value="">— No group —</option>
+                    {groupMissing && <option value={form.group}>{form.group}</option>}
                     {normalGroups.map(g => <option key={g.id} value={g.name}>{g.name}</option>)}
                   </select>
                   {errors.group
                     ? <span className="field-error">{errors.group}</span>
                     : groupMissing
-                      ? <span className="field-error">"{form.group}" no longer exists — pick another group</span>
-                      : <span className="field-hint">Sets default payment terms &amp; credit limit</span>}
-                  {normalGroups.length === 0 && <span className="field-error">Create a customer group first (Groups tab).</span>}
+                      ? <span className="field-error">"{form.group}" no longer exists — pick another group or none</span>
+                      : <span className="field-hint">{form.group ? 'Payment terms & credit limit come from this group' : 'Optional — a group sets payment terms & credit limit'}</span>}
                 </label>
                 {autoGroup && (
                   <div className="coa-label full">
@@ -728,14 +752,13 @@ export default function CustomersPage({
                     <div style={{ marginTop: 6 }}><GroupBadge name={autoGroup} color={groupColor.get(autoGroup)} auto/></div>
                   </div>
                 )}
-                <div className="coa-label full">
+                <label className="coa-label">
                   Status
-                  <div className="cu-seg cu-seg-form">
-                    {(['Active', 'Inactive'] as const).map(s => (
-                      <button type="button" key={s} className={form.status === s ? 'active' : ''} onClick={() => set('status', s)}>{s}</button>
-                    ))}
-                  </div>
-                </div>
+                  <select className="coa-input" value={form.status} onChange={e => set('status', e.target.value as Customer['status'])}>
+                    <option>Active</option>
+                    <option>Inactive</option>
+                  </select>
+                </label>
               </div>
             </fieldset>
 
@@ -758,21 +781,21 @@ export default function CustomersPage({
                       <div className="cu-form-grid">
                         <label className="coa-label">
                           Name <span className="req">*</span>
-                          <input className={`coa-input${ce.name ? ' input-error' : ''}`} value={k.name} onChange={e => setContact(i, { name: e.target.value })} placeholder="Full name"/>
+                          <input maxLength={120} className={`coa-input${ce.name ? ' input-error' : ''}`} value={k.name} onChange={e => setContact(i, { name: e.target.value })} placeholder="Full name"/>
                           {ce.name && <span className="field-error">{ce.name}</span>}
                         </label>
                         <label className="coa-label">
                           Designation
-                          <input className="coa-input" value={k.designation} onChange={e => setContact(i, { designation: e.target.value })} placeholder="e.g. Purchase Manager"/>
+                          <input maxLength={120} className="coa-input" value={k.designation} onChange={e => setContact(i, { designation: e.target.value })} placeholder="e.g. Purchase Manager"/>
                         </label>
                         <label className="coa-label">
                           Phone
-                          <input className={`coa-input${ce.phone ? ' input-error' : ''}`} type="tel" value={k.phone} onChange={e => setContact(i, { phone: e.target.value })} placeholder="+91 98765 43210"/>
+                          <PhoneInput className={`coa-input${ce.phone ? ' input-error' : ''}`} value={k.phone} onChange={e => setContact(i, { phone: e.target.value })}/>
                           {ce.phone && <span className="field-error">{ce.phone}</span>}
                         </label>
                         <label className="coa-label">
                           Email
-                          <input className={`coa-input${ce.email ? ' input-error' : ''}`} type="email" value={k.email} onChange={e => setContact(i, { email: e.target.value })} placeholder="name@company.com"/>
+                          <input maxLength={120} className={`coa-input${ce.email ? ' input-error' : ''}`} type="email" value={k.email} onChange={e => setContact(i, { email: e.target.value })} placeholder="name@company.com"/>
                           {ce.email && <span className="field-error">{ce.email}</span>}
                         </label>
                       </div>
@@ -788,19 +811,19 @@ export default function CustomersPage({
               <div className="cu-form-grid">
                 <label className="coa-label">
                   Phone <span className="req">*</span>
-                  <input className={`coa-input${errors.phone ? ' input-error' : ''}`} type="tel" value={form.phone}
-                    onChange={e => set('phone', e.target.value)} placeholder="+91 98765 43210"/>
+                  <PhoneInput className={`coa-input${errors.phone ? ' input-error' : ''}`} value={form.phone}
+                    onChange={e => set('phone', e.target.value)}/>
                   {errors.phone && <span className="field-error">{errors.phone}</span>}
                 </label>
                 <label className="coa-label">
                   Email
-                  <input className={`coa-input${errors.email ? ' input-error' : ''}`} type="email" value={form.email}
+                  <input maxLength={120} className={`coa-input${errors.email ? ' input-error' : ''}`} type="email" value={form.email}
                     onChange={e => set('email', e.target.value)} placeholder="accounts@company.com"/>
                   {errors.email && <span className="field-error">{errors.email}</span>}
                 </label>
                 <label className="coa-label full">
                   Address
-                  <textarea className="coa-input" rows={2} value={form.address} onChange={e => set('address', e.target.value)} placeholder="Billing address"/>
+                  <textarea maxLength={2000} className="coa-input" rows={2} value={form.address} onChange={e => set('address', e.target.value)} placeholder="Billing address"/>
                 </label>
               </div>
             </fieldset>
@@ -816,16 +839,23 @@ export default function CustomersPage({
                 </label>
                 <label className="coa-label">
                   Payment terms
-                  <select className="coa-input" value={form.paymentTerms} onChange={e => set('paymentTerms', e.target.value)}>
+                  <select className="coa-input" value={form.paymentTerms} onChange={e => set('paymentTerms', e.target.value)}
+                    disabled={!!groupRule(form.group)}>
                     {!PAYMENT_TERMS.includes(form.paymentTerms) && <option>{form.paymentTerms}</option>}
                     {PAYMENT_TERMS.map(t => <option key={t}>{t}</option>)}
                   </select>
+                  {groupRule(form.group) && <span className="field-hint"><Lock size={11}/> Set by the "{form.group}" group</span>}
                 </label>
                 <label className="coa-label">
                   Credit limit (₹)
                   <input className="coa-input" type="number" min={0} step={1000} value={form.creditLimit}
-                    onChange={e => set('creditLimit', Math.max(0, Number(e.target.value) || 0))}/>
-                  <span className="field-hint">0 = no limit</span>
+                    onChange={e => set('creditLimit', Math.max(0, Number(e.target.value) || 0))}
+                    disabled={!!groupRule(form.group)}/>
+                  <span className="field-hint">
+                    {groupRule(form.group)
+                      ? <><Lock size={11}/> Set by the "{form.group}" group — change it under Groups</>
+                      : '0 = no limit'}
+                  </span>
                 </label>
               </div>
             </fieldset>
@@ -908,6 +938,7 @@ type GroupTabProps = {
   tenantId: number
   onGroupsUpdate: (g: CustomerGroupDef[]) => void
   onCustomersUpdate: (c: Customer[]) => void
+  onReloadGroups?: () => void
   onError: (msg: string) => void
   onSuccess: (msg: string) => void
   onGroupClick: (groupName: string) => void
@@ -919,10 +950,12 @@ const EMPTY_GROUP: GroupFormDraft = {
 }
 const PRESET_COLORS = ['#3b82f6','#8b5cf6','#025864','#f59e0b','#ec4899','#10b981','#ef4444','#6366f1','#f97316','#94a3b8']
 
-function GroupsTab({ groups, allGroups, customers, canWrite, tenantId, onGroupsUpdate, onCustomersUpdate, onError, onSuccess, onGroupClick }: GroupTabProps) {
+function GroupsTab({ groups, allGroups, customers, canWrite, tenantId, onGroupsUpdate, onCustomersUpdate, onReloadGroups, onError, onSuccess, onGroupClick }: GroupTabProps) {
+  const [showDeleted, setShowDeleted] = useState(false)
   const [showForm, setShowForm]     = useState(false)
   const [editId, setEditId]         = useState<number | null>(null)
   const [form, setForm]             = useState<GroupFormDraft>({ ...EMPTY_GROUP, tenantId })
+  const fe = useFieldErrors(form)
   const [confirmDel, setConfirmDel] = useState<CustomerGroupDef | null>(null)
 
   const counts = useMemo(() => {
@@ -935,28 +968,33 @@ function GroupsTab({ groups, allGroups, customers, canWrite, tenantId, onGroupsU
     return m
   }, [customers, tenantId])
 
-  const normal = groups.filter(g => (g.groupType ?? 'normal') === 'normal')
-  const auto   = groups.filter(g => (g.groupType ?? 'normal') === 'auto')
-    .sort((a, b) => (a.minPurchaseValue ?? 0) - (b.minPurchaseValue ?? 0))
 
-  const openAdd = () => { setEditId(null); setForm({ ...EMPTY_GROUP, tenantId }); setShowForm(true) }
+  const openAdd = () => { setEditId(null); setForm({ ...EMPTY_GROUP, tenantId }); fe.reset(); setShowForm(true) }
   const openEdit = (g: CustomerGroupDef) => {
     setEditId(g.id)
     const { id: _, ...rest } = g
     setForm({ ...rest, groupType: rest.groupType ?? ((rest.minPurchaseValue ?? 0) > 0 ? 'auto' : 'normal') })
+    fe.reset()
     setShowForm(true)
   }
   const closeForm = () => setShowForm(false)
 
   const handleSave = () => {
     const type = form.groupType ?? 'normal'
-    if (type === 'auto' && !(num(form.minPurchaseValue) > 0)) { onError('Auto groups need a minimum purchase value above 0.'); return }
+    if (!fe.validate({
+      name: !form.name.trim() && 'Group name is required.',
+      minPurchaseValue: type === 'auto' && !(num(form.minPurchaseValue) > 0) && 'Auto groups need a minimum purchase value above 0.',
+    })) return
     const payload: GroupFormDraft = { ...form, groupType: type, minPurchaseValue: type === 'auto' ? num(form.minPurchaseValue) : 0 }
     const before = editId !== null ? allGroups.find(g => g.id === editId) : undefined
     const result = editId === null
       ? CustomerService.addGroup(allGroups, payload)
       : CustomerService.updateGroup(allGroups, editId, payload)
-    if (!result.ok) { onError(result.error); return }
+    if (!result.ok) {
+      if (/already exists/i.test(result.error)) fe.setErrors({ name: result.error })
+      else onError(result.error)
+      return
+    }
     onGroupsUpdate(result.data)
     // Renaming a group must carry its customers along, or they end up orphaned
     const newName = payload.name.trim()
@@ -976,72 +1014,106 @@ function GroupsTab({ groups, allGroups, customers, canWrite, tenantId, onGroupsU
     setConfirmDel(null)
   }
 
-  const card = (g: CustomerGroupDef) => {
-    const n = counts.get(g.name) ?? 0
-    const isAuto = (g.groupType ?? 'normal') === 'auto'
-    return (
-      <article key={g.id} className="cu-gcard" style={{ ['--g' as string]: g.color }}>
-        <div className="cu-gcard-head">
-          <span className="cu-gcard-swatch">{isAuto ? <Zap size={15}/> : <Tag size={15}/>}</span>
-          <div className="cu-gcard-title">
-            <h4 title={g.name}>{g.name}</h4>
-            <span className="cu-muted">{isAuto ? 'Auto-assigned' : 'Manual'}</span>
-          </div>
-          {canWrite && (
-            <div className="cu-gcard-actions">
-              <button className="cu-icon-btn" title="Edit" onClick={() => openEdit(g)}><Pencil size={14}/></button>
-              <button className="cu-icon-btn danger" title={n ? 'Reassign customers before deleting' : 'Delete'} disabled={n > 0} onClick={() => setConfirmDel(g)}><Trash2 size={14}/></button>
-            </div>
-          )}
-        </div>
-        {g.description && <p className="cu-gcard-desc" title={g.description}>{g.description}</p>}
-        <dl className="cu-gcard-rules">
-          {isAuto ? (
-            <div><dt>Qualifies at</dt><dd>{inr(g.minPurchaseValue)} billed</dd></div>
-          ) : (<>
-            <div><dt>Payment terms</dt><dd>{g.paymentTerms}</dd></div>
-            <div><dt>Credit limit</dt><dd>{num(g.creditLimit) > 0 ? inr(g.creditLimit) : 'No limit'}</dd></div>
-          </>)}
-        </dl>
-        <button type="button" className="cu-gcard-foot" onClick={() => onGroupClick(g.name)} disabled={n === 0}>
-          <Users size={13}/>
-          <span><strong>{n}</strong> customer{n !== 1 ? 's' : ''}</span>
-          {n > 0 && <span className="cu-gcard-view">View <ChevronRight size={13}/></span>}
-        </button>
-      </article>
-    )
-  }
+  // Same table as Vendors → Groups (app standard)
+  const { sort: grpSort, onSort: onGrpSort } = useTableSort<'name' | 'groupType' | 'paymentTerms' | 'creditLimit' | 'minPurchaseValue' | 'count'>('name', 'asc')
+  const rows = applySortFilter(
+    groups.map(g => ({ ...g, groupType: g.groupType ?? 'normal', count: counts.get(g.name) ?? 0 })),
+    grpSort as SortState<string>,
+    (x, y) => x.name.localeCompare(y.name),
+  )
+
+  const { paged: pagedGroups, pager: pagerGroups } = usePagedRows(rows, 'group')
 
   return (
     <>
-      {groups.length === 0 ? (
-        <div className="cu-empty-state">
-          <span className="cu-empty-icon blue"><Tag size={28}/></span>
-          <h3>No customer groups yet</h3>
-          <p>Groups set default payment terms and credit limits for the customers in them.</p>
-          {canWrite && <button className="cu-btn primary" onClick={openAdd}><Plus size={15}/> Add first group</button>}
-        </div>
-      ) : (<>
-        <div className="cu-groups-head">
-          <div>
-            <h3>Manual groups</h3>
-            <p className="cu-muted">Chosen in the customer form. They set default terms and credit limit.</p>
+      {groups.length === 0 && !showDeleted && (
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '3rem 1rem', gap: '1rem' }}>
+          <div style={{ width: 64, height: 64, borderRadius: '50%', background: '#eff6ff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <Tag size={28} style={{ color: '#3b82f6' }}/>
           </div>
-          {canWrite && <button className="cu-btn primary" onClick={openAdd}><Plus size={15}/> Add group</button>}
-        </div>
-        {normal.length
-          ? <div className="cu-gcards">{normal.map(card)}</div>
-          : <p className="cu-muted cu-groups-none">No manual groups. New customers need one, so add a manual group first.</p>}
-
-        <div className="cu-groups-head">
-          <div>
-            <h3><Zap size={14}/> Auto groups</h3>
-            <p className="cu-muted">Assigned automatically once a customer's total billing reaches the threshold.</p>
+          <div style={{ textAlign: 'center' }}>
+            <div style={{ fontWeight: 700, fontSize: '1.05rem', color: '#1e293b', marginBottom: '0.35rem' }}>No customer groups yet</div>
+            <div style={{ fontSize: '0.82rem', color: '#64748b' }}>Groups set payment terms and credit limits for the customers in them</div>
+          </div>
+          <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', justifyContent: 'center' }}>
+            {canWrite && <button className="coa-btn-primary" onClick={openAdd} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}><Plus size={14}/> Add First Group</button>}
+            <ShowDeletedToggle on={false} onToggle={() => setShowDeleted(true)} noun="customer groups"/>
           </div>
         </div>
-        {auto.length
-          ? <div className="cu-gcards">{auto.map(card)}</div>
-          : <p className="cu-muted cu-groups-none">No auto groups. Add one to tag high-value customers automatically.</p>}
+      )}
+      {showDeleted && (<>
+        <div className="coa-toolbar" style={{ justifyContent: 'flex-end' }}>
+          <ShowDeletedToggle on onToggle={() => setShowDeleted(false)} noun="customer groups"/>
+        </div>
+        <DeletedRecords<CustomerGroupDef>
+          endpoint="/customers/groups" tenantId={tenantId} noun="customer groups" canWrite={canWrite}
+          label={g => g.name}
+          columns={[
+            { label: 'Group Name', render: g => <GroupBadge name={g.name} color={g.color} auto={g.groupType === 'auto'}/> },
+            { label: 'Default Payment Terms', render: g => g.paymentTerms },
+            { label: 'Default Credit Limit', align: 'right', render: g => inr(g.creditLimit) },
+          ]}
+          onRestored={() => onReloadGroups?.()}
+          onSuccess={onSuccess} onError={onError}
+        />
+      </>)}
+      {groups.length > 0 && !showDeleted && (<>
+        <div className="coa-toolbar">
+          <span style={{ fontSize: '0.8rem', color: '#64748b', marginRight: 'auto' }}>{groups.length} group{groups.length !== 1 ? 's' : ''} configured</span>
+          <ShowDeletedToggle on={false} onToggle={() => setShowDeleted(true)} noun="customer groups"/>
+          {canWrite && <button className="coa-btn-primary" onClick={openAdd}><Plus size={14}/> Add Group</button>}
+        </div>
+        <div className="coa-table-wrap">
+          <table className="coa-table">
+            <thead>
+              <tr>
+                <SortTh col="name"             label="Group Name"            sort={grpSort} onSort={onGrpSort}/>
+                <SortTh col="groupType"        label="Type"                  sort={grpSort} onSort={onGrpSort}/>
+                <SortTh col="paymentTerms"     label="Default Payment Terms" sort={grpSort} onSort={onGrpSort}/>
+                <SortTh col="creditLimit"      label="Default Credit Limit"  sort={grpSort} onSort={onGrpSort} align="right"/>
+                <SortTh col="minPurchaseValue" label="Min. Purchase Value"   sort={grpSort} onSort={onGrpSort} align="right"/>
+                <th>Description</th>
+                <SortTh col="count"            label="Customers"             sort={grpSort} onSort={onGrpSort}/>
+                {canWrite && <th style={{ width: 80 }}>Actions</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {pagedGroups.map(g => {
+                const isAuto = g.groupType === 'auto'
+                return (
+                  <tr key={g.id}>
+                    <td><GroupBadge name={g.name} color={g.color} auto={isAuto}/></td>
+                    <td>
+                      <span className="badge" style={{ background: isAuto ? '#fef3c7' : '#f1f5f9', color: isAuto ? '#b45309' : '#475569', border: 'none', fontSize: '0.72rem' }}>
+                        {isAuto ? '⚡ Auto' : 'Manual'}
+                      </span>
+                    </td>
+                    <td style={{ fontSize: '0.8rem', color: '#475569' }}>{isAuto ? '—' : g.paymentTerms}</td>
+                    <td className="coa-bal">{isAuto ? '—' : num(g.creditLimit) > 0 ? inr(g.creditLimit) : 'No limit'}</td>
+                    <td className="coa-bal">{isAuto ? inr(g.minPurchaseValue) : '—'}</td>
+                    <td style={{ fontSize: '0.78rem', color: '#64748b', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={g.description}>{g.description || '—'}</td>
+                    <td>
+                      {g.count > 0
+                        ? <button type="button" className="coa-link-btn" onClick={() => onGroupClick(g.name)} title="Show these customers"
+                            style={{ background: 'none', border: 'none', color: 'var(--bp)', cursor: 'pointer', fontWeight: 600, padding: 0 }}>{g.count}</button>
+                        : <span style={{ color: '#94a3b8' }}>0</span>}
+                    </td>
+                    {canWrite && (
+                      <td>
+                        <div className="coa-actions">
+                          <button className="coa-btn-edit" title="Edit" onClick={() => openEdit(g)}><Pencil size={13}/></button>
+                          <button className="coa-btn-edit" style={{ color: '#dc2626' }} title={g.count ? 'Reassign customers before deleting' : 'Delete'}
+                            disabled={g.count > 0} onClick={() => setConfirmDel(g)}><Trash2 size={13}/></button>
+                        </div>
+                      </td>
+                    )}
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+        {pagerGroups}
       </>)}
 
       {/* Add / Edit group */}
@@ -1056,7 +1128,8 @@ function GroupsTab({ groups, allGroups, customers, canWrite, tenantId, onGroupsU
               <div className="cu-form-grid">
                 <label className="coa-label full">
                   Group name <span className="req">*</span>
-                  <input autoFocus className="coa-input" value={form.name} onChange={e => setForm(p => ({ ...p, name: e.target.value }))} placeholder="e.g. Wholesale"/>
+                  <input maxLength={80} autoFocus className={fe.cls('name', 'coa-input')} value={form.name} onChange={e => setForm(p => ({ ...p, name: e.target.value }))} placeholder="e.g. Wholesale"/>
+                  <FieldError msg={fe.errors.name}/>
                   {editId !== null && (counts.get(allGroups.find(g => g.id === editId)?.name ?? '') ?? 0) > 0 && (
                     <span className="field-hint">Renaming moves its customers to the new name.</span>
                   )}
@@ -1096,8 +1169,9 @@ function GroupsTab({ groups, allGroups, customers, canWrite, tenantId, onGroupsU
                 </>) : (
                   <label className="coa-label full">
                     Minimum total billing (₹) <span className="req">*</span>
-                    <input className="coa-input" type="number" min={1} value={form.minPurchaseValue ?? 0}
+                    <input className={fe.cls('minPurchaseValue', 'coa-input')} type="number" min={1} value={form.minPurchaseValue ?? 0}
                       onChange={e => setForm(p => ({ ...p, minPurchaseValue: Math.max(0, Number(e.target.value) || 0) }))}/>
+                    <FieldError msg={fe.errors.minPurchaseValue}/>
                     <span className="field-hint">Customers whose total invoices reach this amount join this group.</span>
                   </label>
                 )}
@@ -1116,7 +1190,7 @@ function GroupsTab({ groups, allGroups, customers, canWrite, tenantId, onGroupsU
 
                 <label className="coa-label full">
                   Description
-                  <input className="coa-input" value={form.description} onChange={e => setForm(p => ({ ...p, description: e.target.value }))} placeholder="Optional"/>
+                  <input maxLength={2000} className="coa-input" value={form.description} onChange={e => setForm(p => ({ ...p, description: e.target.value }))} placeholder="Optional"/>
                 </label>
               </div>
             </div>
@@ -1136,7 +1210,7 @@ function GroupsTab({ groups, allGroups, customers, canWrite, tenantId, onGroupsU
               <button className="coa-modal-close" onClick={() => setConfirmDel(null)}><X size={16}/></button>
             </div>
             <div className="coa-modal-body">
-              <p style={{ margin: 0 }}>Delete group <strong>{confirmDel.name}</strong>? This cannot be undone.</p>
+              <p style={{ margin: 0 }}>Delete group <strong>{confirmDel.name}</strong>? You can restore it later from <b>Show Deleted</b>.</p>
             </div>
             <div className="coa-modal-footer">
               <button className="cu-btn outline" onClick={() => setConfirmDel(null)}>Cancel</button>

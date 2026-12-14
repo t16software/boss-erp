@@ -2,9 +2,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Plus, Search, Pencil, Armchair, Lock, LockOpen, BusFront, Ban, X, Printer, Mail, FileText } from 'lucide-react'
 import { api } from '../../services/api'
-import { Badge, CodeCell, INR, Modal, Pagination, PAGE_SIZE, ReasonModal, Segmented, errMsg, fmtDateTime, fromLocalInput } from './travelUi'
+import { useFieldErrors, FieldError, EMAIL_RE, isPhone } from '../shared/fieldErrors'
+import { Badge, CodeCell, INR, Modal, Pagination, ReasonModal, Segmented, errMsg, fmtDateTime, fromLocalInput } from './travelUi'
 import { busTicketHtml, printHtml } from './travelDocs'
 import EmailDocumentDialog from '../shared/EmailDocumentDialog'
+import PhoneInput from '../shared/PhoneInput'
+import { usePageSize } from '../shared/tableUtils'
 
 type Stop = { name: string; minutes: number }
 type Route = { id: number; code: string; name: string; origin: string; destination: string; stops: Stop[]; distanceKm: number; defaultFare: number; active: boolean }
@@ -23,6 +26,7 @@ type Props = { canWrite: boolean; fleetOn: boolean; companyName: string; onSucce
 const blankPax = (origin: string) => ({ passengerName: '', passengerPhone: '', passengerEmail: '', boardingPoint: origin, couponCode: '' })
 
 export default function BusSeats({ canWrite, fleetOn, companyName, onSuccess, onError }: Props) {
+  const [pageSize, setPageSize] = usePageSize()
   const [view, setView] = useState<'departures' | 'routes'>('departures')
   const [routes, setRoutes] = useState<Route[]>([])
   const [deps, setDeps] = useState<Departure[]>([])
@@ -46,21 +50,25 @@ export default function BusSeats({ canWrite, fleetOn, companyName, onSuccess, on
   const fDeps = useMemo(() => deps.filter(d => (status === 'All' || d.status === status) && (!q || [d.routeCode, d.routeName, d.vehicleReg ?? ''].some(s => s.toLowerCase().includes(q)))), [deps, status, q])
   const fRoutes = useMemo(() => routes.filter(r => (status === 'All' || (status === 'Active') === r.active) && (!q || [r.code, r.name, r.origin, r.destination].some(s => s.toLowerCase().includes(q)))), [routes, status, q])
   const list = view === 'departures' ? fDeps : fRoutes
-  const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE))
-  const slice = <T,>(l: T[]) => l.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+  const totalPages = Math.max(1, Math.ceil(list.length / pageSize))
+  const slice = <T,>(l: T[]) => l.slice((page - 1) * pageSize, page * pageSize)
 
   // ── Route form ──────────────────────────────────────────────────────────────
   const [rForm, setRForm] = useState<typeof blankRoute | null>(null)
   const [rEdit, setREdit] = useState<number | null>(null)
-  const [rErr, setRErr] = useState(false)
+  const rFe = useFieldErrors(rForm)
   const [saving, setSaving] = useState(false)
   const openRoute = (r?: Route) => {
-    setREdit(r?.id ?? null); setRErr(false)
+    setREdit(r?.id ?? null)
     setRForm(r ? { code: r.code, origin: r.origin, destination: r.destination, name: r.name, distanceKm: String(r.distanceKm || ''), defaultFare: String(r.defaultFare || ''), active: r.active, stops: r.stops.map(s => ({ name: s.name, minutes: String(s.minutes || '') })) } : { ...blankRoute, stops: [] })
   }
   const saveRoute = async () => {
     if (!rForm) return
-    if (!rForm.code.trim() || !rForm.origin.trim() || !rForm.destination.trim()) { setRErr(true); onError('Route code, From and To are required'); return }
+    if (!rFe.validate({
+      code:        !rForm.code.trim() && 'Route code is required.',
+      origin:      !rForm.origin.trim() && 'From is required.',
+      destination: !rForm.destination.trim() && 'To is required.',
+    })) return
     setSaving(true)
     try {
       const body = { ...rForm, stops: rForm.stops.map(s => ({ name: s.name, minutes: Number(s.minutes) || 0 })) }
@@ -72,11 +80,14 @@ export default function BusSeats({ canWrite, fleetOn, companyName, onSuccess, on
 
   // ── New departure ───────────────────────────────────────────────────────────
   const [dForm, setDForm] = useState<{ routeId: string; departureAt: string; vehicleId: string; driverId: string; fare: string; seats: string } | null>(null)
-  const [dErr, setDErr] = useState(false)
+  const dFe = useFieldErrors(dForm)
   const dRoute = routes.find(r => String(r.id) === dForm?.routeId)
   const saveDep = async () => {
     if (!dForm) return
-    if (!dForm.routeId || !dForm.departureAt) { setDErr(true); onError(!dForm.routeId ? 'Choose a route' : 'Departure time is required'); return }
+    if (!dFe.validate({
+      routeId:     !dForm.routeId && 'Choose a route.',
+      departureAt: !dForm.departureAt && 'Departure time is required.',
+    })) return
     setSaving(true)
     try {
       const saved = await api.post<Departure>('/travel/bus-trips', {
@@ -100,10 +111,10 @@ export default function BusSeats({ canWrite, fleetOn, companyName, onSuccess, on
   const [tickets, setTickets] = useState<Ticket[]>([])
   const [picked, setPicked] = useState<number[]>([])
   const [pax, setPax] = useState(blankPax(''))
-  const [paxErr, setPaxErr] = useState(false)
+  const paxFe = useFieldErrors(pax)
   const [cancelTicket, setCancelTicket] = useState<Ticket | null>(null)
   const openSeats = async (d: Departure) => {
-    setSeatDep(d); setPicked([]); setPaxErr(false); setPax(blankPax(d.origin))
+    setSeatDep(d); setPicked([]); paxFe.reset(); setPax(blankPax(d.origin))
     try { setTickets(await api.get<Ticket[]>(`/travel/bus-trips/${d.id}/tickets`)) } catch (e) { onError(errMsg(e, 'Could not load the seat map')) }
   }
   const refreshSeats = async (d: Departure) => {
@@ -111,8 +122,13 @@ export default function BusSeats({ canWrite, fleetOn, companyName, onSuccess, on
     setTickets(t); setDeps(all); setSeatDep(all.find(x => x.id === d.id) ?? d)
   }
   const bookSeats = async () => {
-    if (!seatDep || !picked.length) return
-    if (!pax.passengerName.trim()) { setPaxErr(true); onError('Passenger name is required'); return }
+    if (!seatDep) return
+    if (!paxFe.validate({
+      seats:          !picked.length && 'Pick at least one free seat on the map.',
+      passengerName:  !pax.passengerName.trim() && 'Passenger name is required.',
+      passengerPhone: !!pax.passengerPhone.trim() && !isPhone(pax.passengerPhone.trim()) && 'Enter a 10-digit phone number.',
+      passengerEmail: !!pax.passengerEmail.trim() && !EMAIL_RE.test(pax.passengerEmail.trim()) && 'Enter a valid email address.',
+    })) return
     setBusy(true)
     try {
       const made = await api.post<Ticket[]>(`/travel/bus-trips/${seatDep.id}/book`, { seats: picked, ...pax })
@@ -160,13 +176,13 @@ export default function BusSeats({ canWrite, fleetOn, companyName, onSuccess, on
     <div className="coa-toolbar">
       <div className="coa-search-wrap" style={{ flex: '1 1 180px', minWidth: 140 }}>
         <Search size={14} className="coa-search-icon"/>
-        <input className="coa-search" placeholder={view === 'departures' ? 'Search route or bus…' : 'Search code, route, city…'} value={search} onChange={e => { setSearch(e.target.value); setPage(1) }}/>
+        <input maxLength={100} className="coa-search" placeholder={view === 'departures' ? 'Search route or bus…' : 'Search code, route, city…'} value={search} onChange={e => { setSearch(e.target.value); setPage(1) }}/>
       </div>
       <select className="coa-filter-select" value={status} onChange={e => { setStatus(e.target.value); setPage(1) }}>
         <option value="All">All Statuses</option>
         {(view === 'departures' ? ['Open', 'Closed', 'Departed', 'Cancelled'] : ['Active', 'Inactive']).map(s => <option key={s}>{s}</option>)}
       </select>
-      {canWrite && view === 'departures' && <button className="coa-btn-primary" style={{ flexShrink: 0 }} disabled={!routes.some(r => r.active)} title={routes.some(r => r.active) ? '' : 'Add a route first'} onClick={() => { setDErr(false); setDForm({ routeId: '', departureAt: '', vehicleId: '', driverId: '', fare: '', seats: '' }) }}><Plus size={14}/> New Departure</button>}
+      {canWrite && view === 'departures' && <button className="coa-btn-primary" style={{ flexShrink: 0 }} disabled={!routes.some(r => r.active)} title={routes.some(r => r.active) ? '' : 'Add a route first'} onClick={() => { setDForm({ routeId: '', departureAt: '', vehicleId: '', driverId: '', fare: '', seats: '' }) }}><Plus size={14}/> New Departure</button>}
       {canWrite && view === 'routes' && <button className="coa-btn-primary" style={{ flexShrink: 0 }} onClick={() => openRoute()}><Plus size={14}/> New Route</button>}
     </div>
 
@@ -215,7 +231,7 @@ export default function BusSeats({ canWrite, fleetOn, companyName, onSuccess, on
         </>)}
       </table>
     </div>
-    <Pagination page={page} total={totalPages} count={list.length} noun={view === 'departures' ? 'departure' : 'route'} onPage={setPage}/>
+    <Pagination pageSize={pageSize} onPageSize={setPageSize} page={page} total={totalPages} count={list.length} noun={view === 'departures' ? 'departure' : 'route'} onPage={setPage}/>
 
     {/* Route form */}
     {rForm && (
@@ -224,9 +240,9 @@ export default function BusSeats({ canWrite, fleetOn, companyName, onSuccess, on
         <button className="coa-btn-primary" onClick={() => void saveRoute()} disabled={saving}>{saving ? 'Saving…' : rEdit ? 'Update' : 'Add Route'}</button>
       </>}>
         <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(3,1fr)' }}>
-          <label>Route Code <span className="req">*</span><input value={rForm.code} onChange={e => setRForm({ ...rForm, code: e.target.value.toUpperCase() })} placeholder="MAA-PNY" style={rErr && !rForm.code.trim() ? { borderColor: '#fca5a5' } : undefined}/></label>
-          <label>From <span className="req">*</span><input value={rForm.origin} onChange={e => setRForm({ ...rForm, origin: e.target.value })} placeholder="Chennai (Koyambedu)" style={rErr && !rForm.origin.trim() ? { borderColor: '#fca5a5' } : undefined}/></label>
-          <label>To <span className="req">*</span><input value={rForm.destination} onChange={e => setRForm({ ...rForm, destination: e.target.value })} placeholder="Pondicherry" style={rErr && !rForm.destination.trim() ? { borderColor: '#fca5a5' } : undefined}/></label>
+          <label>Route Code <span className="req">*</span><input maxLength={20} value={rForm.code} onChange={e => setRForm({ ...rForm, code: e.target.value.toUpperCase() })} placeholder="MAA-PNY" className={rFe.cls('code')}/><FieldError msg={rFe.errors.code}/></label>
+          <label>From <span className="req">*</span><input maxLength={120} value={rForm.origin} onChange={e => setRForm({ ...rForm, origin: e.target.value })} placeholder="Chennai (Koyambedu)" className={rFe.cls('origin')}/><FieldError msg={rFe.errors.origin}/></label>
+          <label>To <span className="req">*</span><input maxLength={120} value={rForm.destination} onChange={e => setRForm({ ...rForm, destination: e.target.value })} placeholder="Pondicherry" className={rFe.cls('destination')}/><FieldError msg={rFe.errors.destination}/></label>
           <label>Distance (km)<input type="number" min={0} value={rForm.distanceKm} onChange={e => setRForm({ ...rForm, distanceKm: e.target.value })}/></label>
           <label>Default Fare (₹)<input type="number" min={0} value={rForm.defaultFare} onChange={e => setRForm({ ...rForm, defaultFare: e.target.value })}/></label>
           <label>Status<select value={rForm.active ? 'Active' : 'Inactive'} onChange={e => setRForm({ ...rForm, active: e.target.value === 'Active' })}><option>Active</option><option>Inactive</option></select></label>
@@ -238,7 +254,7 @@ export default function BusSeats({ canWrite, fleetOn, companyName, onSuccess, on
               {rForm.stops.map((s, i) => (
                 <div key={i} className="po-item-row" style={{ flexWrap: 'nowrap', gap: '0.4rem', padding: '0.35rem 0.5rem', borderTop: i ? '1px solid #f1f5f9' : undefined }}>
                   <span style={{ flex: '0 0 22px', fontWeight: 700, color: '#64748b', fontSize: '0.78rem' }}>{i + 1}</span>
-                  <input className="po-item-input" style={{ flex: '2 1 200px' }} placeholder="Stop name" value={s.name} onChange={e => setRForm({ ...rForm, stops: rForm.stops.map((x, j) => j === i ? { ...x, name: e.target.value } : x) })}/>
+                  <input maxLength={120} className="po-item-input" style={{ flex: '2 1 200px' }} placeholder="Stop name" value={s.name} onChange={e => setRForm({ ...rForm, stops: rForm.stops.map((x, j) => j === i ? { ...x, name: e.target.value } : x) })}/>
                   <input className="po-item-input" style={{ flex: '0 0 150px' }} type="number" min={0} placeholder="Minutes from start" value={s.minutes} onChange={e => setRForm({ ...rForm, stops: rForm.stops.map((x, j) => j === i ? { ...x, minutes: e.target.value } : x) })}/>
                   <button type="button" className="coa-btn-edit" style={{ color: '#dc2626' }} onClick={() => setRForm({ ...rForm, stops: rForm.stops.filter((_, j) => j !== i) })}><X size={12}/></button>
                 </div>
@@ -258,10 +274,10 @@ export default function BusSeats({ canWrite, fleetOn, companyName, onSuccess, on
       </>}>
         <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
           <label className="coa-form-full">Route <span className="req">*</span>
-            <select value={dForm.routeId} onChange={e => setDForm({ ...dForm, routeId: e.target.value, fare: '' })} style={dErr && !dForm.routeId ? { borderColor: '#fca5a5' } : undefined}>
+            <select value={dForm.routeId} onChange={e => setDForm({ ...dForm, routeId: e.target.value, fare: '' })} className={dFe.cls('routeId')}>
               <option value="">Choose…</option>{routes.filter(r => r.active).map(r => <option key={r.id} value={r.id}>{r.code} · {r.origin} → {r.destination}</option>)}
-            </select></label>
-          <label>Departure <span className="req">*</span><input type="datetime-local" value={dForm.departureAt} onChange={e => setDForm({ ...dForm, departureAt: e.target.value })} style={dErr && !dForm.departureAt ? { borderColor: '#fca5a5' } : undefined}/></label>
+            </select><FieldError msg={dFe.errors.routeId}/></label>
+          <label>Departure <span className="req">*</span><input type="datetime-local" value={dForm.departureAt} onChange={e => setDForm({ ...dForm, departureAt: e.target.value })} className={dFe.cls('departureAt')}/><FieldError msg={dFe.errors.departureAt}/></label>
           <label>Fare per Seat (₹)<input type="number" min={0} value={dForm.fare} placeholder={dRoute ? String(dRoute.defaultFare) : ''} onChange={e => setDForm({ ...dForm, fare: e.target.value })}/></label>
           {fleetOn ? (<>
             <label>Bus
@@ -301,7 +317,7 @@ export default function BusSeats({ canWrite, fleetOn, companyName, onSuccess, on
                       const seat = (
                         <button key={s} type="button" disabled={taken || !open} className={`trv-seat${taken ? ' taken' : ''}${sel ? ' pick' : ''}`}
                           title={taken ? `Seat ${s} — ${tickets.find(t => t.seatNo === s && t.status === 'Booked')?.passengerName}` : `Seat ${s}`}
-                          onClick={() => setPicked(p => p.includes(s) ? p.filter(x => x !== s) : [...p, s])}>{s}</button>
+                          onClick={() => { setPicked(p => p.includes(s) ? p.filter(x => x !== s) : [...p, s]); paxFe.clear('seats') }}>{s}</button>
                       )
                       return k === (perRow === 4 ? 1 : 0) ? [seat, <span key={`a${s}`}/>] : [seat]
                     })}
@@ -314,15 +330,16 @@ export default function BusSeats({ canWrite, fleetOn, companyName, onSuccess, on
               {open ? (
                 <div className="trv-pax">
                   <b>{picked.length ? `Book seat${picked.length > 1 ? 's' : ''} ${[...picked].sort((a, b) => a - b).join(', ')}` : 'Pick free seats on the map'}</b>
+                  <FieldError msg={paxFe.errors.seats}/>
                   <div className="coa-form-grid" style={{ gridTemplateColumns: '1fr 1fr' }}>
-                    <label>Passenger <span className="req">*</span><input value={pax.passengerName} onChange={e => setPax({ ...pax, passengerName: e.target.value })} style={paxErr && !pax.passengerName.trim() ? { borderColor: '#fca5a5' } : undefined}/></label>
-                    <label>Phone<input value={pax.passengerPhone} onChange={e => setPax({ ...pax, passengerPhone: e.target.value })}/></label>
-                    <label>Email<input value={pax.passengerEmail} onChange={e => setPax({ ...pax, passengerEmail: e.target.value })}/></label>
-                    <label>Coupon<input value={pax.couponCode} placeholder="optional" onChange={e => setPax({ ...pax, couponCode: e.target.value.toUpperCase().replace(/\s+/g, '') })}/></label>
+                    <label>Passenger <span className="req">*</span><input maxLength={120} value={pax.passengerName} onChange={e => setPax({ ...pax, passengerName: e.target.value })} className={paxFe.cls('passengerName')}/><FieldError msg={paxFe.errors.passengerName}/></label>
+                    <label>Phone<PhoneInput className={paxFe.cls('passengerPhone')} value={pax.passengerPhone} onChange={e => setPax({ ...pax, passengerPhone: e.target.value })}/><FieldError msg={paxFe.errors.passengerPhone}/></label>
+                    <label>Email<input maxLength={160} className={paxFe.cls('passengerEmail')} value={pax.passengerEmail} onChange={e => setPax({ ...pax, passengerEmail: e.target.value })}/><FieldError msg={paxFe.errors.passengerEmail}/></label>
+                    <label>Coupon<input maxLength={30} value={pax.couponCode} placeholder="optional" onChange={e => setPax({ ...pax, couponCode: e.target.value.toUpperCase().replace(/\s+/g, '') })}/></label>
                     <label className="coa-form-full">Boarding Point<select value={pax.boardingPoint} onChange={e => setPax({ ...pax, boardingPoint: e.target.value })}>{boarding.map(b => <option key={b}>{b}</option>)}</select></label>
                     {pax.couponCode && coupon && <span className={`trv-disc-hint coa-form-full ${'error' in coupon ? 'bad' : 'ok'}`}>{'error' in coupon ? coupon.error : `✓ ${coupon.label} — ${INR(coupon.discount)} off`}</span>}
                   </div>
-                  <button className="coa-btn-primary" style={{ marginTop: 8, width: '100%', justifyContent: 'center' }} disabled={busy || !picked.length} onClick={() => void bookSeats()}>
+                  <button className="coa-btn-primary" style={{ marginTop: 8, width: '100%', justifyContent: 'center' }} disabled={busy} onClick={() => void bookSeats()}>
                     {busy ? 'Booking…' : picked.length ? `Book ${picked.length} seat${picked.length > 1 ? 's' : ''} · ${INR(picked.length * seatDep.fare - couponOff)}` : 'Book'}
                   </button>
                 </div>

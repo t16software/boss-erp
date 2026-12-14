@@ -198,7 +198,7 @@ export default function TenantControlsPanel({ tenant, summary, baseDomain, onSum
             </div>
             <div className="coa-modal-body tu-form">
               <p style={{ margin: 0, lineHeight: 1.6 }}>All {summary?.total ?? ''} users lose access immediately. Type the organisation code <b>{tenant.code}</b> to confirm.</p>
-              <input className="coa-input" value={delText} onChange={e => setDelText(e.target.value)} placeholder={tenant.code} autoFocus/>
+              <input maxLength={40} className="coa-input" value={delText} onChange={e => setDelText(e.target.value)} placeholder={tenant.code} autoFocus/>
             </div>
             <div className="coa-modal-footer">
               <button className="coa-btn-outline" onClick={() => setDelOpen(false)}>Cancel</button>

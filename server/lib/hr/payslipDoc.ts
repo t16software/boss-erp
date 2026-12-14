@@ -71,7 +71,7 @@ const money = (n: number) => Number(n).toLocaleString('en-IN', { minimumFraction
 /** 2026-12-28 → 28 Dec 2026 */
 const niceDate = (v: unknown) => { const s = v ? sqlDate(v) : ''; if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return s; const [y, m, dd] = s.split('-').map(Number); return `${dd} ${MONTHS[m - 1].slice(0, 3)} ${y}` }
 const lastDayOf = (m: string) => new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0).getDate()
-const safeImg =(u: string) => (/^(data:image\/(png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/=]+|https?:\/\/\S+)$/.test(u) ? u : '')
+const safeImg =(u: string) => (/^(data:image\/(png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/=]+|https?:\/\/[^\s"'<>`]+)$/.test(u) ? u : '')
 
 function inWords(n: number): string {
   const a = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen']

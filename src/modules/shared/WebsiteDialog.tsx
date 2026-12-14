@@ -6,6 +6,8 @@
 import { useEffect, useState } from 'react'
 import { Globe, ExternalLink, Pencil, Sparkles, Link2, ArrowLeft, Check, X, Send } from 'lucide-react'
 import { api } from '../../services/api'
+import { useFieldErrors, FieldError, EMAIL_RE, isPhone, scrollToFirstError } from './fieldErrors'
+import PhoneInput from './PhoneInput'
 
 type Props = {
   canEdit: boolean
@@ -44,6 +46,7 @@ export default function WebsiteDialog({ canEdit, onClose, onSuccess, onError, on
     business: '', pages: ['Home', 'About us', 'Products / Services', 'Contact & map'] as string[],
     domain: '', budget: BUDGETS[4], contactName: '', contactPhone: '', contactEmail: '', notes: '',
   })
+  const fe = useFieldErrors(req)
 
   useEffect(() => {
     api.get<Tenant[]>('/tenants')
@@ -66,7 +69,7 @@ export default function WebsiteDialog({ canEdit, onClose, onSuccess, onError, on
 
   const saveUrl = async () => {
     const clean = normaliseUrl(url)
-    if (!clean) { setUrlError('Enter a web address like www.yourbusiness.com'); return }
+    if (!clean) { setUrlError('Enter a web address like www.yourbusiness.com'); scrollToFirstError(); return }
     setSaving(true)
     try {
       const t = await api.put<Tenant>('/tenants/me/profile', { website: clean })
@@ -77,8 +80,12 @@ export default function WebsiteDialog({ canEdit, onClose, onSuccess, onError, on
   }
 
   const sendRequest = async () => {
-    if (!req.business.trim()) { onError('Tell us briefly what your business does'); return }
-    if (!req.contactPhone.trim() && !req.contactEmail.trim()) { onError('Add a phone number or email so we can reach you'); return }
+    const phone = req.contactPhone.trim(), email = req.contactEmail.trim()
+    if (!fe.validate({
+      business:     !req.business.trim() && 'Tell us briefly what your business does.',
+      contactPhone: !phone && !email ? 'Add a phone number or email so we can reach you.' : !!phone && !isPhone(phone) && 'Enter a 10-digit phone number.',
+      contactEmail: !!email && !EMAIL_RE.test(email) && 'Enter a valid email address.',
+    })) return
     setSaving(true)
     const description = [
       `Website request from ${tenant?.name ?? 'organisation'}`,
@@ -164,10 +171,10 @@ export default function WebsiteDialog({ canEdit, onClose, onSuccess, onError, on
             <>
               <label className="web-field">
                 <span>Website address</span>
-                <input autoFocus value={url} placeholder="www.yourbusiness.com"
+                <input maxLength={255} autoFocus className={urlError ? 'input-error' : undefined} value={url} placeholder="www.yourbusiness.com"
                   onChange={e => { setUrl(e.target.value); setUrlError('') }}
                   onKeyDown={e => { if (e.key === 'Enter') void saveUrl() }}/>
-                {urlError ? <small className="web-err">{urlError}</small> : <small>https:// is added automatically</small>}
+                {urlError ? <small className="web-err field-error">{urlError}</small> : <small>https:// is added automatically</small>}
               </label>
               {normaliseUrl(url) && <p className="web-dlg-muted">Will open: <b>{normaliseUrl(url)}</b></p>}
             </>
@@ -177,9 +184,9 @@ export default function WebsiteDialog({ canEdit, onClose, onSuccess, onError, on
             <div className="web-form">
               <label className="web-field web-span">
                 <span>What does your business do? <i className="req">*</i></span>
-                <input value={req.business} maxLength={200} placeholder="e.g. Office furniture and IT equipment supplier in Chennai"
+                <input className={fe.cls('business')} value={req.business} maxLength={200} placeholder="e.g. Office furniture and IT equipment supplier in Chennai"
                   onChange={e => setReq(r => ({ ...r, business: e.target.value }))}/>
-              </label>
+              <FieldError msg={fe.errors.business}/></label>
               <div className="web-field web-span">
                 <span>Pages you want</span>
                 <div className="web-chips">
@@ -206,12 +213,12 @@ export default function WebsiteDialog({ canEdit, onClose, onSuccess, onError, on
               </label>
               <label className="web-field">
                 <span>Phone <i className="req">*</i></span>
-                <input value={req.contactPhone} maxLength={30} placeholder="+91 …" onChange={e => setReq(r => ({ ...r, contactPhone: e.target.value }))}/>
-              </label>
+                <PhoneInput className={fe.cls('contactPhone')} value={req.contactPhone} onChange={e => setReq(r => ({ ...r, contactPhone: e.target.value }))}/>
+              <FieldError msg={fe.errors.contactPhone}/></label>
               <label className="web-field web-span">
                 <span>Email</span>
-                <input type="email" value={req.contactEmail} maxLength={120} onChange={e => setReq(r => ({ ...r, contactEmail: e.target.value }))}/>
-              </label>
+                <input className={fe.cls('contactEmail')} type="email" value={req.contactEmail} maxLength={120} onChange={e => setReq(r => ({ ...r, contactEmail: e.target.value }))}/>
+              <FieldError msg={fe.errors.contactEmail}/></label>
               <label className="web-field web-span">
                 <span>Anything else?</span>
                 <textarea rows={3} value={req.notes} maxLength={1500} placeholder="Websites you like, colours, features, timeline…" onChange={e => setReq(r => ({ ...r, notes: e.target.value }))}/>
@@ -231,7 +238,7 @@ export default function WebsiteDialog({ canEdit, onClose, onSuccess, onError, on
         <div className="coa-modal-footer">
           {view === 'url' && <>
             <button className="coa-btn-outline" onClick={back}>Cancel</button>
-            <button className="coa-btn-primary" disabled={saving || !url.trim()} onClick={() => void saveUrl()}>{saving ? 'Saving…' : 'Save website'}</button>
+            <button className="coa-btn-primary" disabled={saving} onClick={() => void saveUrl()}>{saving ? 'Saving…' : 'Save website'}</button>
           </>}
           {view === 'request' && <>
             <button className="coa-btn-outline" onClick={back}>Cancel</button>

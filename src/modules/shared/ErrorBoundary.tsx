@@ -1,13 +1,16 @@
 /**
  * Catches a crash while drawing the screen, reports it to the platform error log and shows a
  * way back instead of a blank page.
+ *
+ * `inPage`: used around each page inside the app frame — a crash in one module shows a card in
+ * the page area while the sidebar and top bar keep working (moving to another page clears it).
  */
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { reportError } from '../../services/errorReporter'
 
 type State = { error: Error | null }
 
-export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
+export class ErrorBoundary extends Component<{ children: ReactNode; inPage?: boolean }, State> {
   state: State = { error: null }
 
   static getDerivedStateFromError(error: Error): State { return { error } }
@@ -18,6 +21,19 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
 
   render() {
     if (!this.state.error) return this.props.children
+    if (this.props.inPage) return (
+      <div className="err-boundary err-boundary--page" role="alert">
+        <div className="err-boundary-card">
+          <h1>This page couldn't be shown</h1>
+          <p>Something went wrong while drawing this screen. It has been reported to the support team — the rest of the app still works and your saved work is safe.</p>
+          <div className="err-boundary-actions">
+            <button type="button" className="err-btn-primary" onClick={() => this.setState({ error: null })}>Try again</button>
+            <button type="button" className="err-btn" onClick={() => window.location.reload()}>Reload page</button>
+          </div>
+          <details><summary>Technical details</summary><pre>{this.state.error.message}</pre></details>
+        </div>
+      </div>
+    )
     return (
       <div className="err-boundary" role="alert">
         <div className="err-boundary-card">

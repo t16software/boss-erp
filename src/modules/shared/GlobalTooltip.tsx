@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
-type Tip = { text: string; x: number; y: number; below: boolean; right?: boolean }
+type Tip = { text: string; x: number; y: number; below: boolean }
 
 const SHOW_DELAY = 350
 const GAP = 8
@@ -22,12 +22,15 @@ function adoptTitle(el: Element) {
   if (!hasName) el.setAttribute('aria-label', t)
 }
 
+/** Sidebar menu (and its collapsed-rail flyout): no tooltips — titles are still adopted so no native box shows */
+const NO_TIP_ZONE = '.sidebar, .nav-rail-flyout'
+
 /** Nearest element (self or ancestor) that carries a tooltip */
 function tipTarget(start: EventTarget | null): Element | null {
   for (let el = start as Element | null; el && el !== document.body; el = el.parentElement) {
     if (!(el instanceof Element)) return null
     if (el.hasAttribute('title')) adoptTitle(el)
-    if (el.getAttribute('data-tip')) return el
+    if (el.getAttribute('data-tip')) return el.closest(NO_TIP_ZONE) ? null : el
   }
   return null
 }
@@ -48,10 +51,6 @@ export default function GlobalTooltip({ enabled }: { enabled: boolean }) {
       // up over whatever the tap opened and stay — touch screens get no hover labels
       if (window.matchMedia('(hover: none)').matches) return
       const r = el.getBoundingClientRect()
-      // Beside the collapsed sidebar (icon rail) the label sits to the right of the icon
-      if (el.closest('.app-shell.sidebar-collapsed .sidebar')) {
-        setTip({ text, x: r.right + GAP + 2, y: r.top + r.height / 2, below: false, right: true }); return
-      }
       const below = r.top < 44
       setTip({ text, x: r.left + r.width / 2, y: below ? r.bottom + GAP : r.top - GAP, below })
     }
@@ -93,7 +92,7 @@ export default function GlobalTooltip({ enabled }: { enabled: boolean }) {
   const bubble = useRef<HTMLDivElement>(null)
   const [shift, setShift] = useState(0)
   useEffect(() => {
-    if (!tip || !bubble.current || tip.right) { setShift(0); return }
+    if (!tip || !bubble.current) { setShift(0); return }
     const w = bubble.current.offsetWidth
     const left = tip.x - w / 2, right = tip.x + w / 2
     setShift(left < 8 ? 8 - left : right > window.innerWidth - 8 ? window.innerWidth - 8 - right : 0)
@@ -101,7 +100,7 @@ export default function GlobalTooltip({ enabled }: { enabled: boolean }) {
 
   if (!tip) return null
   return createPortal(
-    <div ref={bubble} role="tooltip" className={`app-tooltip${tip.right ? ' right' : tip.below ? ' below' : ''}`}
+    <div ref={bubble} role="tooltip" className={`app-tooltip${tip.below ? ' below' : ''}`}
       style={{ left: tip.x + shift, top: tip.y, ['--arrow-shift' as string]: `${-shift}px` }}>
       {tip.text}
     </div>,

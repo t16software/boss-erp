@@ -3,6 +3,7 @@ import type { FormEvent } from 'react'
 import { Eye, EyeOff, ArrowRight, Lock, KeyRound } from 'lucide-react'
 import type { AppUser } from '../../types'
 import { api, setToken } from '../../services/api'
+import { useFieldErrors } from '../shared/fieldErrors'
 
 type Props = {
   user: AppUser
@@ -20,14 +21,16 @@ export default function SetPasswordPage({ user, tempPassword, onDone, onLogout }
   const [showPwd, setShowPwd] = useState(false)
   const [error, setError]     = useState('')
   const [saving, setSaving]   = useState(false)
+  const fe = useFieldErrors({ current, newPwd, confirm })
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
     setError('')
-    if (!current)               { setError('Enter the temporary password you were given.'); return }
-    if (newPwd.length < 8)      { setError('New password must be at least 8 characters.'); return }
-    if (newPwd !== confirm)     { setError('Passwords do not match.'); return }
-    if (newPwd === current)     { setError('Choose a password different from the temporary one.'); return }
+    if (!fe.validate({
+      current: !current && 'Enter the temporary password you were given.',
+      newPwd:  newPwd.length < 8 ? 'New password must be at least 8 characters.' : newPwd === current && 'Choose a password different from the temporary one.',
+      confirm: !!newPwd && newPwd !== confirm && 'Passwords do not match.',
+    })) return
     setSaving(true)
     try {
       const res = await api.post<{ ok: boolean; token: string }>('/users/me/password', { currentPassword: current, newPassword: newPwd })
@@ -40,18 +43,18 @@ export default function SetPasswordPage({ user, tempPassword, onDone, onLogout }
     }
   }
 
-  const pwdInput = (id: string, label: string, value: string, set: (v: string) => void, autoComplete: string) => (
+  const pwdInput = (id: string, key: string, label: string, value: string, set: (v: string) => void, autoComplete: string) => (
     <div className="lp-field">
       <label className="lp-label" htmlFor={id}>{label}</label>
       <div className="lp-input-wrap">
         <span className="lp-input-icon"><Lock size={15} /></span>
-        <input
+        <input maxLength={128}
           id={id}
           type={showPwd ? 'text' : 'password'}
           autoComplete={autoComplete}
           value={value}
           onChange={e => { set(e.target.value); setError('') }}
-          className="lp-input lp-input--pwd"
+          className={`lp-input lp-input--pwd${fe.errors[key] ? ' lp-input--error input-error' : ''}`}
           required
         />
         <button type="button" className="lp-pwd-toggle" onClick={() => setShowPwd(v => !v)} tabIndex={-1}
@@ -59,6 +62,7 @@ export default function SetPasswordPage({ user, tempPassword, onDone, onLogout }
           {showPwd ? <EyeOff size={15}/> : <Eye size={15}/>}
         </button>
       </div>
+      {fe.errors[key] && <span className="ob-field-error">{fe.errors[key]}</span>}
     </div>
   )
 
@@ -74,9 +78,9 @@ export default function SetPasswordPage({ user, tempPassword, onDone, onLogout }
           </div>
 
           <form className="lp-form" onSubmit={handleSubmit} noValidate>
-            {!tempPassword && pwdInput('sp-current', 'Temporary password', current, setCurrent, 'current-password')}
-            {pwdInput('sp-new', 'New password (min. 8 characters)', newPwd, setNewPwd, 'new-password')}
-            {pwdInput('sp-confirm', 'Confirm new password', confirm, setConfirm, 'new-password')}
+            {!tempPassword && pwdInput('sp-current', 'current', 'Temporary password', current, setCurrent, 'current-password')}
+            {pwdInput('sp-new', 'newPwd', 'New password (min. 8 characters)', newPwd, setNewPwd, 'new-password')}
+            {pwdInput('sp-confirm', 'confirm', 'Confirm new password', confirm, setConfirm, 'new-password')}
 
             {error && <div className="lp-error" role="alert">{error}</div>}
 

@@ -10,6 +10,8 @@ import {
 } from 'lucide-react'
 import type { SupportTicket, TicketStatus, TicketPriority } from '../../types'
 import { api } from '../../services/api'
+import { useFieldErrors, FieldError } from '../shared/fieldErrors'
+import { usePagedRows } from '../shared/tableUtils'
 
 type Props = {
   canWrite: boolean
@@ -61,6 +63,7 @@ export default function SupportPage({ canWrite, isPlatform = false, onSuccess, o
   const [filterStatus, setFilterStatus] = useState<TicketStatus | 'All'>('All')
   const [showModal, setShowModal] = useState(false)
   const [draft, setDraft]       = useState(blank())
+  const fe = useFieldErrors(draft)
   const [replyText, setReplyText] = useState('')
   const [busy, setBusy]         = useState(false)
 
@@ -86,13 +89,18 @@ export default function SupportPage({ canWrite, isPlatform = false, onSuccess, o
     return matchSearch && matchStatus
   })
 
+  const { paged, pager } = usePagedRows(filtered, 'ticket')
+
   const openCount     = tickets.filter(t => t.status === 'Open').length
   const inProgCount   = tickets.filter(t => t.status === 'In Progress').length
   const resolvedCount = tickets.filter(t => t.status === 'Resolved').length
   const closedCount   = tickets.filter(t => t.status === 'Closed').length
 
   const handleCreate = async () => {
-    if (!draft.subject.trim() || !draft.description.trim() || busy) return
+    if (busy || !fe.validate({
+      subject:     !draft.subject.trim() && 'Subject is required.',
+      description: !draft.description.trim() && 'Describe the issue.',
+    })) return
     setBusy(true)
     try {
       const t = await api.post<Ticket>('/support/tickets', draft)
@@ -195,7 +203,7 @@ export default function SupportPage({ canWrite, isPlatform = false, onSuccess, o
             {/* Reply box — only if not closed/resolved */}
             {(canWrite || isPlatform) && ticket.status !== 'Closed' && (
               <div className="support-reply-box">
-                <textarea
+                <textarea maxLength={2000}
                   className="support-reply-input"
                   placeholder={isPlatform ? 'Reply to the customer…' : ticket.status === 'Resolved' ? 'Still need help? Reply to reopen this ticket…' : 'Type your follow-up message…'}
                   rows={3}
@@ -245,14 +253,14 @@ export default function SupportPage({ canWrite, isPlatform = false, onSuccess, o
       <div className="coa-toolbar">
         <div className="coa-search-wrap">
           <Search size={14} className="coa-search-icon"/>
-          <input className="coa-search" placeholder="Search tickets…" value={search} onChange={e => setSearch(e.target.value)}/>
+          <input maxLength={100} className="coa-search" placeholder="Search tickets…" value={search} onChange={e => setSearch(e.target.value)}/>
         </div>
         <select value={filterStatus} onChange={e => setFilterStatus(e.target.value as TicketStatus | 'All')}>
           <option value="All">All Statuses</option>
           {STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
         </select>
         {canWrite && (
-          <button className="coa-btn-primary" type="button" onClick={() => setShowModal(true)}>
+          <button className="coa-btn-primary" type="button" onClick={() => { fe.reset(); setShowModal(true) }}>
             <Plus size={14}/> New Ticket
           </button>
         )}
@@ -272,7 +280,7 @@ export default function SupportPage({ canWrite, isPlatform = false, onSuccess, o
               ? <tr><td colSpan={isPlatform ? 8 : 7} style={{ textAlign: 'center', padding: '2rem', color: '#94a3b8' }}>
                   {loading ? 'Loading tickets…' : tickets.length === 0 ? 'No tickets yet. Need help? Click "New Ticket" and our support team will reply here.' : 'No tickets match your search.'}
                 </td></tr>
-              : filtered.map(t => (
+              : paged.map(t => (
                   <tr key={t.id} style={{ cursor: 'pointer' }} onClick={() => setDetail(t)}>
                     <td><span className="support-ticket-no">{t.ticketNo}</span></td>
                     {isPlatform && <td>{t.tenantName}</td>}
@@ -292,6 +300,7 @@ export default function SupportPage({ canWrite, isPlatform = false, onSuccess, o
           </tbody>
         </table>
       </div>
+      {pager}
 
       {/* New Ticket Modal */}
       {showModal && (
@@ -303,14 +312,16 @@ export default function SupportPage({ canWrite, isPlatform = false, onSuccess, o
             </div>
             <div className="coa-modal-body">
               <div className="coa-form-full">
-                <label>Subject *</label>
+                <label>Subject <span className="req">*</span></label>
                 <input
+                  className={fe.cls('subject')}
                   type="text"
                   placeholder="Brief description of the issue"
                   value={draft.subject}
                   onChange={e => setDraft(p => ({ ...p, subject: e.target.value }))}
                   maxLength={200}
                 />
+                <FieldError msg={fe.errors.subject}/>
               </div>
               <div className="coa-form-grid">
                 <div>
@@ -327,15 +338,16 @@ export default function SupportPage({ canWrite, isPlatform = false, onSuccess, o
                 </div>
               </div>
               <div className="coa-form-full">
-                <label>Description *</label>
+                <label>Description <span className="req">*</span></label>
                 <textarea
-                  className="support-textarea"
+                  className={fe.cls('description', 'support-textarea')}
                   placeholder="Describe the issue in detail — steps to reproduce, expected vs actual behaviour, error messages..."
                   rows={5}
                   value={draft.description}
                   maxLength={5000}
                   onChange={e => setDraft(p => ({ ...p, description: e.target.value }))}
                 />
+                <FieldError msg={fe.errors.description}/>
               </div>
             </div>
             <div className="coa-modal-footer">
@@ -343,7 +355,7 @@ export default function SupportPage({ canWrite, isPlatform = false, onSuccess, o
               <button
                 type="button"
                 className="coa-btn-primary"
-                disabled={!draft.subject.trim() || !draft.description.trim() || busy}
+                disabled={busy}
                 onClick={() => void handleCreate()}
               >
                 <Send size={13}/> Submit Ticket

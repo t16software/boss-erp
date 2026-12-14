@@ -2,13 +2,10 @@
 import { api } from '../../services/api'
 import {
   Plus, Pencil, Trash2, X, Search, Clock,
-  ChevronLeft, ChevronRight, BarChart2,
+  ChevronLeft, ChevronRight,
   Warehouse, Store, Package, Truck,
-  Layers, LayoutGrid,
-  Box, Map as MapIcon, MapPin,
+  Map as MapIcon, MapPin,
 } from 'lucide-react'
-
-const PAGE_SIZE = 15
 
 function pageNums(cur: number, total: number): (number | '…')[] {
   if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1)
@@ -29,7 +26,8 @@ import type {
 } from '../../types'
 import ActivityLogViewer from '../shared/ActivityLogViewer'
 import { logActivity, buildSummary } from '../../services/activity-log'
-import { useTableSort, applySortFilter, SortTh } from '../shared/tableUtils'
+import { useTableSort, applySortFilter, SortTh, usePageSize, RowsSelect } from '../shared/tableUtils'
+import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 
 type LocType = StockLocation['type']
 const LOC_TYPES: LocType[] = ['Warehouse', 'Store', 'Godown', 'Transit']
@@ -60,13 +58,6 @@ const ZONE_COLORS: Record<ZoneType, { bg: string; color: string }> = {
 
 type WHTab = 'locations' | 'zones' | 'aisles' | 'racks' | 'bins'
 
-const WH_TABS: { key: WHTab; label: string; icon: React.ReactNode }[] = [
-  { key: 'locations', label: 'Locations',  icon: <Warehouse size={14}/> },
-  { key: 'zones',     label: 'Zones',      icon: <MapIcon size={14}/> },
-  { key: 'aisles',    label: 'Aisles',     icon: <LayoutGrid size={14}/> },
-  { key: 'racks',     label: 'Racks',      icon: <Layers size={14}/> },
-  { key: 'bins',      label: 'Bins',       icon: <Box size={14}/> },
-]
 
 const StatusBadge = ({ active }: { active: boolean }) =>
   active
@@ -88,6 +79,7 @@ interface Props {
 }
 
 export default function WarehousePage({ data, onDirectUpdate, canWrite, tenantId, onError, onSuccess, activeTab = 'locations', onTabChange }: Props) {
+  const [pageSize, setPageSize] = usePageSize()
   const tab = activeTab
   const setTab = (t: WHTab) => onTabChange?.(t)
   const [search, setSearch] = useState('')
@@ -97,11 +89,10 @@ export default function WarehousePage({ data, onDirectUpdate, canWrite, tenantId
   const [showForm, setShowForm] = useState(false)
   const [editId, setEditId] = useState<number | null>(null)
   const [form, setForm] = useState<Record<string, string | number>>({})
-  const [formErrors, setFormErrors] = useState<Record<string, boolean>>({})
+  const fe = useFieldErrors(form)
   const [deleteId, setDeleteId] = useState<number | null>(null)
   const [logItem, setLogItem] = useState<{ id: number; code: string } | null>(null)
   const [page, setPage] = useState(1)
-  const [showSummary, setShowSummary] = useState(true)
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [filterC, setFilterC] = useState('')  // locationId for cross-tab drill-down from Locations tab
 
@@ -120,30 +111,30 @@ export default function WarehousePage({ data, onDirectUpdate, canWrite, tenantId
 
   const setF = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     setForm(p => ({ ...p, [k]: e.target.value }))
-    setFormErrors(p => ({ ...p, [k]: false }))
   }
 
   const openCreate = () => {
-    setEditId(null); setForm({ status: 'Active' }); setFormErrors({}); setShowForm(true)
+    setEditId(null); setForm({ status: 'Active' }); fe.reset(); setShowForm(true)
   }
   const openEdit = (row: Record<string, unknown>) => {
     const safe: Record<string, string | number> = {}
     for (const [k, v] of Object.entries(row)) {
       if (typeof v === 'string' || typeof v === 'number') safe[k] = v
     }
-    setEditId(safe.id as number); setForm(safe); setFormErrors({}); setShowForm(true)
+    setEditId(safe.id as number); setForm(safe); fe.reset(); setShowForm(true)
   }
 
   const save = useCallback(async () => {
     const code = String(form.code ?? '').trim()
     const name = String(form.name ?? '').trim()
-    const errs: Record<string, boolean> = { code: !code, name: !name }
-    if (tab === 'zones'  && !form.locationId) errs.locationId = true
-    if (tab === 'aisles' && !form.zoneId)     errs.zoneId = true
-    if (tab === 'racks'  && !form.aisleId)    errs.aisleId = true
-    if (tab === 'bins'   && !form.rackId)     errs.rackId = true
-    setFormErrors(errs)
-    if (Object.values(errs).some(Boolean)) return
+    if (!fe.validate({
+      code:       !code && 'Code is required.',
+      name:       !name && 'Name is required.',
+      locationId: tab === 'zones'  && !form.locationId && 'Select a location.',
+      zoneId:     tab === 'aisles' && !form.zoneId     && 'Select a zone.',
+      aisleId:    tab === 'racks'  && !form.aisleId    && 'Select an aisle.',
+      rackId:     tab === 'bins'   && !form.rackId     && 'Select a rack.',
+    })) return
 
     try {
       let newData: InventoryData
@@ -300,12 +291,12 @@ export default function WarehousePage({ data, onDirectUpdate, canWrite, tenantId
   const sortedRacks  = useMemo(() => applySortFilter(filteredRacks,  rackSort  as import('../shared/tableUtils').SortState<string>, (a, b) => a.code.localeCompare(b.code)), [filteredRacks,  rackSort])
   const sortedBins   = useMemo(() => applySortFilter(filteredBins,   binSort   as import('../shared/tableUtils').SortState<string>, (a, b) => a.code.localeCompare(b.code)), [filteredBins,   binSort])
 
-  const totalPages = Math.max(1, Math.ceil(activeFiltered.length / PAGE_SIZE))
-  const pagedLocs   = useMemo(() => sortedLocs.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),   [sortedLocs, page])
-  const pagedZones  = useMemo(() => sortedZones.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),  [sortedZones, page])
-  const pagedAisles = useMemo(() => sortedAisles.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [sortedAisles, page])
-  const pagedRacks  = useMemo(() => sortedRacks.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),  [sortedRacks, page])
-  const pagedBins   = useMemo(() => sortedBins.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),   [sortedBins, page])
+  const totalPages = Math.max(1, Math.ceil(activeFiltered.length / pageSize))
+  const pagedLocs   = useMemo(() => sortedLocs.slice((page - 1) * pageSize, page * pageSize),   [sortedLocs, page, pageSize])
+  const pagedZones  = useMemo(() => sortedZones.slice((page - 1) * pageSize, page * pageSize),  [sortedZones, page, pageSize])
+  const pagedAisles = useMemo(() => sortedAisles.slice((page - 1) * pageSize, page * pageSize), [sortedAisles, page, pageSize])
+  const pagedRacks  = useMemo(() => sortedRacks.slice((page - 1) * pageSize, page * pageSize),  [sortedRacks, page, pageSize])
+  const pagedBins   = useMemo(() => sortedBins.slice((page - 1) * pageSize, page * pageSize),   [sortedBins, page, pageSize])
 
   const tabLabel = tab === 'locations' ? 'location' : tab === 'zones' ? 'zone' : tab === 'aisles' ? 'aisle' : tab === 'racks' ? 'rack' : 'bin'
 
@@ -322,6 +313,7 @@ export default function WarehousePage({ data, onDirectUpdate, canWrite, tenantId
 
   const Pagination = () => (
     <div className="coa-pagination">
+      <RowsSelect value={pageSize} onChange={n => { setPageSize(n); setPage(1) }}/>
       <span className="coa-pagination-info">Page {page} of {totalPages} · {activeFiltered.length} {tabLabel}{activeFiltered.length !== 1 ? 's' : ''}</span>
       <div className="coa-pagination-controls">
         <button className="coa-pg-btn" onClick={() => setPage(1)} disabled={page === 1} title="First">«</button>
@@ -346,24 +338,8 @@ export default function WarehousePage({ data, onDirectUpdate, canWrite, tenantId
 
   return (
     <div className="coa-page">
-      <div className="coa-tab-nav" style={{ marginBottom: showSummary && data.locations.length > 0 ? '0.15rem' : '0.5rem', alignItems: 'center' }}>
-        {WH_TABS.map(t => (
-          <button key={t.key} className={`coa-tab-btn ${tab === t.key ? 'active' : ''}`} onClick={() => switchTab(t.key)} style={{ display:'flex', alignItems:'center', gap:'0.3rem' }}>
-            {t.icon}{t.label}
-          </button>
-        ))}
-        {data.locations.length > 0 && (
-        <span
-          onClick={() => setShowSummary(v => !v)}
-          title={showSummary ? 'Hide summary' : 'Show summary'}
-          style={{ marginLeft: 'auto', flexShrink: 0, cursor: 'pointer', display: 'flex', alignItems: 'center', padding: '0 4px', color: showSummary ? '#4f46e5' : '#cbd5e1' }}
-        >
-          <BarChart2 size={15} strokeWidth={2.5}/>
-        </span>
-        )}
-      </div>
 
-      {showSummary && data.locations.length > 0 && (
+      {data.locations.length > 0 && (
         <div className="summary-strip" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '3px 12px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 6, marginBottom: '0.2rem' }}>
           <span style={{ fontSize: '0.7rem', fontWeight: 600, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.06em', whiteSpace: 'nowrap', flexShrink: 0 }}>Summary</span>
           <span style={{ width: 1, height: 12, background: '#e2e8f0', flexShrink: 0 }}/>
@@ -425,7 +401,7 @@ export default function WarehousePage({ data, onDirectUpdate, canWrite, tenantId
       {data.locations.length > 0 && <div className="coa-toolbar" style={{ flexWrap:'wrap' }}>
         <div className="coa-search-wrap" style={{ flex:'1 1 180px', minWidth:140 }}>
           <Search size={14} className="coa-search-icon"/>
-          <input className="coa-search" placeholder="Search code, name…" value={search} onChange={e => setSearch(e.target.value)}/>
+          <input maxLength={100} className="coa-search" placeholder="Search code, name…" value={search} onChange={e => setSearch(e.target.value)}/>
         </div>
         {tab === 'zones' && <><select className="coa-filter-select" value={filterB} onChange={e => setFilterB(e.target.value)}><option value="">All Locations</option>{data.locations.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}</select><select className="coa-filter-select" value={filterA} onChange={e => setFilterA(e.target.value)}><option value="">All Zone Types</option>{ZONE_TYPES.map(t => <option key={t} value={t}>{t}</option>)}</select></>}
         {tab === 'aisles' && <><select className="coa-filter-select" value={filterB} onChange={e => { setFilterB(e.target.value); setFilterC('') }}><option value="">All Zones</option>{data.zones.map(z => <option key={z.id} value={z.id}>{z.name}</option>)}</select><select className="coa-filter-select" value={filterA} onChange={e => setFilterA(e.target.value)}><option value="">All Aisle Types</option>{AISLE_TYPES.map(t => <option key={t} value={t}>{t}</option>)}</select>{filterC && <span style={{ display:'inline-flex', alignItems:'center', gap:4, fontSize:'0.78rem', color:'#4f46e5', background:'#ede9fe', padding:'2px 8px', borderRadius:20, fontWeight:500, whiteSpace:'nowrap' }}><MapIcon size={11}/>{locMap.get(Number(filterC))?.name ?? 'Location'}<button onClick={() => setFilterC('')} style={{ background:'none', border:'none', padding:0, cursor:'pointer', color:'#7c3aed', display:'flex', alignItems:'center' }}><X size={11}/></button></span>}</>}
@@ -605,41 +581,41 @@ export default function WarehousePage({ data, onDirectUpdate, canWrite, tenantId
             </div>
             <div className="coa-modal-body">
               <div className="coa-form-grid" style={{ gridTemplateColumns:'1fr 1fr' }}>
-                <label>Code <span className="req">*</span><input value={String(form.code ?? '')} onChange={setF('code')} placeholder="e.g. WH-01" style={formErrors.code ? { borderColor:'#ef4444' } : undefined}/></label>
-                <label>Name <span className="req">*</span><input value={String(form.name ?? '')} onChange={setF('name')} placeholder="Display name" style={formErrors.name ? { borderColor:'#ef4444' } : undefined}/></label>
+                <label>Code <span className="req">*</span><input maxLength={20} value={String(form.code ?? '')} onChange={setF('code')} placeholder="e.g. WH-01" className={fe.cls('code')}/><FieldError msg={fe.errors.code}/></label>
+                <label>Name <span className="req">*</span><input maxLength={80} value={String(form.name ?? '')} onChange={setF('name')} placeholder="Display name" className={fe.cls('name')}/><FieldError msg={fe.errors.name}/></label>
               </div>
               {tab === 'locations' && (
                 <div className="coa-form-grid" style={{ gridTemplateColumns:'1fr 1fr', marginTop:'0.75rem' }}>
                   <label>Type<select value={String(form.type ?? 'Warehouse')} onChange={setF('type')}>{LOC_TYPES.map(t => <option key={t} value={t}>{t}</option>)}</select></label>
                   <label>Status<select value={String(form.status ?? 'Active')} onChange={setF('status')}>{STATUSES.map(s => <option key={s} value={s}>{s}</option>)}</select></label>
-                  <label style={{ gridColumn:'span 2' }}>Address<input value={String(form.address ?? '')} onChange={setF('address')} placeholder="Street, City, State, PIN"/></label>
+                  <label style={{ gridColumn:'span 2' }}>Address<input maxLength={2000} value={String(form.address ?? '')} onChange={setF('address')} placeholder="Street, City, State, PIN"/></label>
                 </div>
               )}
               {tab === 'zones' && (
                 <div className="coa-form-grid" style={{ gridTemplateColumns:'1fr 1fr', marginTop:'0.75rem' }}>
-                  <label>Location <span className="req">*</span><select value={String(form.locationId ?? '')} onChange={setF('locationId')} style={formErrors.locationId ? { borderColor:'#ef4444' } : undefined}><option value="">— Select Location —</option>{data.locations.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
+                  <label>Location <span className="req">*</span><select value={String(form.locationId ?? '')} onChange={setF('locationId')} className={fe.cls('locationId')}><option value="">— Select Location —</option>{data.locations.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}</select><FieldError msg={fe.errors.locationId}/></label>
                   <label>Zone Type<select value={String(form.zoneType ?? 'Standard')} onChange={setF('zoneType')}>{ZONE_TYPES.map(t => <option key={t} value={t}>{t}</option>)}</select></label>
                   <label>Status<select value={String(form.status ?? 'Active')} onChange={setF('status')}>{STATUSES.map(s => <option key={s} value={s}>{s}</option>)}</select></label>
-                  <label style={{ gridColumn:'span 2' }}>Description<input value={String(form.description ?? '')} onChange={setF('description')} placeholder="Optional"/></label>
+                  <label style={{ gridColumn:'span 2' }}>Description<input maxLength={2000} value={String(form.description ?? '')} onChange={setF('description')} placeholder="Optional"/></label>
                 </div>
               )}
               {tab === 'aisles' && (
                 <div className="coa-form-grid" style={{ gridTemplateColumns:'1fr 1fr', marginTop:'0.75rem' }}>
-                  <label>Zone <span className="req">*</span><select value={String(form.zoneId ?? '')} onChange={setF('zoneId')} style={formErrors.zoneId ? { borderColor:'#ef4444' } : undefined}><option value="">— Select Zone —</option>{data.zones.map(z => <option key={z.id} value={z.id}>{z.name} ({locMap.get(z.locationId)?.name ?? '?'})</option>)}</select></label>
+                  <label>Zone <span className="req">*</span><select value={String(form.zoneId ?? '')} onChange={setF('zoneId')} className={fe.cls('zoneId')}><option value="">— Select Zone —</option>{data.zones.map(z => <option key={z.id} value={z.id}>{z.name} ({locMap.get(z.locationId)?.name ?? '?'})</option>)}</select><FieldError msg={fe.errors.zoneId}/></label>
                   <label>Aisle Type<select value={String(form.aisleType ?? 'Walking')} onChange={setF('aisleType')}>{AISLE_TYPES.map(t => <option key={t} value={t}>{t}</option>)}</select></label>
                   <label>Status<select value={String(form.status ?? 'Active')} onChange={setF('status')}>{STATUSES.map(s => <option key={s} value={s}>{s}</option>)}</select></label>
                 </div>
               )}
               {tab === 'racks' && (
                 <div className="coa-form-grid" style={{ gridTemplateColumns:'1fr 1fr', marginTop:'0.75rem' }}>
-                  <label>Aisle <span className="req">*</span><select value={String(form.aisleId ?? '')} onChange={setF('aisleId')} style={formErrors.aisleId ? { borderColor:'#ef4444' } : undefined}><option value="">— Select Aisle —</option>{data.aisles.map(a => <option key={a.id} value={a.id}>{a.name} ({zoneMap.get(a.zoneId)?.name ?? '?'})</option>)}</select></label>
+                  <label>Aisle <span className="req">*</span><select value={String(form.aisleId ?? '')} onChange={setF('aisleId')} className={fe.cls('aisleId')}><option value="">— Select Aisle —</option>{data.aisles.map(a => <option key={a.id} value={a.id}>{a.name} ({zoneMap.get(a.zoneId)?.name ?? '?'})</option>)}</select><FieldError msg={fe.errors.aisleId}/></label>
                   <label>Shelf Levels<input type="number" min={1} max={20} value={String(form.levels ?? 1)} onChange={setF('levels')}/></label>
                   <label>Status<select value={String(form.status ?? 'Active')} onChange={setF('status')}>{STATUSES.map(s => <option key={s} value={s}>{s}</option>)}</select></label>
                 </div>
               )}
               {tab === 'bins' && (
                 <div className="coa-form-grid" style={{ gridTemplateColumns:'1fr 1fr', marginTop:'0.75rem' }}>
-                  <label>Rack <span className="req">*</span><select value={String(form.rackId ?? '')} onChange={setF('rackId')} style={formErrors.rackId ? { borderColor:'#ef4444' } : undefined}><option value="">— Select Rack —</option>{data.racks.map(r => <option key={r.id} value={r.id}>{r.name} ({aisleMap.get(r.aisleId)?.name ?? '?'})</option>)}</select></label>
+                  <label>Rack <span className="req">*</span><select value={String(form.rackId ?? '')} onChange={setF('rackId')} className={fe.cls('rackId')}><option value="">— Select Rack —</option>{data.racks.map(r => <option key={r.id} value={r.id}>{r.name} ({aisleMap.get(r.aisleId)?.name ?? '?'})</option>)}</select><FieldError msg={fe.errors.rackId}/></label>
                   <label>Capacity (units)<input type="number" min={0} value={String(form.capacity ?? 0)} onChange={setF('capacity')}/></label>
                   <label>Status<select value={String(form.status ?? 'Active')} onChange={setF('status')}>{STATUSES.map(s => <option key={s} value={s}>{s}</option>)}</select></label>
                 </div>

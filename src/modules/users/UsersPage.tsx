@@ -1,10 +1,10 @@
 import { useState, useMemo, useEffect } from 'react'
 import { Plus, Search, Pencil, Trash2, ChevronLeft, ChevronRight, X, Users, Eye, EyeOff } from 'lucide-react'
-import type { AppUser, Role } from '../../types'
+import type { AppUser, Branch, Role } from '../../types'
 import * as UserService from '../../services/user.service'
-import { BusinessControlTabs } from '../shared/businessControl'
-
-const PAGE_SIZE = 10
+import { useFieldErrors, FieldError, EMAIL_RE } from '../shared/fieldErrors'
+import { multiBranch } from '../../services/branchScope'
+import { usePageSize, RowsSelect } from '../shared/tableUtils'
 
 function pageNums(cur: number, total: number): (number | '…')[] {
   if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1)
@@ -35,6 +35,8 @@ const EMPTY_FORM: FormDraft = {
 
 type Props = {
   users: AppUser[]
+  /** The organisation's branches — every user works in one */
+  branches?: Branch[]
   onUpdate: (users: AppUser[]) => void
   /** Called when creating a new user — receives form including password */
   onAdd?: (form: FormDraft) => Promise<void>
@@ -45,7 +47,10 @@ type Props = {
   onSuccess: (msg: string) => void
 }
 
-export default function UsersPage({ users, onUpdate, onAdd, canWrite, tenantId, currentUserRole, onError, onSuccess }: Props) {
+export default function UsersPage({ users, branches = [], onUpdate, onAdd, canWrite, tenantId, currentUserRole, onError, onSuccess }: Props) {
+  const [pageSize, setPageSize] = usePageSize()
+  const mainBranch = branches.find(b => b.isMain)?.code ?? branches[0]?.code ?? ''
+  const branchName = (code?: string) => branches.find(b => b.code === code)?.name ?? code ?? '—'
   const isSuperAdmin = currentUserRole === 'Super Admin'
   // Roles the current user is allowed to assign
   const assignableRoles: Role[] = isSuperAdmin
@@ -58,6 +63,7 @@ export default function UsersPage({ users, onUpdate, onAdd, canWrite, tenantId, 
   const [showForm, setShowForm]       = useState(false)
   const [editId, setEditId]           = useState<number | null>(null)
   const [form, setForm]               = useState<FormDraft>({ ...EMPTY_FORM, tenantId })
+  const fe = useFieldErrors(form)
   const [confirmDelete, setConfirmDelete] = useState<AppUser | null>(null)
   const [saving, setSaving]           = useState(false)
   const [showPw, setShowPw]           = useState(false)
@@ -77,43 +83,51 @@ export default function UsersPage({ users, onUpdate, onAdd, canWrite, tenantId, 
     ).sort((a, b) => a.name.localeCompare(b.name))
   }, [tenanted, search, roleFilter, statusFilter])
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
-  const paged = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
+  const paged = filtered.slice((page - 1) * pageSize, page * pageSize)
 
   const openAdd = () => {
     setEditId(null)
-    setForm({ ...EMPTY_FORM, tenantId })
+    setForm({ ...EMPTY_FORM, tenantId, branchCode: mainBranch })
+    fe.reset()
     setShowForm(true)
   }
 
   const openEdit = (u: AppUser) => {
     setEditId(u.id)
-    setForm({ name: u.name, email: u.email, role: u.role, tenantId: u.tenantId, status: u.status })
+    setForm({ name: u.name, email: u.email, role: u.role, tenantId: u.tenantId, status: u.status, branchCode: u.branchCode || mainBranch })
+    fe.reset()
     setShowForm(true)
   }
 
   const closeForm = () => { setShowForm(false); setShowPw(false) }
 
   const handleSave = async () => {
+    if (!fe.validate({
+      name:     !form.name.trim() && 'Full name is required.',
+      email:    !form.email.trim() ? 'Email is required.' : !EMAIL_RE.test(form.email.trim()) && 'Enter a valid email address.',
+      password: editId === null && (!form.password || form.password.length < 8) && 'Password must be at least 8 characters.',
+    })) return
+    const fail = (msg: string) => {
+      if (/already (registered|exists)/i.test(msg)) fe.setErrors({ email: msg })
+      else onError(msg)
+    }
     if (editId === null) {
       // ── Add new user ─────────────────────────────────────────────
-      if (!form.password || form.password.length < 8) {
-        onError('Password must be at least 8 characters'); return
-      }
       setSaving(true)
       try {
         await onAdd?.(form)
         onSuccess(`User "${form.name}" added`)
         closeForm()
       } catch (err) {
-        onError(err instanceof Error ? err.message : 'Failed to add user')
+        fail(err instanceof Error ? err.message : 'Failed to add user')
       } finally {
         setSaving(false)
       }
     } else {
       // ── Edit existing user ───────────────────────────────────────
       const result = UserService.updateUser(users, editId, form)
-      if (!result.ok) { onError(result.error); return }
+      if (!result.ok) { fail(result.error); return }
       onUpdate(result.data)
       onSuccess(`User "${form.name}" updated`)
       closeForm()
@@ -139,7 +153,6 @@ export default function UsersPage({ users, onUpdate, onAdd, canWrite, tenantId, 
 
   return (
     <div className="coa-page">
-      <BusinessControlTabs/>
       {/* ── Summary bar ──────────────────────────────────────────────── */}
       <div className="summary-strip" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '3px 12px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 6, marginBottom: '0.2rem' }}>
         <span style={{ fontSize: '0.7rem', fontWeight: 600, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.06em', whiteSpace: 'nowrap', flexShrink: 0 }}>Summary</span>
@@ -159,7 +172,7 @@ export default function UsersPage({ users, onUpdate, onAdd, canWrite, tenantId, 
       <div className="coa-toolbar">
         <div className="coa-search-wrap">
           <Search size={14} className="coa-search-icon" />
-          <input
+          <input maxLength={100}
             className="coa-search"
             placeholder="Search name, email, role…"
             value={search}
@@ -198,6 +211,7 @@ export default function UsersPage({ users, onUpdate, onAdd, canWrite, tenantId, 
               <th>Name</th>
               <th>Email</th>
               <th>Role</th>
+              <th>Branch</th>
               <th>Status</th>
               <th>Last Login</th>
               {canWrite && <th style={{ width: 96 }}>Actions</th>}
@@ -206,7 +220,7 @@ export default function UsersPage({ users, onUpdate, onAdd, canWrite, tenantId, 
           <tbody>
             {paged.length === 0 ? (
               <tr>
-                <td colSpan={canWrite ? 6 : 5} className="coa-empty-row">
+                <td colSpan={canWrite ? 7 : 6} className="coa-empty-row">
                   <Users size={28} style={{ opacity: 0.3, marginBottom: 6 }} /><br />No users found.
                 </td>
               </tr>
@@ -215,6 +229,7 @@ export default function UsersPage({ users, onUpdate, onAdd, canWrite, tenantId, 
                 <td style={{ fontWeight: 500 }}>{u.name}</td>
                 <td style={{ color: '#475569' }}>{u.email}</td>
                 <td><span className={ROLE_BADGE_CLASS[u.role]}>{u.role}</span></td>
+                <td style={{ fontSize: '0.8rem', color: '#475569' }} title={branchName(u.branchCode)}>{u.branchCode || '—'}</td>
                 <td>
                   {canWrite ? (
                     <button
@@ -254,6 +269,7 @@ export default function UsersPage({ users, onUpdate, onAdd, canWrite, tenantId, 
 
       {/* ── Pagination ─────────────────────────────────────────────── */}
       <div className="coa-pagination">
+        <RowsSelect value={pageSize} onChange={n => { setPageSize(n); setPage(1) }}/>
         <span className="coa-pagination-info">
           Page {page} of {totalPages} · {filtered.length} user{filtered.length !== 1 ? 's' : ''}
         </span>
@@ -287,24 +303,36 @@ export default function UsersPage({ users, onUpdate, onAdd, canWrite, tenantId, 
               <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
                 <label>
                   Full Name <span className="req">*</span>
-                  <input value={form.name} onChange={e => set('name', e.target.value)} placeholder="User's full name" />
-                </label>
+                  <input maxLength={120} className={fe.cls('name')} value={form.name} onChange={e => set('name', e.target.value)} placeholder="User's full name" />
+                <FieldError msg={fe.errors.name}/></label>
                 <label>
                   Email <span className="req">*</span>
-                  <input
+                  <input maxLength={120} className={fe.cls('email')}
                     type="email"
                     value={form.email}
                     onChange={e => set('email', e.target.value)}
                     placeholder="user@domain.com"
                     disabled={editId !== null}
                   />
-                </label>
+                <FieldError msg={fe.errors.email}/></label>
                 <label>
                   Role
                   <select value={form.role} onChange={e => set('role', e.target.value as Role)}>
                     {assignableRoles.map(r => <option key={r}>{r}</option>)}
                   </select>
                 </label>
+                {multiBranch() && (<label>
+                  Branch <span className="req">*</span>
+                  <select value={form.branchCode || mainBranch} onChange={e => set('branchCode', e.target.value)}>
+                    {branches.filter(b => b.status === 'Active' || b.code === form.branchCode).map(b =>
+                      <option key={b.code} value={b.code}>{b.code} — {b.name}{b.isMain ? ' (Main)' : ''}</option>)}
+                  </select>
+                  <span className="field-hint">
+                    {form.role === 'Admin' || form.role === 'Super Admin'
+                      ? 'Admins see every branch; new records go to this branch unless they pick another.'
+                      : 'This user only sees and creates records of this branch.'}
+                  </span>
+                </label>)}
                 <label>
                   Status
                   <select value={form.status} onChange={e => set('status', e.target.value as AppUser['status'])}>
@@ -316,7 +344,7 @@ export default function UsersPage({ users, onUpdate, onAdd, canWrite, tenantId, 
                   <label className="coa-form-full">
                     Password <span className="req">*</span>
                     <div style={{ position: 'relative' }}>
-                      <input
+                      <input maxLength={128} className={fe.cls('password')}
                         type={showPw ? 'text' : 'password'}
                         value={form.password ?? ''}
                         onChange={e => set('password', e.target.value)}
@@ -332,7 +360,7 @@ export default function UsersPage({ users, onUpdate, onAdd, canWrite, tenantId, 
                         {showPw ? <EyeOff size={15} /> : <Eye size={15} />}
                       </button>
                     </div>
-                  </label>
+                  <FieldError msg={fe.errors.password}/></label>
                 )}
               </div>
             </div>

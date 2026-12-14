@@ -4,7 +4,8 @@
  */
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import { X, Maximize2, Minimize2, ArrowLeft, ChevronLeft, ChevronRight } from 'lucide-react'
-import { pageNums } from '../shared/tableUtils'
+import { pageNums, RowsSelect } from '../shared/tableUtils'
+import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 
 export const PAGE_SIZE = 10
 export const INR = (n: number | string | null | undefined) => `₹${(Number(n) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -35,9 +36,14 @@ export const CodeCell = ({ code, name, strike }: { code: string; name?: ReactNod
   </div>
 )
 
-export function Pagination({ page, total, count, noun, onPage }: { page: number; total: number; count: number; noun: string; onPage: (p: number) => void }) {
+export function Pagination({ page, total, count, noun, onPage, pageSize, onPageSize }: {
+  page: number; total: number; count: number; noun: string; onPage: (p: number) => void
+  /** Rows per page — shows the standard Rows selector (changing it goes back to page 1) */
+  pageSize?: number; onPageSize?: (n: number) => void
+}) {
   return (
     <div className="coa-pagination">
+      {pageSize !== undefined && onPageSize && <RowsSelect value={pageSize} onChange={n => { onPageSize(n); onPage(1) }}/>}
       <span className="coa-pagination-info">Page {page} of {total} · {count} {noun}{count !== 1 ? 's' : ''}</span>
       <div className="coa-pagination-controls">
         <button className="coa-pg-btn" onClick={() => onPage(1)} disabled={page === 1} title="First">«</button>
@@ -92,15 +98,17 @@ export function ReasonModal({ title, message, busy, onClose, onConfirm, confirmL
   title: string; message: ReactNode; busy?: boolean; onClose: () => void; onConfirm: (reason: string) => void; confirmLabel?: string
 }) {
   const [reason, setReason] = useState('')
+  const fe = useFieldErrors({ reason })
   return (
     <Modal title={title} width={420} onClose={() => !busy && onClose()} zIndex={1050} footer={<>
       <button className="coa-btn-outline" onClick={onClose} disabled={busy}>Back</button>
-      <button className="coa-btn-danger" disabled={busy || !reason.trim()} onClick={() => onConfirm(reason.trim())}>{busy ? 'Saving…' : confirmLabel}</button>
+      <button className="coa-btn-danger" disabled={busy} onClick={() => { if (fe.validate({ reason: !reason.trim() && 'Give a reason.' })) onConfirm(reason.trim()) }}>{busy ? 'Saving…' : confirmLabel}</button>
     </>}>
       <p style={{ fontSize: '0.86rem', color: '#475569', marginTop: 0 }}>{message}</p>
       <div className="coa-form-grid" style={{ gridTemplateColumns: '1fr' }}>
         <label className="coa-form-full">Reason <span className="req">*</span>
-          <input autoFocus value={reason} onChange={e => setReason(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && reason.trim()) onConfirm(reason.trim()) }} placeholder="e.g. Customer changed plans"/>
+          <input maxLength={300} autoFocus className={fe.cls('reason')} value={reason} onChange={e => setReason(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && fe.validate({ reason: !reason.trim() && 'Give a reason.' })) onConfirm(reason.trim()) }} placeholder="e.g. Customer changed plans"/>
+          <FieldError msg={fe.errors.reason}/>
         </label>
       </div>
     </Modal>
@@ -136,7 +144,7 @@ export function DiscountPicker({ value, onChange, hint }: { value: DiscountValue
         }}>
           <option value="none">No discount</option><option value="pct">% off</option><option value="flat">₹ off</option><option value="coupon">Coupon code</option>
         </select>
-        {mode === 'coupon' && <input value={value.couponCode} placeholder="e.g. DIWALI10" onChange={e => onChange({ ...value, couponCode: e.target.value.toUpperCase().replace(/\s+/g, '') })}/>}
+        {mode === 'coupon' && <input maxLength={30} value={value.couponCode} placeholder="e.g. DIWALI10" onChange={e => onChange({ ...value, couponCode: e.target.value.toUpperCase().replace(/\s+/g, '') })}/>}
         {(mode === 'pct' || mode === 'flat') && <input type="number" min={0} max={mode === 'pct' ? 100 : undefined} value={value.discountValue} placeholder={mode === 'pct' ? '10' : '500'} onChange={e => onChange({ ...value, discountValue: e.target.value })}/>}
         {hint && <span className="trv-disc-hint">{hint}</span>}
       </div>
@@ -149,17 +157,18 @@ export function CancelModal({ title, message, advance, busy, onClose, onConfirm 
   title: string; message: ReactNode; advance: number; busy?: boolean; onClose: () => void; onConfirm: (reason: string, charge: number) => void
 }) {
   const [reason, setReason] = useState('')
+  const fe = useFieldErrors({ reason })
   const [charge, setCharge] = useState('')
   const c = Math.max(0, Number(charge) || 0)
   return (
     <Modal title={title} width={460} onClose={() => !busy && onClose()} zIndex={1050} footer={<>
       <button className="coa-btn-outline" onClick={onClose} disabled={busy}>Back</button>
-      <button className="coa-btn-danger" disabled={busy || !reason.trim()} onClick={() => onConfirm(reason.trim(), c)}>{busy ? 'Saving…' : 'Cancel Booking'}</button>
+      <button className="coa-btn-danger" disabled={busy} onClick={() => { if (fe.validate({ reason: !reason.trim() && 'Give a reason.' })) onConfirm(reason.trim(), c) }}>{busy ? 'Saving…' : 'Cancel Booking'}</button>
     </>}>
       <p style={{ fontSize: '0.86rem', color: '#475569', marginTop: 0 }}>{message}</p>
       <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
         <label className="coa-form-full">Reason <span className="req">*</span>
-          <input autoFocus value={reason} onChange={e => setReason(e.target.value)} placeholder="e.g. Customer changed plans"/></label>
+          <input maxLength={300} autoFocus className={fe.cls('reason')} value={reason} onChange={e => setReason(e.target.value)} placeholder="e.g. Customer changed plans"/><FieldError msg={fe.errors.reason}/></label>
         <label>Cancellation Charge (₹)<input type="number" min={0} value={charge} onChange={e => setCharge(e.target.value)} placeholder="0"/></label>
         <div className="trv-refund"><span>Advance {INR(advance)}</span><b>Refund {INR(Math.max(0, advance - c))}</b>{c > advance && <small>Charge exceeds the advance by {INR(c - advance)} — bill it as an invoice.</small>}</div>
       </div>

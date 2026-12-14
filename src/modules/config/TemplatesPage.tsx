@@ -15,7 +15,6 @@ import { api, getToken } from '../../services/api'
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? '/api'
 import { InvoiceSheet, brandingFromTemplate, sheetVars, clearInvoiceBranding, type InvoiceSheetData, type BrandingKind } from '../print/InvoiceSheet'
 import '../print/CreateLetterPage.css'
-import { BusinessControlTabs } from '../shared/businessControl'
 
 
 type Props = {
@@ -449,7 +448,6 @@ export default function TemplatesPage({ canWrite }: Props) {
 
   return (
     <div className="module-card">
-      <BusinessControlTabs/>
 
       <div className="tpl-cards-area">
         <div className="tpl-cards-header">

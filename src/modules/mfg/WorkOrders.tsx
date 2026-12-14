@@ -2,14 +2,17 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Plus, Search, ArrowLeft, Play, PackageMinus, CheckCircle2, Ban, Pencil, AlertTriangle, Save } from 'lucide-react'
 import { api } from '../../services/api'
-import { Badge, CodeCell, INR, Modal, Pagination, PAGE_SIZE, Segmented, errMsg, fmtDate } from '../travel/travelUi'
+import { useFieldErrors, FieldError } from '../shared/fieldErrors'
+import { Badge, CodeCell, INR, Modal, Pagination, Segmented, errMsg, fmtDate } from '../travel/travelUi'
 import { n, qtyFmt, type BomRow, type WoDetail, type WoOp, type WorkOrder, type WoStatus } from './mfgTypes'
+import { usePageSize } from '../shared/tableUtils'
 
 type Props = { canWrite: boolean; openId: number | null; setOpenId: (id: number | null) => void; onSuccess: (m: string) => void; onError: (m: string) => void }
 type Filter = 'open' | WoStatus | 'all'
 const today = () => new Date().toISOString().slice(0, 10)
 
 export default function WorkOrders({ canWrite, openId, setOpenId, onSuccess, onError }: Props) {
+  const [pageSize, setPageSize] = usePageSize()
   const [rows, setRows] = useState<WorkOrder[]>([])
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState<Filter>('open')
@@ -30,14 +33,14 @@ export default function WorkOrders({ canWrite, openId, setOpenId, onSuccess, onE
     return rows.filter(r => (filter === 'all' || (filter === 'open' ? ['Planned', 'Released', 'In Progress'].includes(r.status) : r.status === filter))
       && (!q || [r.woNo, r.productName, r.productCode, r.reference].some(v => (v ?? '').toLowerCase().includes(q))))
   }, [rows, filter, search])
-  const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE))
+  const totalPages = Math.max(1, Math.ceil(list.length / pageSize))
 
   if (openId) return <OrderDetail id={openId} canWrite={canWrite} onBack={() => setOpenId(null)} onSuccess={onSuccess} onError={onError}/>
 
   return (<>
     <div className="coa-toolbar" style={{ flexWrap: 'wrap' }}>
       <Segmented value={filter} onChange={setFilter} options={[{ key: 'open', label: 'Open', count: counts.open }, { key: 'In Progress', label: 'In progress', count: counts['In Progress'] }, { key: 'Completed', label: 'Completed', count: counts.Completed }, { key: 'all', label: 'All' }]}/>
-      <div className="coa-search-wrap" style={{ flex: '1 1 180px', minWidth: 140 }}><Search size={14} className="coa-search-icon"/><input className="coa-search" placeholder="Search order, product, reference…" value={search} onChange={e => setSearch(e.target.value)}/></div>
+      <div className="coa-search-wrap" style={{ flex: '1 1 180px', minWidth: 140 }}><Search size={14} className="coa-search-icon"/><input maxLength={100} className="coa-search" placeholder="Search order, product, reference…" value={search} onChange={e => setSearch(e.target.value)}/></div>
       {canWrite && <button className="coa-btn-primary" style={{ flexShrink: 0 }} onClick={() => setCreating(true)}><Plus size={14}/> New Work Order</button>}
     </div>
     <div className="coa-table-wrap">
@@ -45,7 +48,7 @@ export default function WorkOrders({ canWrite, openId, setOpenId, onSuccess, onE
         <thead><tr><th>Order</th><th>Product</th><th style={{ textAlign: 'right' }}>Quantity</th><th>Schedule</th><th style={{ textAlign: 'right' }}>Cost / Unit</th><th style={{ textAlign: 'center' }}>Priority</th><th style={{ textAlign: 'center' }}>Status</th></tr></thead>
         <tbody>
           {list.length === 0 && <tr><td colSpan={7} className="coa-empty-row">{loading ? 'Loading…' : rows.length ? 'No orders match.' : 'No work orders yet — create one, or let Planning suggest them.'}</td></tr>}
-          {list.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map(w => (
+          {list.slice((page - 1) * pageSize, page * pageSize).map(w => (
             <tr key={w.id} style={{ cursor: 'pointer' }} onClick={() => setOpenId(w.id)}>
               <td><CodeCell code={w.woNo} name={w.reference || (w.source === 'MRP' ? 'From the plan' : '')}/></td>
               <td><b style={{ fontSize: '0.84rem' }}>{w.productName}</b><div style={{ fontSize: '0.72rem', color: '#94a3b8' }}>{w.productCode} · {w.bomNo} v{w.bomVersion}</div></td>
@@ -59,7 +62,7 @@ export default function WorkOrders({ canWrite, openId, setOpenId, onSuccess, onE
         </tbody>
       </table>
     </div>
-    <Pagination page={page} total={totalPages} count={list.length} noun="work order" onPage={setPage}/>
+    <Pagination pageSize={pageSize} onPageSize={setPageSize} page={page} total={totalPages} count={list.length} noun="work order" onPage={setPage}/>
     {creating && <NewOrder onClose={() => setCreating(false)} onCreated={async (id, no) => { setCreating(false); onSuccess(`${no} created`); await load(); setOpenId(id) }} onError={onError}/>}
   </>)
 }
@@ -68,10 +71,15 @@ function NewOrder({ onClose, onCreated, onError }: { onClose: () => void; onCrea
   const [boms, setBoms] = useState<BomRow[]>([])
   const [f, setF] = useState({ bomId: '', qty: '', plannedStart: today(), plannedEnd: '', priority: 'Normal', reference: '', notes: '' })
   const [busy, setBusy] = useState(false)
+  const fe = useFieldErrors(f)
   useEffect(() => { api.get<BomRow[]>('/mfg/boms').then(b => setBoms(b.filter(x => x.status === 'Active'))).catch(e => onError(errMsg(e, 'Could not load BOMs'))) }, [onError])
   const bom = boms.find(b => String(b.id) === f.bomId)
   const save = async () => {
-    if (!bom || !(Number(f.qty) > 0)) { onError(!bom ? 'Choose what to make' : 'Enter the quantity'); return }
+    if (!fe.validate({
+      bomId:      !bom && 'Choose what to make.',
+      qty:        !(Number(f.qty) > 0) && 'Enter the quantity.',
+      plannedEnd: !!f.plannedEnd && !!f.plannedStart && f.plannedEnd < f.plannedStart && 'Due date cannot be before the planned start.',
+    }) || !bom) return
     setBusy(true)
     try { const r = await api.post<{ id: number; woNo: string }>('/mfg/work-orders', { productId: bom.productId, bomId: bom.id, qty: Number(f.qty), plannedStart: f.plannedStart, plannedEnd: f.plannedEnd || null, priority: f.priority, reference: f.reference, notes: f.notes }); await onCreated(r.id, r.woNo) }
     catch (e) { onError(errMsg(e, 'Could not create the order')) } finally { setBusy(false) }
@@ -83,16 +91,16 @@ function NewOrder({ onClose, onCreated, onError }: { onClose: () => void; onCrea
     </>}>
       <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
         <label className="coa-form-full">Product to make <span className="req">*</span>
-          <select value={f.bomId} onChange={e => setF({ ...f, bomId: e.target.value })}>
+          <select className={fe.cls('bomId')} value={f.bomId} onChange={e => setF({ ...f, bomId: e.target.value })}>
             <option value="">Choose…</option>
             {boms.map(b => <option key={b.id} value={b.id}>{b.productName} — {b.bomNo} v{b.version}{b.isDefault ? '' : ' (alternate)'}</option>)}
           </select>
-        </label>
-        <label>Quantity <span className="req">*</span><input type="number" min={0} value={f.qty} onChange={e => setF({ ...f, qty: e.target.value })} placeholder={bom ? `in ${bom.productUnit}` : ''}/></label>
+        <FieldError msg={fe.errors.bomId}/></label>
+        <label>Quantity <span className="req">*</span><input className={fe.cls('qty')} type="number" min={0} value={f.qty} onChange={e => setF({ ...f, qty: e.target.value })} placeholder={bom ? `in ${bom.productUnit}` : ''}/><FieldError msg={fe.errors.qty}/></label>
         <label>Priority<select value={f.priority} onChange={e => setF({ ...f, priority: e.target.value })}>{['Low', 'Normal', 'High', 'Urgent'].map(p => <option key={p}>{p}</option>)}</select></label>
         <label>Planned Start<input type="date" value={f.plannedStart} onChange={e => setF({ ...f, plannedStart: e.target.value })}/></label>
-        <label>Due By<input type="date" value={f.plannedEnd} min={f.plannedStart} onChange={e => setF({ ...f, plannedEnd: e.target.value })}/></label>
-        <label className="coa-form-full">Reference<input value={f.reference} onChange={e => setF({ ...f, reference: e.target.value })} placeholder="Customer order, showroom stock…"/></label>
+        <label>Due By<input className={fe.cls('plannedEnd')} type="date" value={f.plannedEnd} min={f.plannedStart} onChange={e => setF({ ...f, plannedEnd: e.target.value })}/><FieldError msg={fe.errors.plannedEnd}/></label>
+        <label className="coa-form-full">Reference<input maxLength={80} value={f.reference} onChange={e => setF({ ...f, reference: e.target.value })} placeholder="Customer order, showroom stock…"/></label>
       </div>
       {bom?.cost && Number(f.qty) > 0 && <p className="trv-help" style={{ marginTop: 10 }}>Standard cost {INR(bom.cost.perUnit)} a unit → about <b>{INR(bom.cost.perUnit * Number(f.qty))}</b> for {f.qty}. Materials and job cards are taken from {bom.bomNo}.</p>}
       {boms.length === 0 && <p className="trv-help" style={{ marginTop: 10 }}>No active bill of materials yet — create one under Bills of Materials first.</p>}
@@ -111,6 +119,8 @@ function OrderDetail({ id, canWrite, onBack, onSuccess, onError }: { id: number;
   const [complete, setComplete] = useState<{ date: string; good: string; rejected: string; returns: Record<number, string> } | null>(null)
   const [confirmCancel, setConfirmCancel] = useState(false)
   const [edit, setEdit] = useState<{ qty: string; plannedStart: string; plannedEnd: string; priority: string; reference: string } | null>(null)
+  const cFe = useFieldErrors(complete)
+  const eFe = useFieldErrors(edit)
 
   if (!w) return <p className="trv-help">Loading…</p>
   const open = ['Planned', 'Released', 'In Progress'].includes(w.status)
@@ -215,15 +225,18 @@ function OrderDetail({ id, canWrite, onBack, onSuccess, onError }: { id: number;
     {complete && (
       <Modal title={`Complete · ${w.woNo}`} width={640} onClose={() => !busy && setComplete(null)} footer={<>
         <button className="coa-btn-outline" onClick={() => setComplete(null)} disabled={!!busy}>Cancel</button>
-        <button className="coa-btn-primary" disabled={!!busy} onClick={() => void act('complete', async () => {
+        <button className="coa-btn-primary" disabled={!!busy} onClick={() => cFe.validate({
+          good:     !(Number(complete.good) >= 0) || complete.good === '' ? 'Enter the good quantity.' : Number(complete.good) + (Number(complete.rejected) || 0) <= 0 && 'Enter the good or rejected quantity.',
+          rejected: Number(complete.rejected) < 0 && 'Cannot be negative.',
+        }) && void act('complete', async () => {
           const r = await api.post<{ unitCost: number; voucher: string }>(`/mfg/work-orders/${id}/complete`, { date: complete.date, qtyGood: Number(complete.good), qtyRejected: Number(complete.rejected) || 0,
             returns: Object.entries(complete.returns).map(([mid, q]) => ({ materialId: Number(mid), qty: Number(q) || 0 })).filter(x => x.qty > 0) })
           setComplete(null); return `${w.woNo} completed — ${INR(r.unitCost)} a unit, posted ${r.voucher}`
         })}>{busy === 'complete' ? 'Posting…' : 'Complete & Receive Stock'}</button>
       </>}>
         <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(3,1fr)' }}>
-          <label>Good Quantity <span className="req">*</span><input type="number" min={0} step="any" value={complete.good} onChange={e => setComplete({ ...complete, good: e.target.value })}/></label>
-          <label>Rejected<input type="number" min={0} step="any" value={complete.rejected} onChange={e => setComplete({ ...complete, rejected: e.target.value })}/></label>
+          <label>Good Quantity <span className="req">*</span><input className={cFe.cls('good')} type="number" min={0} step="any" value={complete.good} onChange={e => setComplete({ ...complete, good: e.target.value })}/><FieldError msg={cFe.errors.good}/></label>
+          <label>Rejected<input className={cFe.cls('rejected')} type="number" min={0} step="any" value={complete.rejected} onChange={e => setComplete({ ...complete, rejected: e.target.value })}/><FieldError msg={cFe.errors.rejected}/></label>
           <label>Date<input type="date" value={complete.date} onChange={e => setComplete({ ...complete, date: e.target.value })}/></label>
         </div>
         <div className="mfg-sec" style={{ marginTop: 14 }}>Unused material back to stock (optional)</div>
@@ -246,14 +259,17 @@ function OrderDetail({ id, canWrite, onBack, onSuccess, onError }: { id: number;
     {edit && (
       <Modal title={`Edit ${w.woNo}`} width={520} onClose={() => setEdit(null)} footer={<>
         <button className="coa-btn-outline" onClick={() => setEdit(null)}>Cancel</button>
-        <button className="coa-btn-primary" onClick={() => void act('edit', async () => { await api.put(`/mfg/work-orders/${id}`, { ...edit, qty: Number(edit.qty), plannedStart: edit.plannedStart || null, plannedEnd: edit.plannedEnd || null }); setEdit(null); return 'Work order updated' })}><Save size={14}/> Save</button>
+        <button className="coa-btn-primary" onClick={() => eFe.validate({
+          qty:        !(Number(edit.qty) > 0) && 'Enter the quantity.',
+          plannedEnd: !!edit.plannedEnd && !!edit.plannedStart && edit.plannedEnd < edit.plannedStart && 'Due date cannot be before the planned start.',
+        }) && void act('edit', async () => { await api.put(`/mfg/work-orders/${id}`, { ...edit, qty: Number(edit.qty), plannedStart: edit.plannedStart || null, plannedEnd: edit.plannedEnd || null }); setEdit(null); return 'Work order updated' })}><Save size={14}/> Save</button>
       </>}>
         <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
-          <label>Quantity<input type="number" min={0} value={edit.qty} onChange={e => setEdit({ ...edit, qty: e.target.value })}/></label>
+          <label>Quantity <span className="req">*</span><input className={eFe.cls('qty')} type="number" min={0} value={edit.qty} onChange={e => setEdit({ ...edit, qty: e.target.value })}/><FieldError msg={eFe.errors.qty}/></label>
           <label>Priority<select value={edit.priority} onChange={e => setEdit({ ...edit, priority: e.target.value })}>{['Low', 'Normal', 'High', 'Urgent'].map(p => <option key={p}>{p}</option>)}</select></label>
           <label>Planned Start<input type="date" value={edit.plannedStart} onChange={e => setEdit({ ...edit, plannedStart: e.target.value })}/></label>
-          <label>Due By<input type="date" value={edit.plannedEnd} onChange={e => setEdit({ ...edit, plannedEnd: e.target.value })}/></label>
-          <label className="coa-form-full">Reference<input value={edit.reference} onChange={e => setEdit({ ...edit, reference: e.target.value })}/></label>
+          <label>Due By<input className={eFe.cls('plannedEnd')} type="date" value={edit.plannedEnd} onChange={e => setEdit({ ...edit, plannedEnd: e.target.value })}/><FieldError msg={eFe.errors.plannedEnd}/></label>
+          <label className="coa-form-full">Reference<input maxLength={80} value={edit.reference} onChange={e => setEdit({ ...edit, reference: e.target.value })}/></label>
         </div>
         <p className="trv-help" style={{ marginTop: 8 }}>Changing the quantity re-scales the materials and job-card hours.</p>
       </Modal>
@@ -274,7 +290,7 @@ function JobCard({ o, editable, onSaved, onError }: { o: WoOp; editable: boolean
       <td style={{ fontSize: '0.8rem' }}>{o.wcName}<div style={{ fontSize: '0.72rem', color: '#94a3b8' }}>{INR(o.costPerHour)} / h</div></td>
       <td style={{ textAlign: 'right' }}>{n(o.plannedHours).toFixed(2)}</td>
       <td style={{ textAlign: 'right' }}>{editable ? <input type="number" min={0} step="0.25" className="coa-search mfg-num" value={hours} placeholder="—" onChange={e => setHours(e.target.value)} onBlur={() => { if (hours !== (o.actualHours === null ? '' : String(n(o.actualHours)))) void save() }}/> : o.actualHours === null ? '—' : n(o.actualHours).toFixed(2)}</td>
-      <td>{editable ? <input className="coa-search mfg-op" value={operator} placeholder="Name" onChange={e => setOperator(e.target.value)} onBlur={() => { if (operator !== o.operator) void save() }}/> : o.operator || '—'}</td>
+      <td>{editable ? <input maxLength={120} className="coa-search mfg-op" value={operator} placeholder="Name" onChange={e => setOperator(e.target.value)} onBlur={() => { if (operator !== o.operator) void save() }}/> : o.operator || '—'}</td>
       <td style={{ textAlign: 'center' }}>{editable
         ? <select className="coa-filter-select mfg-op-status" value={o.status} onChange={e => void save(e.target.value as WoOp['status'])}><option>Pending</option><option>In Progress</option><option>Done</option></select>
         : <Badge s={o.status}/>}</td>

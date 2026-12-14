@@ -5,6 +5,7 @@ import {
 } from 'lucide-react'
 import type { Plan, ModuleKey } from '../../types'
 import { localToday } from '../../services/dates'
+import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 
 const ALL_MODULES: { key: ModuleKey; label: string; category: string; desc: string }[] = [
   { key: 'dashboard',     label: 'Dashboard',       category: 'Core',           desc: 'KPI overview & analytics' },
@@ -99,12 +100,13 @@ type Props = {
   onError: (msg: string) => void
 }
 
-export default function PlansPage({ plans, onUpdate, onSuccess, onError }: Props) {
+export default function PlansPage({ plans, onUpdate, onSuccess }: Props) {
   const [search, setSearch]       = useState('')
   const [statusFilter, setStatus] = useState<Plan['status'] | 'All'>('All')
   const [showForm, setShowForm]   = useState(false)
   const [editId, setEditId]       = useState<number | null>(null)
   const [form, setForm]           = useState<FormDraft>({ ...EMPTY_FORM })
+  const fe = useFieldErrors(form)
   const [activeTab, setActiveTab]   = useState<Tab>('basic')
   const [newFeature, setNewFeature]   = useState('')
   const [newFeatureVal, setNewFeatureVal] = useState('')
@@ -120,12 +122,12 @@ export default function PlansPage({ plans, onUpdate, onSuccess, onError }: Props
   }, [plans, search, statusFilter])
 
   const openAdd = () => {
-    setEditId(null); setForm({ ...EMPTY_FORM }); setActiveTab('basic'); setShowForm(true)
+    setEditId(null); setForm({ ...EMPTY_FORM }); fe.reset(); setActiveTab('basic'); setShowForm(true)
   }
   const openEdit = (p: Plan) => {
     setEditId(p.id)
     const { id: _id, createdAt: _ca, ...rest } = p
-    setForm(rest); setActiveTab('basic'); setShowForm(true)
+    setForm(rest); fe.reset(); setActiveTab('basic'); setShowForm(true)
   }
   const closeForm = () => { setShowForm(false); setEditId(null); setFullPage(false) }
 
@@ -173,9 +175,17 @@ export default function PlansPage({ plans, onUpdate, onSuccess, onError }: Props
   }
 
   const handleSave = () => {
-    if (!form.name.trim()) { onError('Plan name is required'); return }
-    if (form.monthlyPrice < 0 || form.annualPrice < 0) { onError('Prices cannot be negative'); return }
-    if (form.includedModules.length === 0) { onError('Select at least one module'); return }
+    const checks = {
+      name:            !form.name.trim() && 'Plan name is required.',
+      monthlyPrice:    form.monthlyPrice < 0 && 'Price cannot be negative.',
+      annualPrice:     form.annualPrice < 0 && 'Price cannot be negative.',
+      includedModules: form.includedModules.length === 0 && 'Select at least one module.',
+    }
+    if (!fe.validate(checks)) {
+      // Show the tab that holds the first problem
+      setActiveTab(checks.name ? 'basic' : checks.monthlyPrice || checks.annualPrice ? 'pricing' : 'access')
+      return
+    }
     if (editId === null) {
       onUpdate([...plans, { ...form, id: Date.now(), createdAt: localToday() }])
       onSuccess(`Plan "${form.name}" created`)
@@ -204,7 +214,7 @@ export default function PlansPage({ plans, onUpdate, onSuccess, onError }: Props
       {/* Toolbar */}
       <div className="plan-toolbar">
         <div className="plan-search-wrap">
-          <input className="plan-search" placeholder="Search plans..." value={search} onChange={e => setSearch(e.target.value)} />
+          <input maxLength={100} className="plan-search" placeholder="Search plans..." value={search} onChange={e => setSearch(e.target.value)} />
         </div>
         <div className="plan-status-tabs">
           {(['All', 'Active', 'Draft', 'Archived'] as const).map(s => (
@@ -321,12 +331,13 @@ export default function PlansPage({ plans, onUpdate, onSuccess, onError }: Props
                 <div className="plan-fp-section">
                   <div className="plan-form-grid plan-form-grid--3col">
                     <div className="plan-form-full">
-                      <label className="plan-label">Plan Name *</label>
-                      <input className="plan-input" value={form.name} onChange={e => setField('name', e.target.value)} placeholder="e.g. Starter, Growth, Business" />
+                      <label className="plan-label">Plan Name <span className="req">*</span></label>
+                      <input maxLength={120} className={fe.cls('name', 'plan-input')} value={form.name} onChange={e => setField('name', e.target.value)} placeholder="e.g. Starter, Growth, Business" />
+                      <FieldError msg={fe.errors.name}/>
                     </div>
                     <div className="plan-form-full">
                       <label className="plan-label">Description</label>
-                      <textarea className="plan-textarea" value={form.description} onChange={e => setField('description', e.target.value)} rows={3} placeholder="Brief description of the plan..." />
+                      <textarea maxLength={2000} className="plan-textarea" value={form.description} onChange={e => setField('description', e.target.value)} rows={3} placeholder="Brief description of the plan..." />
                     </div>
                     <div>
                       <label className="plan-label">Status</label>
@@ -396,16 +407,18 @@ export default function PlansPage({ plans, onUpdate, onSuccess, onError }: Props
                       <label className="plan-label">Monthly Price</label>
                       <div className="plan-price-input-wrap">
                         <span className="plan-price-cur">{form.currency}</span>
-                        <input type="number" min={0} className="plan-price-input" value={form.monthlyPrice} onChange={e => setField('monthlyPrice', parseFloat(e.target.value) || 0)} />
+                        <input type="number" min={0} className={fe.cls('monthlyPrice', 'plan-price-input')} value={form.monthlyPrice} onChange={e => setField('monthlyPrice', parseFloat(e.target.value) || 0)} />
                       </div>
+                      <FieldError msg={fe.errors.monthlyPrice}/>
                       <span className="plan-hint">Set 0 for a free tier</span>
                     </div>
                     <div>
                       <label className="plan-label">Annual Price</label>
                       <div className="plan-price-input-wrap">
                         <span className="plan-price-cur">{form.currency}</span>
-                        <input type="number" min={0} className="plan-price-input" value={form.annualPrice} onChange={e => setField('annualPrice', parseFloat(e.target.value) || 0)} />
+                        <input type="number" min={0} className={fe.cls('annualPrice', 'plan-price-input')} value={form.annualPrice} onChange={e => setField('annualPrice', parseFloat(e.target.value) || 0)} />
                       </div>
+                      <FieldError msg={fe.errors.annualPrice}/>
                       {form.monthlyPrice > 0 && form.annualPrice > 0 && (
                         <span className="plan-hint plan-hint-green">
                           {Math.round((1 - form.annualPrice / (form.monthlyPrice * 12)) * 100)}% off vs monthly
@@ -432,7 +445,7 @@ export default function PlansPage({ plans, onUpdate, onSuccess, onError }: Props
               {activeTab === 'access' && (
                 <div className="plan-fp-section">
                   <div className="plan-fp-section-hd-row">
-                    <div className="plan-hint">{form.includedModules.length} of {ALL_MODULES.length} modules enabled</div>
+                    <div className="plan-hint">{form.includedModules.length} of {ALL_MODULES.length} modules enabled<FieldError msg={fe.errors.includedModules}/></div>
                     <div className="plan-access-actions">
                       <button className="plan-access-action-btn" onClick={() => setField('includedModules', ALL_MODULES.map(m => m.key))}>Select All</button>
                       <button className="plan-access-action-btn" onClick={() => setField('includedModules', [])}>Clear All</button>
@@ -516,7 +529,7 @@ export default function PlansPage({ plans, onUpdate, onSuccess, onError }: Props
                     <div className="plan-feat-add-row plan-feat-add-row--2col">
                       <div className="plan-feat-add-field">
                         <label className="plan-hint">Feature Name *</label>
-                        <input
+                        <input maxLength={255}
                           className="plan-input"
                           placeholder="e.g. GSTIN integration"
                           value={newFeature}
@@ -526,7 +539,7 @@ export default function PlansPage({ plans, onUpdate, onSuccess, onError }: Props
                       </div>
                       <div className="plan-feat-add-field">
                         <label className="plan-hint">Value <span style={{ color: '#cbd5e1' }}>(optional)</span></label>
-                        <input
+                        <input maxLength={255}
                           className="plan-input"
                           placeholder="e.g. Unlimited, 100 GB, Yes"
                           value={newFeatureVal}

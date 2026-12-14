@@ -30,6 +30,9 @@ import {
   DV_TRANSITIONS, SINV_TRANSITIONS, CN_TRANSITIONS, SINV_BOOKED, CN_BOOKED,
 } from '../lib/sales-rules.js'
 
+/** Items stored as JSON text: a damaged value reads as no items instead of failing the request */
+const jsonList = (s: string): unknown[] => { try { const v: unknown = JSON.parse(s); return Array.isArray(v) ? v : [] } catch { return [] } }
+
 const router = Router()
 router.use(authenticate)
 
@@ -291,7 +294,7 @@ router.get('/delivery-vouchers/:id/invoice-seed', async (req: Request, res: Resp
     if (!dvRows[0]) { res.status(404).json({ error: 'Not found' }); return }
     const dv = dvRows[0]
     const dvItems: Array<{ productName: string; qty: number; unit: string }> =
-      (typeof dv.items === 'string' ? JSON.parse(dv.items) : dv.items) ?? []
+      (typeof dv.items === 'string' ? jsonList(dv.items) : dv.items) ?? []
 
     // 2. Try to find the linked proposal via packing list
     // Proposal items are stored as JSONB in proposals.items with camelCase keys
@@ -326,7 +329,7 @@ router.get('/delivery-vouchers/:id/invoice-seed', async (req: Request, res: Resp
         )
         const rawItems: unknown = propRows[0]?.items
         const parsed: Record<string, unknown>[] =
-          typeof rawItems === 'string' ? JSON.parse(rawItems) :
+          typeof rawItems === 'string' ? jsonList(rawItems) as Record<string, unknown>[] :
           Array.isArray(rawItems)      ? rawItems : []
 
         proposalItems = parsed.map(r => ({

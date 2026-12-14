@@ -165,7 +165,7 @@ export default function LoginPage({ onLogin, onSignup }: Props) {
               <label className="lp-label" htmlFor="lp-email">Email address</label>
               <div className="lp-input-wrap">
                 <span className="lp-input-icon"><Mail size={15} /></span>
-                <input
+                <input maxLength={120}
                   id="lp-email"
                   type="email"
                   autoComplete="email"
@@ -184,7 +184,7 @@ export default function LoginPage({ onLogin, onSignup }: Props) {
               </div>
               <div className="lp-input-wrap">
                 <span className="lp-input-icon"><Lock size={15} /></span>
-                <input
+                <input maxLength={128}
                   id="lp-pwd"
                   type={showPwd ? 'text' : 'password'}
                   autoComplete="current-password"

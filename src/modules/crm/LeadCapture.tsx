@@ -10,6 +10,8 @@ import {
   Radio, BarChart3, ScrollText, ChevronLeft, ChevronRight,
 } from 'lucide-react'
 import { api } from '../../services/api'
+import { useFieldErrors, FieldError } from '../shared/fieldErrors'
+import { usePageSize, RowsSelect } from '../shared/tableUtils'
 import { BrandIcon } from './brandIcons'
 import {
   type Lead, type LeadChannel, type ChannelKind, type CaptureEvent,
@@ -47,7 +49,6 @@ const STATUS_STYLE: Record<CaptureEvent['status'], { color: string; label: strin
 }
 type View = 'channels' | 'performance' | 'log'
 const VIEW_KEY = 'crm.capture.view'
-const LOG_PAGE = 15
 const savedView = (): View => {
   try { const v = localStorage.getItem(VIEW_KEY); return v === 'performance' || v === 'log' ? v : 'channels' } catch { return 'channels' }
 }
@@ -102,6 +103,7 @@ export function LeadCapturePanel({ canWrite, channels, setChannels, leads, owner
   const [openEvent, setOpenEvent] = useState<number | null>(null)
   const [view, setViewState] = useState<View>(savedView)
   const [logPage, setLogPage] = useState(1)
+  const [logSize, setLogSize] = usePageSize()
   const setView = (v: View) => { setViewState(v); try { localStorage.setItem(VIEW_KEY, v) } catch { /* private mode */ } }
 
   const loadLog = useCallback(async () => {
@@ -141,7 +143,7 @@ export function LeadCapturePanel({ canWrite, channels, setChannels, leads, owner
 
   const shownLog = log.filter(e => (!logStatus || e.status === logStatus) && (!logChannel || String(e.channelId ?? '') === logChannel))
   const setup = channels.find(c => c.id === setupId) ?? null
-  const logPages = Math.max(1, Math.ceil(shownLog.length / LOG_PAGE))
+  const logPages = Math.max(1, Math.ceil(shownLog.length / logSize))
   const curLog = Math.min(logPage, logPages)
 
   async function toggle(ch: LeadChannel) {
@@ -309,7 +311,7 @@ export function LeadCapturePanel({ canWrite, channels, setChannels, leads, owner
             <tbody>
               {logLoading && <tr><td colSpan={5} className="coa-empty-row">Loading…</td></tr>}
               {!logLoading && shownLog.length === 0 && <tr><td colSpan={5} className="coa-empty-row">{log.length ? 'Nothing matches these filters.' : 'Nothing received yet. Use "Setup & test" on a channel to send a test lead.'}</td></tr>}
-              {!logLoading && shownLog.slice((curLog - 1) * LOG_PAGE, curLog * LOG_PAGE).map(e => {
+              {!logLoading && shownLog.slice((curLog - 1) * logSize, curLog * logSize).map(e => {
                 const st = STATUS_STYLE[e.status]
                 const fields = (e.payload?.fields ?? (e.payload?.parsed as Record<string, unknown>)) as Record<string, unknown> | undefined
                 return (<Fragment key={e.id}>
@@ -332,6 +334,7 @@ export function LeadCapturePanel({ canWrite, channels, setChannels, leads, owner
         </div>
         {shownLog.length > 0 && (
           <div className="coa-pagination">
+            <RowsSelect value={logSize} onChange={n => { setLogSize(n); setLogPage(1) }}/>
             <span className="coa-pagination-info">Page {curLog} of {logPages} · {shownLog.length} submission{shownLog.length === 1 ? '' : 's'}</span>
             <div className="coa-pagination-controls">
               <button className="coa-pg-btn" onClick={() => setLogPage(1)} disabled={curLog === 1} title="First">«</button>
@@ -377,8 +380,10 @@ function ChannelForm({ kind, ch, owners, onClose, onSaved, onError }: {
   const [f, setF] = useState({ name: ch?.name ?? KINDS[kind].label, assignTo: ch?.assignTo ?? '', autoTask: ch?.autoTask ?? true, pageAccessToken: '', appSecret: '', defaultCampaign: ch?.defaultCampaign ?? '' })
   const [names, setNames] = useState<{ id: string; name: string }[]>(() => Object.entries(ch?.campaignNames ?? {}).map(([id, name]) => ({ id, name })))
   const [saving, setSaving] = useState(false)
+  const fe = useFieldErrors(f)
   const setName = (i: number, patch: Partial<{ id: string; name: string }>) => setNames(p => p.map((r, j) => (j === i ? { ...r, ...patch } : r)))
   async function save() {
+    if (!fe.validate({ name: !f.name.trim() && 'Channel name is required.' })) return
     setSaving(true)
     try {
       const body = { ...f, kind, ...(kind === 'google' ? { campaignNames: names.filter(r => r.id.trim() || r.name.trim()) } : {}) }
@@ -393,8 +398,8 @@ function ChannelForm({ kind, ch, owners, onClose, onSaved, onError }: {
         <div className="coa-modal-header"><span>{ch ? 'Edit channel' : `Connect ${KINDS[kind].label}`}</span><button className="coa-modal-close" onClick={onClose} disabled={saving}><X size={16}/></button></div>
         <form className="coa-modal-body" onSubmit={e => { e.preventDefault(); void save() }}>
           <div className="coa-form-grid crm-form" style={{ gridTemplateColumns: 'repeat(2, 1fr)' }}>
-            <label className="coa-label full">Channel name *<input className="coa-input" value={f.name} onChange={e => setF({ ...f, name: e.target.value })} placeholder="e.g. Diwali sale – Instagram" autoFocus/></label>
-            <label className="coa-label">Assign new leads to<input className="coa-input" list="crm-owners" value={f.assignTo} onChange={e => setF({ ...f, assignTo: e.target.value })} placeholder="Sales person (optional)"/></label>
+            <label className="coa-label full">Channel name <span className="req">*</span><input maxLength={120} className={fe.cls('name', 'coa-input')} value={f.name} onChange={e => setF({ ...f, name: e.target.value })} placeholder="e.g. Diwali sale – Instagram" autoFocus/><FieldError msg={fe.errors.name}/></label>
+            <label className="coa-label">Assign new leads to<input maxLength={120} className="coa-input" list="crm-owners" value={f.assignTo} onChange={e => setF({ ...f, assignTo: e.target.value })} placeholder="Sales person (optional)"/></label>
             <label className="crm-checkline" style={{ alignSelf: 'end', paddingBottom: '0.55rem' }}><input type="checkbox" checked={f.autoTask} onChange={e => setF({ ...f, autoTask: e.target.checked })}/> Create a "call this lead" task</label>
             <label className="coa-label full">Default campaign <span className="crm-sub">— used when a lead arrives without one</span>
               <input className="coa-input" value={f.defaultCampaign} onChange={e => setF({ ...f, defaultCampaign: e.target.value })} maxLength={160}
@@ -405,7 +410,7 @@ function ChannelForm({ kind, ch, owners, onClose, onSaved, onError }: {
                   {names.length === 0 && <p className="crm-note">No names yet — leads show as "Campaign 12345". Find the ID in Google Ads → Campaigns (add the "Campaign ID" column).</p>}
                   {names.map((r, i) => (
                     <div key={i} className="crm-names-row">
-                      <input className="coa-input" value={r.id} onChange={e => setName(i, { id: e.target.value.replace(/\s/g, '') })} placeholder="Campaign ID" inputMode="numeric" aria-label="Campaign ID"/>
+                      <input maxLength={255} className="coa-input" value={r.id} onChange={e => setName(i, { id: e.target.value.replace(/\s/g, '') })} placeholder="Campaign ID" inputMode="numeric" aria-label="Campaign ID"/>
                       <input className="coa-input" value={r.name} onChange={e => setName(i, { name: e.target.value })} placeholder="Campaign name, e.g. Billing software – Search" aria-label="Campaign name" maxLength={160}/>
                       <button type="button" className="coa-btn-edit" style={{ color: '#dc2626' }} title="Remove" onClick={() => setNames(p => p.filter((_, j) => j !== i))}><Trash2 size={13}/></button>
                     </div>
@@ -417,9 +422,9 @@ function ChannelForm({ kind, ch, owners, onClose, onSaved, onError }: {
             )}
             {kind === 'meta' && <>
               <label className="coa-label full">Page access token {ch?.hasPageToken && <span className="crm-sub"> · saved — leave blank to keep</span>}
-                <input className="coa-input" type="password" autoComplete="off" value={f.pageAccessToken} onChange={e => setF({ ...f, pageAccessToken: e.target.value })} placeholder="EAAG… (needs leads_retrieval permission)"/></label>
+                <input maxLength={255} className="coa-input" type="password" autoComplete="off" value={f.pageAccessToken} onChange={e => setF({ ...f, pageAccessToken: e.target.value })} placeholder="EAAG… (needs leads_retrieval permission)"/></label>
               <label className="coa-label full">App secret <span className="crm-sub">(recommended — verifies the message really came from Meta)</span>{ch?.hasAppSecret && <span className="crm-sub"> · saved</span>}
-                <input className="coa-input" type="password" autoComplete="off" value={f.appSecret} onChange={e => setF({ ...f, appSecret: e.target.value })} placeholder="From your Meta app → Settings → Basic"/></label>
+                <input maxLength={255} className="coa-input" type="password" autoComplete="off" value={f.appSecret} onChange={e => setF({ ...f, appSecret: e.target.value })} placeholder="From your Meta app → Settings → Basic"/></label>
               <p className="crm-note full"><KeyRound size={12}/> Tokens are stored encrypted and never shown again. You can add them later from Edit.</p>
             </>}
             <datalist id="crm-owners">{owners.map(o => <option key={o} value={o}/>)}</datalist>
@@ -428,7 +433,7 @@ function ChannelForm({ kind, ch, owners, onClose, onSaved, onError }: {
         </form>
         <div className="coa-modal-footer">
           <button className="coa-btn-outline" onClick={onClose} disabled={saving}>Cancel</button>
-          <button className="coa-btn-primary" onClick={() => void save()} disabled={saving || !f.name.trim()}>{saving ? 'Saving…' : ch ? 'Save' : 'Connect'}</button>
+          <button className="coa-btn-primary" onClick={() => void save()} disabled={saving}>{saving ? 'Saving…' : ch ? 'Save' : 'Connect'}</button>
         </div>
       </div>
     </div>
@@ -690,8 +695,8 @@ function ImportCsv({ owners, onClose, onDone, onError }: { owners: string[]; onC
           {file && <>
             <div className="coa-form-grid crm-form" style={{ gridTemplateColumns: 'repeat(3, 1fr)', marginTop: '0.9rem' }}>
               <label className="coa-label">Source<select className="coa-input" value={source} onChange={e => setSource(e.target.value)}>{SOURCES.map(s => <option key={s}>{s}</option>)}</select></label>
-              <label className="coa-label">Campaign <span className="crm-sub">(if not in the file)</span><input className="coa-input" value={campaign} onChange={e => setCampaign(e.target.value)} placeholder="e.g. Diwali sale"/></label>
-              <label className="coa-label">Assign to<input className="coa-input" list="crm-owners-imp" value={assignTo} onChange={e => setAssignTo(e.target.value)} placeholder="Optional"/></label>
+              <label className="coa-label">Campaign <span className="crm-sub">(if not in the file)</span><input maxLength={160} className="coa-input" value={campaign} onChange={e => setCampaign(e.target.value)} placeholder="e.g. Diwali sale"/></label>
+              <label className="coa-label">Assign to<input maxLength={120} className="coa-input" list="crm-owners-imp" value={assignTo} onChange={e => setAssignTo(e.target.value)} placeholder="Optional"/></label>
               <datalist id="crm-owners-imp">{owners.map(o => <option key={o} value={o}/>)}</datalist>
             </div>
             <div className="crm-section-title" style={{ margin: '0.9rem 0 0.5rem' }}>Match columns</div>

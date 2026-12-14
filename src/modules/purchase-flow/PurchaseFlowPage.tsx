@@ -1,5 +1,5 @@
 ﻿import { useState, useMemo } from 'react'
-import { Plus, Search, Pencil, Trash2, ChevronLeft, ChevronRight, X, ArrowRight, CalendarDays, BarChart2 } from 'lucide-react'
+import { Plus, Search, Pencil, Trash2, ChevronLeft, ChevronRight, X, ArrowRight, CalendarDays } from 'lucide-react'
 import type {
   PurchaseFlowData, PurchaseRequest, PurchaseQuotation, PurchaseFlowOrder,
   GoodsReceiveNote, PurchaseInvoice, DebitNote,
@@ -16,7 +16,10 @@ import {
   calcPFItem, getVendorName,
 } from '../../services/purchase-flow.service'
 import { logActivity, buildDiff, buildSummary } from '../../services/activity-log'
-import { localToday } from '../../services/dates'
+import { localToday, fromMax, clampFrom, clampTo } from '../../services/dates'
+import { useFieldErrors, FieldError } from '../shared/fieldErrors'
+import { defaultBranch, canPickBranch, multiBranch } from '../../services/branchScope'
+import { usePageSize, RowsSelect } from '../shared/tableUtils'
 
 const INR = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2 })
 const TODAY = () => localToday()
@@ -99,9 +102,9 @@ function ItemEditor({ items, onChange }: { items: PFItem[]; onChange: (items: PF
       {items.map((item, idx) => (
         <div key={item.id} className="po-item-row">
           <span className="po-item-num">{idx + 1}</span>
-          <input className="po-item-input" placeholder="Product" value={item.productName} onChange={e => updateItem(item.id, 'productName', e.target.value)} />
+          <input maxLength={120} className="po-item-input" placeholder="Product" value={item.productName} onChange={e => updateItem(item.id, 'productName', e.target.value)} />
           <input className="po-item-input po-item-short" type="number" placeholder="Qty" value={item.qty} onChange={e => updateItem(item.id, 'qty', +e.target.value)} />
-          <input className="po-item-input po-item-short" placeholder="Unit" value={item.unit} onChange={e => updateItem(item.id, 'unit', e.target.value)} />
+          <input maxLength={20} className="po-item-input po-item-short" placeholder="Unit" value={item.unit} onChange={e => updateItem(item.id, 'unit', e.target.value)} />
           <input className="po-item-input po-item-short" type="number" placeholder="Price" value={item.unitPrice} onChange={e => updateItem(item.id, 'unitPrice', +e.target.value)} />
           <input className="po-item-input po-item-short" type="number" placeholder="Tax%" value={item.taxPct} onChange={e => updateItem(item.id, 'taxPct', +e.target.value)} />
           <span className="po-item-total">{INR(item.total)}</span>
@@ -120,48 +123,53 @@ function ItemEditor({ items, onChange }: { items: PFItem[]; onChange: (items: PF
 }
 
 export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, canWrite, tenantId, onError, onSuccess }: Props) {
+  const [pageSize, setPageSize] = usePageSize()
   const [tab, setTab] = useState<PFTab>('requests')
   const [search, setSearch] = useState('')
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo, setDateTo] = useState('')
-  const [showBadges, setShowBadges] = useState(true)
   const [page, setPage] = useState(1)
-  const PAGE_SIZE = 10
 
   // PR state
   const [showPRForm, setShowPRForm] = useState(false)
   const [editPRId, setEditPRId] = useState<number | null>(null)
   const [prForm, setPRForm] = useState<PRForm>(EMPTY_PR)
+  const prFe = useFieldErrors(prForm)
 
   // PQ state
   const [showPQForm, setShowPQForm] = useState(false)
   const [editPQId, setEditPQId] = useState<number | null>(null)
   const [pqForm, setPQForm] = useState<PQForm>(EMPTY_PQ)
+  const pqFe = useFieldErrors(pqForm)
 
   // PO state
   const [showPFOForm, setShowPFOForm] = useState(false)
   const [editPFOId, setEditPFOId] = useState<number | null>(null)
   const [pfoForm, setPFOForm] = useState<PFOForm>(EMPTY_PFO)
+  const pfoFe = useFieldErrors(pfoForm)
 
   // GRN state
   const [showGRNForm, setShowGRNForm] = useState(false)
   const [editGRNId, setEditGRNId] = useState<number | null>(null)
   const [grnForm, setGRNForm] = useState<GRNForm>(EMPTY_GRN)
+  const grnFe = useFieldErrors(grnForm)
 
   // Invoice state
   const [showPInvForm, setShowPInvForm] = useState(false)
   const [editPInvId, setEditPInvId] = useState<number | null>(null)
   const [pinvForm, setPInvForm] = useState<PInvForm>(EMPTY_PINV)
+  const pinvFe = useFieldErrors(pinvForm)
 
   // Debit Note state
   const [showDNForm, setShowDNForm] = useState(false)
   const [editDNId, setEditDNId] = useState<number | null>(null)
   const [dnForm, setDNForm] = useState<DNForm>(EMPTY_DN)
+  const dnFe = useFieldErrors(dnForm)
 
   const [confirmDelete, setConfirmDelete] = useState<{ docNo: string; action: () => void } | null>(null)
 
   const activeVendors = vendors.filter(v => v.status === 'Active' && v.tenantId === tenantId)
-  const firstBranch = branches[0]?.code ?? ''
+  const firstBranch = defaultBranch(branches)
   const firstVendor = activeVendors[0]?.id ?? 0
 
   const handle = <T extends PurchaseFlowData>(res: { ok: boolean; data?: T; error?: string }, successMsg: string) => {
@@ -178,10 +186,10 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
   const handleDeleteDN   = (dn: DebitNote)          => { const res = deleteDebitNote(data, dn.id, tenantId); handle(res, 'Debit Note deleted');  if (res.ok) void logActivity({ tenantId, docType: 'debit-note',        docId: dn.id,  docNo: dn.dnNo,   action: 'deleted' }) }
 
   // ── PR handlers ──────────────────────────────────────────────────────────────
-  const openAddPR = () => { setPRForm({ ...EMPTY_PR, branchCode: firstBranch }); setEditPRId(null); setShowPRForm(true) }
-  const openEditPR = (r: PurchaseRequest) => { setPRForm({ requestedBy: r.requestedBy, department: r.department, date: r.date, branchCode: r.branchCode, notes: r.notes, status: r.status, items: r.items }); setEditPRId(r.id); setShowPRForm(true) }
+  const openAddPR = () => { setPRForm({ ...EMPTY_PR, branchCode: firstBranch }); setEditPRId(null); prFe.reset(); setShowPRForm(true) }
+  const openEditPR = (r: PurchaseRequest) => { setPRForm({ requestedBy: r.requestedBy, department: r.department, date: r.date, branchCode: r.branchCode, notes: r.notes, status: r.status, items: r.items }); setEditPRId(r.id); prFe.reset(); setShowPRForm(true) }
   const savePR = () => {
-    if (!prForm.requestedBy.trim()) return onError('Requested by is required')
+    if (!prFe.validate({ requestedBy: !prForm.requestedBy.trim() && 'Requested by is required.' })) return
     const orig = editPRId !== null ? data.requests.find(r => r.id === editPRId) : null
     const res  = editPRId !== null ? updatePR(data, editPRId, prForm, tenantId) : addPR(data, prForm, tenantId)
     handle(res, editPRId !== null ? 'PR updated' : 'PR created')
@@ -206,18 +214,18 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
             ]) || undefined,
       })
     }
-    setShowPRForm(false)
+    if (res.ok) setShowPRForm(false)
   }
   const convertPRtoPQ = (r: PurchaseRequest) => {
     setPQForm({ vendorId: firstVendor, date: TODAY(), prId: r.id, branchCode: r.branchCode, notes: '', status: 'Draft', items: r.items.map(i => ({ ...i })) })
-    setEditPQId(null); setShowPQForm(true); setTab('quotations')
+    setEditPQId(null); pqFe.reset(); setShowPQForm(true); setTab('quotations')
   }
 
   // ── PQ handlers ──────────────────────────────────────────────────────────────
-  const openAddPQ = () => { setPQForm({ ...EMPTY_PQ, vendorId: firstVendor, branchCode: firstBranch }); setEditPQId(null); setShowPQForm(true) }
-  const openEditPQ = (q: PurchaseQuotation) => { setPQForm({ vendorId: q.vendorId, date: q.date, prId: q.prId, branchCode: q.branchCode, notes: q.notes, status: q.status, items: q.items }); setEditPQId(q.id); setShowPQForm(true) }
+  const openAddPQ = () => { setPQForm({ ...EMPTY_PQ, vendorId: firstVendor, branchCode: firstBranch }); setEditPQId(null); pqFe.reset(); setShowPQForm(true) }
+  const openEditPQ = (q: PurchaseQuotation) => { setPQForm({ vendorId: q.vendorId, date: q.date, prId: q.prId, branchCode: q.branchCode, notes: q.notes, status: q.status, items: q.items }); setEditPQId(q.id); pqFe.reset(); setShowPQForm(true) }
   const savePQ = () => {
-    if (!pqForm.vendorId) return onError('Vendor is required')
+    if (!pqFe.validate({ vendorId: !pqForm.vendorId && 'Vendor is required.' })) return
     const orig = editPQId !== null ? data.quotations.find(q => q.id === editPQId) : null
     const res  = editPQId !== null ? updatePQ(data, editPQId, pqForm, tenantId) : addPQ(data, pqForm, tenantId)
     handle(res, editPQId !== null ? 'Quotation updated' : 'Quotation created')
@@ -242,7 +250,7 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
             ]) || undefined,
       })
     }
-    setShowPQForm(false)
+    if (res.ok) setShowPQForm(false)
   }
   const doPQtoPO = (q: PurchaseQuotation) => {
     const res = convertPQtoPO(data, q.id, q.branchCode, tenantId)
@@ -256,10 +264,10 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
   }
 
   // ── PO handlers ──────────────────────────────────────────────────────────────
-  const openAddPFO = () => { setPFOForm({ ...EMPTY_PFO, vendorId: firstVendor, branchCode: firstBranch }); setEditPFOId(null); setShowPFOForm(true) }
-  const openEditPFO = (o: PurchaseFlowOrder) => { setPFOForm({ vendorId: o.vendorId, date: o.date, pqId: o.pqId, branchCode: o.branchCode, notes: o.notes, status: o.status, items: o.items }); setEditPFOId(o.id); setShowPFOForm(true) }
+  const openAddPFO = () => { setPFOForm({ ...EMPTY_PFO, vendorId: firstVendor, branchCode: firstBranch }); setEditPFOId(null); pfoFe.reset(); setShowPFOForm(true) }
+  const openEditPFO = (o: PurchaseFlowOrder) => { setPFOForm({ vendorId: o.vendorId, date: o.date, pqId: o.pqId, branchCode: o.branchCode, notes: o.notes, status: o.status, items: o.items }); setEditPFOId(o.id); pfoFe.reset(); setShowPFOForm(true) }
   const savePFO = () => {
-    if (!pfoForm.vendorId) return onError('Vendor is required')
+    if (!pfoFe.validate({ vendorId: !pfoForm.vendorId && 'Vendor is required.' })) return
     const orig = editPFOId !== null ? data.orders.find(o => o.id === editPFOId) : null
     const res  = editPFOId !== null ? updatePFOrder(data, editPFOId, pfoForm, tenantId) : addPFOrder(data, pfoForm, tenantId)
     handle(res, editPFOId !== null ? 'PO updated' : 'PO created')
@@ -284,7 +292,7 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
             ]) || undefined,
       })
     }
-    setShowPFOForm(false)
+    if (res.ok) setShowPFOForm(false)
   }
   const doPOtoGRN = (o: PurchaseFlowOrder) => {
     const res = convertPOtoGRN(data, o.id, tenantId)
@@ -298,10 +306,10 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
   }
 
   // ── GRN handlers ─────────────────────────────────────────────────────────────
-  const openAddGRN = () => { setGRNForm({ ...EMPTY_GRN, vendorId: firstVendor, branchCode: firstBranch }); setEditGRNId(null); setShowGRNForm(true) }
-  const openEditGRN = (g: GoodsReceiveNote) => { setGRNForm({ vendorId: g.vendorId, date: g.date, pfPoId: g.pfPoId, branchCode: g.branchCode, notes: g.notes, status: g.status, items: g.items }); setEditGRNId(g.id); setShowGRNForm(true) }
+  const openAddGRN = () => { setGRNForm({ ...EMPTY_GRN, vendorId: firstVendor, branchCode: firstBranch }); setEditGRNId(null); grnFe.reset(); setShowGRNForm(true) }
+  const openEditGRN = (g: GoodsReceiveNote) => { setGRNForm({ vendorId: g.vendorId, date: g.date, pfPoId: g.pfPoId, branchCode: g.branchCode, notes: g.notes, status: g.status, items: g.items }); setEditGRNId(g.id); grnFe.reset(); setShowGRNForm(true) }
   const saveGRN = () => {
-    if (!grnForm.vendorId) return onError('Vendor is required')
+    if (!grnFe.validate({ vendorId: !grnForm.vendorId && 'Vendor is required.' })) return
     const orig = editGRNId !== null ? data.grns.find(g => g.id === editGRNId) : null
     const res  = editGRNId !== null ? updateGRN(data, editGRNId, grnForm, tenantId) : addGRN(data, grnForm, tenantId)
     handle(res, editGRNId !== null ? 'GRN updated' : 'GRN created')
@@ -324,7 +332,7 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
             ]) || undefined,
       })
     }
-    setShowGRNForm(false)
+    if (res.ok) setShowGRNForm(false)
   }
   const doGRNtoInv = (g: GoodsReceiveNote) => {
     const res = convertGRNtoInvoice(data, g.id, tenantId)
@@ -338,10 +346,10 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
   }
 
   // ── Invoice handlers ──────────────────────────────────────────────────────────
-  const openAddPInv = () => { setPInvForm({ ...EMPTY_PINV, vendorId: firstVendor, branchCode: firstBranch }); setEditPInvId(null); setShowPInvForm(true) }
-  const openEditPInv = (inv: PurchaseInvoice) => { setPInvForm({ vendorId: inv.vendorId, date: inv.date, dueDate: inv.dueDate, grnId: inv.grnId, branchCode: inv.branchCode, notes: inv.notes, status: inv.status, items: inv.items }); setEditPInvId(inv.id); setShowPInvForm(true) }
+  const openAddPInv = () => { setPInvForm({ ...EMPTY_PINV, vendorId: firstVendor, branchCode: firstBranch }); setEditPInvId(null); pinvFe.reset(); setShowPInvForm(true) }
+  const openEditPInv = (inv: PurchaseInvoice) => { setPInvForm({ vendorId: inv.vendorId, date: inv.date, dueDate: inv.dueDate, grnId: inv.grnId, branchCode: inv.branchCode, notes: inv.notes, status: inv.status, items: inv.items }); setEditPInvId(inv.id); pinvFe.reset(); setShowPInvForm(true) }
   const savePInv = () => {
-    if (!pinvForm.vendorId) return onError('Vendor is required')
+    if (!pinvFe.validate({ vendorId: !pinvForm.vendorId && 'Vendor is required.' })) return
     const orig = editPInvId !== null ? data.invoices.find(i => i.id === editPInvId) : null
     const res  = editPInvId !== null ? updatePInv(data, editPInvId, pinvForm, tenantId) : addPInv(data, pinvForm, tenantId)
     handle(res, editPInvId !== null ? 'Invoice updated' : 'Invoice created')
@@ -367,7 +375,7 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
             ]) || undefined,
       })
     }
-    setShowPInvForm(false)
+    if (res.ok) setShowPInvForm(false)
   }
   const doInvtoDN = (inv: PurchaseInvoice) => {
     const res = createDebitNoteFromInvoice(data, inv.id, 'Return on invoice ' + inv.pinvNo, inv.grandTotal, tenantId)
@@ -381,12 +389,14 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
   }
 
   // ── Debit Note handlers ───────────────────────────────────────────────────────
-  const openAddDN = () => { setDNForm({ ...EMPTY_DN, vendorId: firstVendor, branchCode: firstBranch }); setEditDNId(null); setShowDNForm(true) }
-  const openEditDN = (dn: DebitNote) => { setDNForm({ vendorId: dn.vendorId, date: dn.date, pinvId: dn.pinvId, branchCode: dn.branchCode, reason: dn.reason, amount: dn.amount, notes: dn.notes, status: dn.status }); setEditDNId(dn.id); setShowDNForm(true) }
+  const openAddDN = () => { setDNForm({ ...EMPTY_DN, vendorId: firstVendor, branchCode: firstBranch }); setEditDNId(null); dnFe.reset(); setShowDNForm(true) }
+  const openEditDN = (dn: DebitNote) => { setDNForm({ vendorId: dn.vendorId, date: dn.date, pinvId: dn.pinvId, branchCode: dn.branchCode, reason: dn.reason, amount: dn.amount, notes: dn.notes, status: dn.status }); setEditDNId(dn.id); dnFe.reset(); setShowDNForm(true) }
   const saveDN = () => {
-    if (!dnForm.vendorId) return onError('Vendor is required')
-    if (!dnForm.reason.trim()) return onError('Reason is required')
-    if (dnForm.amount <= 0) return onError('Amount must be positive')
+    if (!dnFe.validate({
+      vendorId: !dnForm.vendorId && 'Vendor is required.',
+      amount:   !(dnForm.amount > 0) && 'Amount must be positive.',
+      reason:   !dnForm.reason.trim() && 'Reason is required.',
+    })) return
     const orig = editDNId !== null ? data.debitNotes.find(d => d.id === editDNId) : null
     const res  = editDNId !== null ? updateDebitNote(data, editDNId, dnForm, tenantId) : addDebitNote(data, dnForm, tenantId)
     handle(res, editDNId !== null ? 'Debit Note updated' : 'Debit Note created')
@@ -411,7 +421,7 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
             ]) || undefined,
       })
     }
-    setShowDNForm(false)
+    if (res.ok) setShowDNForm(false)
   }
 
   // ── Filtered data per tab ────────────────────────────────────────────────────
@@ -427,8 +437,8 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
     return data.debitNotes.filter(tenant).filter(dateF).filter(d => !q || d.dnNo.toLowerCase().includes(q) || getVendorName(vendors, d.vendorId).toLowerCase().includes(q)).sort((a,b) => b.id - a.id)
   }, [tab, data, search, dateFrom, dateTo, vendors, tenantId])
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
-  const paged = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
+  const paged = filtered.slice((page - 1) * pageSize, page * pageSize)
 
   const STEP_COUNTS = [
     data.requests.filter(r => r.tenantId === tenantId).length,
@@ -460,16 +470,9 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
             {i < STEP_LABELS.length - 1 && <div className="pf-step-arrow"><ArrowRight size={14}/></div>}
           </div>
         ))}
-        <span
-          onClick={() => setShowBadges(v => !v)}
-          title={showBadges ? 'Hide summary' : 'Show summary'}
-          style={{ marginLeft: 'auto', flexShrink: 0, cursor: 'pointer', display: 'flex', alignItems: 'center', padding: '0 4px', color: showBadges ? '#4f46e5' : '#cbd5e1', alignSelf: 'center' }}
-        >
-          <BarChart2 size={15} strokeWidth={2.5}/>
-        </span>
       </div>
 
-      {showBadges && (() => {
+      {(() => {
         const total = filtered.length
         const GREEN_STATUS: Record<PFTab, string> = { requests: 'Approved', quotations: 'Accepted', orders: 'Executed', grns: 'Received', invoices: 'Paid', debitNotes: 'Settled' }
         const OTHER_STATUS: Record<PFTab, string> = { requests: 'Pending', quotations: 'Sent', orders: 'Approved', grns: 'Partial', invoices: 'Posted', debitNotes: 'Issued' }
@@ -498,13 +501,13 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
       <div className="coa-toolbar">
         <div className="coa-search-wrap">
           <Search size={15} className="coa-search-icon"/>
-          <input className="coa-search" placeholder="Search…" value={search} onChange={e => { setSearch(e.target.value); setPage(1) }}/>
+          <input maxLength={100} className="coa-search" placeholder="Search…" value={search} onChange={e => { setSearch(e.target.value); setPage(1) }}/>
         </div>
         <div className="coa-date-range">
           <CalendarDays size={13} style={{ color: '#94a3b8', flexShrink: 0 }}/>
-          <input type="date" className="coa-date-range-input" value={dateFrom} onChange={e => { setDateFrom(e.target.value); setPage(1) }} title="From date"/>
+          <input max={fromMax(dateTo)} type="date" className="coa-date-range-input" value={dateFrom} onChange={e => { setDateFrom(clampFrom(e.target.value, dateTo)); setPage(1) }} title="From date"/>
           <span className="coa-date-range-sep">–</span>
-          <input type="date" className="coa-date-range-input" value={dateTo} onChange={e => { setDateTo(e.target.value); setPage(1) }} title="To date"/>
+          <input min={dateFrom || undefined} max={localToday()} type="date" className="coa-date-range-input" value={dateTo} onChange={e => { setDateTo(clampTo(e.target.value, dateFrom)); setPage(1) }} title="To date"/>
           {(dateFrom || dateTo) && (
             <button className="coa-date-range-clear" onClick={() => { setDateFrom(''); setDateTo(''); setPage(1) }} title="Clear date range">
               <X size={11}/>
@@ -672,6 +675,7 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
 
       {/* Pagination */}
       <div className="coa-pagination">
+        <RowsSelect value={pageSize} onChange={n => { setPageSize(n); setPage(1) }}/>
         <button className="coa-btn-icon" disabled={page <= 1} onClick={() => setPage(p => p - 1)}><ChevronLeft size={15}/></button>
         <span>Page {page} / {totalPages}</span>
         <button className="coa-btn-icon" disabled={page >= totalPages} onClick={() => setPage(p => p + 1)}><ChevronRight size={15}/></button>
@@ -687,16 +691,16 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
             </div>
             <div className="coa-modal-body">
               <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
-                <label>Requested By<input value={prForm.requestedBy} onChange={e => setPRForm(p => ({ ...p, requestedBy: e.target.value }))}/></label>
-                <label>Department<input value={prForm.department} onChange={e => setPRForm(p => ({ ...p, department: e.target.value }))}/></label>
+                <label>Requested By <span className="req">*</span><input maxLength={80} className={prFe.cls('requestedBy')} value={prForm.requestedBy} onChange={e => setPRForm(p => ({ ...p, requestedBy: e.target.value }))}/><FieldError msg={prFe.errors.requestedBy}/></label>
+                <label>Department<input maxLength={80} value={prForm.department} onChange={e => setPRForm(p => ({ ...p, department: e.target.value }))}/></label>
                 <label>Date<input type="date" value={prForm.date} onChange={e => setPRForm(p => ({ ...p, date: e.target.value }))}/></label>
-                <label>Branch<select value={prForm.branchCode} onChange={e => setPRForm(p => ({ ...p, branchCode: e.target.value }))}>
+                {multiBranch() && (<label>Branch<select disabled={!canPickBranch()} value={prForm.branchCode} onChange={e => setPRForm(p => ({ ...p, branchCode: e.target.value }))}>
                   {branches.map(b => <option key={b.code} value={b.code}>{b.name}</option>)}
-                </select></label>
+                </select></label>)}
                 <label>Status<select value={prForm.status} onChange={e => setPRForm(p => ({ ...p, status: e.target.value as PRStatus }))}>
                   {(['Draft','Pending Approval','Approved','Rejected','Cancelled'] as PRStatus[]).map(s => <option key={s}>{s}</option>)}
                 </select></label>
-                <label style={{ gridColumn: '1/-1' }}>Notes<textarea rows={2} value={prForm.notes} onChange={e => setPRForm(p => ({ ...p, notes: e.target.value }))}/></label>
+                <label style={{ gridColumn: '1/-1' }}>Notes<textarea maxLength={2000} rows={2} value={prForm.notes} onChange={e => setPRForm(p => ({ ...p, notes: e.target.value }))}/></label>
               </div>
               <ItemEditor items={prForm.items} onChange={items => setPRForm(p => ({ ...p, items }))}/>
             </div>
@@ -718,22 +722,22 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
             </div>
             <div className="coa-modal-body">
               <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
-                <label>Vendor<select value={pqForm.vendorId} onChange={e => setPQForm(p => ({ ...p, vendorId: +e.target.value }))}>
+                <label>Vendor <span className="req">*</span><select className={pqFe.cls('vendorId')} value={pqForm.vendorId} onChange={e => setPQForm(p => ({ ...p, vendorId: +e.target.value }))}>
                   <option value={0}>— select —</option>
                   {activeVendors.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
-                </select></label>
+                </select><FieldError msg={pqFe.errors.vendorId}/></label>
                 <label>Date<input type="date" value={pqForm.date} onChange={e => setPQForm(p => ({ ...p, date: e.target.value }))}/></label>
                 <label>PR Ref<select value={pqForm.prId ?? 0} onChange={e => setPQForm(p => ({ ...p, prId: +e.target.value || null }))}>
                   <option value={0}>— none —</option>
                   {data.requests.filter(r => r.tenantId === tenantId).map(r => <option key={r.id} value={r.id}>{r.prNo} – {r.requestedBy}</option>)}
                 </select></label>
-                <label>Branch<select value={pqForm.branchCode} onChange={e => setPQForm(p => ({ ...p, branchCode: e.target.value }))}>
+                {multiBranch() && (<label>Branch<select disabled={!canPickBranch()} value={pqForm.branchCode} onChange={e => setPQForm(p => ({ ...p, branchCode: e.target.value }))}>
                   {branches.map(b => <option key={b.code} value={b.code}>{b.name}</option>)}
-                </select></label>
+                </select></label>)}
                 <label>Status<select value={pqForm.status} onChange={e => setPQForm(p => ({ ...p, status: e.target.value as PQStatus }))}>
                   {(['Draft','Sent','Accepted','Rejected','Cancelled'] as PQStatus[]).map(s => <option key={s}>{s}</option>)}
                 </select></label>
-                <label style={{ gridColumn: '1/-1' }}>Notes<textarea rows={2} value={pqForm.notes} onChange={e => setPQForm(p => ({ ...p, notes: e.target.value }))}/></label>
+                <label style={{ gridColumn: '1/-1' }}>Notes<textarea maxLength={2000} rows={2} value={pqForm.notes} onChange={e => setPQForm(p => ({ ...p, notes: e.target.value }))}/></label>
               </div>
               <ItemEditor items={pqForm.items} onChange={items => setPQForm(p => ({ ...p, items }))}/>
             </div>
@@ -755,22 +759,22 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
             </div>
             <div className="coa-modal-body">
               <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
-                <label>Vendor<select value={pfoForm.vendorId} onChange={e => setPFOForm(p => ({ ...p, vendorId: +e.target.value }))}>
+                <label>Vendor <span className="req">*</span><select className={pfoFe.cls('vendorId')} value={pfoForm.vendorId} onChange={e => setPFOForm(p => ({ ...p, vendorId: +e.target.value }))}>
                   <option value={0}>— select —</option>
                   {activeVendors.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
-                </select></label>
+                </select><FieldError msg={pfoFe.errors.vendorId}/></label>
                 <label>Date<input type="date" value={pfoForm.date} onChange={e => setPFOForm(p => ({ ...p, date: e.target.value }))}/></label>
                 <label>PQ Ref<select value={pfoForm.pqId ?? 0} onChange={e => setPFOForm(p => ({ ...p, pqId: +e.target.value || null }))}>
                   <option value={0}>— none —</option>
                   {data.quotations.filter(q => q.tenantId === tenantId).map(q => <option key={q.id} value={q.id}>{q.pqNo} – {getVendorName(vendors, q.vendorId)}</option>)}
                 </select></label>
-                <label>Branch<select value={pfoForm.branchCode} onChange={e => setPFOForm(p => ({ ...p, branchCode: e.target.value }))}>
+                {multiBranch() && (<label>Branch<select disabled={!canPickBranch()} value={pfoForm.branchCode} onChange={e => setPFOForm(p => ({ ...p, branchCode: e.target.value }))}>
                   {branches.map(b => <option key={b.code} value={b.code}>{b.name}</option>)}
-                </select></label>
+                </select></label>)}
                 <label>Status<select value={pfoForm.status} onChange={e => setPFOForm(p => ({ ...p, status: e.target.value as PFOrderStatus }))}>
                   {(['Draft','Approved','Sent','Executed','Cancelled'] as PFOrderStatus[]).map(s => <option key={s}>{s}</option>)}
                 </select></label>
-                <label style={{ gridColumn: '1/-1' }}>Notes<textarea rows={2} value={pfoForm.notes} onChange={e => setPFOForm(p => ({ ...p, notes: e.target.value }))}/></label>
+                <label style={{ gridColumn: '1/-1' }}>Notes<textarea maxLength={2000} rows={2} value={pfoForm.notes} onChange={e => setPFOForm(p => ({ ...p, notes: e.target.value }))}/></label>
               </div>
               <ItemEditor items={pfoForm.items} onChange={items => setPFOForm(p => ({ ...p, items }))}/>
             </div>
@@ -792,22 +796,22 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
             </div>
             <div className="coa-modal-body">
               <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
-                <label>Vendor<select value={grnForm.vendorId} onChange={e => setGRNForm(p => ({ ...p, vendorId: +e.target.value }))}>
+                <label>Vendor <span className="req">*</span><select className={grnFe.cls('vendorId')} value={grnForm.vendorId} onChange={e => setGRNForm(p => ({ ...p, vendorId: +e.target.value }))}>
                   <option value={0}>— select —</option>
                   {activeVendors.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
-                </select></label>
+                </select><FieldError msg={grnFe.errors.vendorId}/></label>
                 <label>Date<input type="date" value={grnForm.date} onChange={e => setGRNForm(p => ({ ...p, date: e.target.value }))}/></label>
                 <label>PO Ref<select value={grnForm.pfPoId ?? 0} onChange={e => setGRNForm(p => ({ ...p, pfPoId: +e.target.value || null }))}>
                   <option value={0}>— none —</option>
                   {data.orders.filter(o => o.tenantId === tenantId).map(o => <option key={o.id} value={o.id}>{o.pfPoNo} – {getVendorName(vendors, o.vendorId)}</option>)}
                 </select></label>
-                <label>Branch<select value={grnForm.branchCode} onChange={e => setGRNForm(p => ({ ...p, branchCode: e.target.value }))}>
+                {multiBranch() && (<label>Branch<select disabled={!canPickBranch()} value={grnForm.branchCode} onChange={e => setGRNForm(p => ({ ...p, branchCode: e.target.value }))}>
                   {branches.map(b => <option key={b.code} value={b.code}>{b.name}</option>)}
-                </select></label>
+                </select></label>)}
                 <label>Status<select value={grnForm.status} onChange={e => setGRNForm(p => ({ ...p, status: e.target.value as GRNStatus }))}>
                   {(['Draft','Received','Partial','Cancelled'] as GRNStatus[]).map(s => <option key={s}>{s}</option>)}
                 </select></label>
-                <label style={{ gridColumn: '1/-1' }}>Notes<textarea rows={2} value={grnForm.notes} onChange={e => setGRNForm(p => ({ ...p, notes: e.target.value }))}/></label>
+                <label style={{ gridColumn: '1/-1' }}>Notes<textarea maxLength={2000} rows={2} value={grnForm.notes} onChange={e => setGRNForm(p => ({ ...p, notes: e.target.value }))}/></label>
               </div>
               <ItemEditor items={grnForm.items} onChange={items => setGRNForm(p => ({ ...p, items }))}/>
             </div>
@@ -829,23 +833,23 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
             </div>
             <div className="coa-modal-body">
               <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
-                <label>Vendor<select value={pinvForm.vendorId} onChange={e => setPInvForm(p => ({ ...p, vendorId: +e.target.value }))}>
+                <label>Vendor <span className="req">*</span><select className={pinvFe.cls('vendorId')} value={pinvForm.vendorId} onChange={e => setPInvForm(p => ({ ...p, vendorId: +e.target.value }))}>
                   <option value={0}>— select —</option>
                   {activeVendors.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
-                </select></label>
+                </select><FieldError msg={pinvFe.errors.vendorId}/></label>
                 <label>Date<input type="date" value={pinvForm.date} onChange={e => setPInvForm(p => ({ ...p, date: e.target.value }))}/></label>
                 <label>Due Date<input type="date" value={pinvForm.dueDate} onChange={e => setPInvForm(p => ({ ...p, dueDate: e.target.value }))}/></label>
                 <label>GRN Ref<select value={pinvForm.grnId ?? 0} onChange={e => setPInvForm(p => ({ ...p, grnId: +e.target.value || null }))}>
                   <option value={0}>— none —</option>
                   {data.grns.filter(g => g.tenantId === tenantId).map(g => <option key={g.id} value={g.id}>{g.grnNo} – {getVendorName(vendors, g.vendorId)}</option>)}
                 </select></label>
-                <label>Branch<select value={pinvForm.branchCode} onChange={e => setPInvForm(p => ({ ...p, branchCode: e.target.value }))}>
+                {multiBranch() && (<label>Branch<select disabled={!canPickBranch()} value={pinvForm.branchCode} onChange={e => setPInvForm(p => ({ ...p, branchCode: e.target.value }))}>
                   {branches.map(b => <option key={b.code} value={b.code}>{b.name}</option>)}
-                </select></label>
+                </select></label>)}
                 <label>Status<select value={pinvForm.status} onChange={e => setPInvForm(p => ({ ...p, status: e.target.value as PInvStatus }))}>
                   {(['Draft','Posted','Paid','Overdue','Cancelled'] as PInvStatus[]).map(s => <option key={s}>{s}</option>)}
                 </select></label>
-                <label style={{ gridColumn: '1/-1' }}>Notes<textarea rows={2} value={pinvForm.notes} onChange={e => setPInvForm(p => ({ ...p, notes: e.target.value }))}/></label>
+                <label style={{ gridColumn: '1/-1' }}>Notes<textarea maxLength={2000} rows={2} value={pinvForm.notes} onChange={e => setPInvForm(p => ({ ...p, notes: e.target.value }))}/></label>
               </div>
               <ItemEditor items={pinvForm.items} onChange={items => setPInvForm(p => ({ ...p, items }))}/>
             </div>
@@ -867,24 +871,24 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
             </div>
             <div className="coa-modal-body">
               <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
-                <label>Vendor<select value={dnForm.vendorId} onChange={e => setDNForm(p => ({ ...p, vendorId: +e.target.value }))}>
+                <label>Vendor <span className="req">*</span><select className={dnFe.cls('vendorId')} value={dnForm.vendorId} onChange={e => setDNForm(p => ({ ...p, vendorId: +e.target.value }))}>
                   <option value={0}>— select —</option>
                   {activeVendors.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
-                </select></label>
+                </select><FieldError msg={dnFe.errors.vendorId}/></label>
                 <label>Date<input type="date" value={dnForm.date} onChange={e => setDNForm(p => ({ ...p, date: e.target.value }))}/></label>
                 <label>Invoice Ref<select value={dnForm.pinvId ?? 0} onChange={e => setDNForm(p => ({ ...p, pinvId: +e.target.value || null }))}>
                   <option value={0}>— none —</option>
                   {data.invoices.filter(i => i.tenantId === tenantId).map(i => <option key={i.id} value={i.id}>{i.pinvNo} – {getVendorName(vendors, i.vendorId)}</option>)}
                 </select></label>
-                <label>Branch<select value={dnForm.branchCode} onChange={e => setDNForm(p => ({ ...p, branchCode: e.target.value }))}>
+                {multiBranch() && (<label>Branch<select disabled={!canPickBranch()} value={dnForm.branchCode} onChange={e => setDNForm(p => ({ ...p, branchCode: e.target.value }))}>
                   {branches.map(b => <option key={b.code} value={b.code}>{b.name}</option>)}
-                </select></label>
-                <label>Amount<input type="number" value={dnForm.amount} onChange={e => setDNForm(p => ({ ...p, amount: +e.target.value }))}/></label>
+                </select></label>)}
+                <label>Amount<input className={dnFe.cls('amount')} type="number" value={dnForm.amount} onChange={e => setDNForm(p => ({ ...p, amount: +e.target.value }))}/><FieldError msg={dnFe.errors.amount}/></label>
                 <label>Status<select value={dnForm.status} onChange={e => setDNForm(p => ({ ...p, status: e.target.value as DebitNoteStatus }))}>
                   {(['Draft','Issued','Settled','Cancelled'] as DebitNoteStatus[]).map(s => <option key={s}>{s}</option>)}
                 </select></label>
-                <label style={{ gridColumn: '1/-1' }}>Reason<textarea rows={2} value={dnForm.reason} onChange={e => setDNForm(p => ({ ...p, reason: e.target.value }))}/></label>
-                <label style={{ gridColumn: '1/-1' }}>Notes<textarea rows={2} value={dnForm.notes} onChange={e => setDNForm(p => ({ ...p, notes: e.target.value }))}/></label>
+                <label style={{ gridColumn: '1/-1' }}>Reason<textarea maxLength={2000} className={dnFe.cls('reason')} rows={2} value={dnForm.reason} onChange={e => setDNForm(p => ({ ...p, reason: e.target.value }))}/><FieldError msg={dnFe.errors.reason}/></label>
+                <label style={{ gridColumn: '1/-1' }}>Notes<textarea maxLength={2000} rows={2} value={dnForm.notes} onChange={e => setDNForm(p => ({ ...p, notes: e.target.value }))}/></label>
               </div>
             </div>
             <div className="coa-modal-footer">

@@ -1,6 +1,8 @@
 ﻿import { useState } from 'react'
 import { Plus, X, Search, Pencil, Trash2, PieChart, TrendingUp, TrendingDown, AlertTriangle } from 'lucide-react'
+import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import type { BudgetEntry, BudgetPeriod } from '../../types'
+import { usePagedRows } from '../shared/tableUtils'
 
 type Props = {
   canWrite: boolean
@@ -31,11 +33,12 @@ const blank = (tenantId: number): Omit<BudgetEntry, 'id'> => ({
   department: '', category: '', period: 'FY2026', budgeted: 0, actual: 0, tenantId,
 })
 
-export default function BudgetPage({ canWrite, tenantId, onSuccess, onError }: Props) {
+export default function BudgetPage({ canWrite, tenantId, onSuccess }: Props) {
   const [tab,     setTab]     = useState<Tab>('entries')
   const [entries, setEntries] = useState<BudgetEntry[]>(SEED_ENTRIES)
   const [search,  setSearch]  = useState('')
   const [modal,   setModal]   = useState<{ open: boolean; item: Omit<BudgetEntry, 'id'> & { id?: number } } | null>(null)
+  const fe = useFieldErrors(modal?.item)
   const [deleteConfirm, setDeleteConfirm] = useState<number | null>(null)
 
   const totalBudgeted = entries.reduce((s, e) => s + e.budgeted, 0)
@@ -44,8 +47,10 @@ export default function BudgetPage({ canWrite, tenantId, onSuccess, onError }: P
   const overBudget    = [...new Set(entries.filter(e => e.actual > e.budgeted).map(e => e.department))].length
 
   function save(item: NonNullable<typeof modal>['item']) {
-    if (!item.department.trim()) { onError('Department is required.'); return }
-    if (!item.category.trim())   { onError('Category is required.'); return }
+    if (!fe.validate({
+      department: !item.department.trim() && 'Department is required.',
+      category: !item.category.trim() && 'Category is required.',
+    })) return
     if (item.id) {
       setEntries(p => p.map(e => e.id === item.id ? { ...item, id: item.id! } : e))
       onSuccess('Entry updated.')
@@ -77,6 +82,8 @@ export default function BudgetPage({ canWrite, tenantId, onSuccess, onError }: P
 
   const fmt = (n: number) => '' + (n / 100000).toFixed(1) + 'L'
 
+  const { paged, pager } = usePagedRows(filtered, 'budget line')
+
   return (
     <div className="module-card budget-shell">
       <div className="budget-kpi-row">
@@ -95,7 +102,7 @@ export default function BudgetPage({ canWrite, tenantId, onSuccess, onError }: P
         <div className="budget-toolbar-right">
           <div className="budget-search">
             <Search size={13} className="budget-si"/>
-            <input className="budget-sinput" placeholder="Search…" value={search} onChange={e => setSearch(e.target.value)} />
+            <input maxLength={100} className="budget-sinput" placeholder="Search…" value={search} onChange={e => setSearch(e.target.value)} />
             {search && <button className="budget-sclear" onClick={() => setSearch('')}><X size={11}/></button>}
           </div>
           {canWrite && tab === 'entries' && (
@@ -107,11 +114,12 @@ export default function BudgetPage({ canWrite, tenantId, onSuccess, onError }: P
       </div>
 
       {tab === 'entries' && (
+        <>
         <div className="budget-table-wrap">
           <table className="budget-table">
             <thead><tr><th>Department</th><th>Category</th><th>Period</th><th>Budgeted</th><th>Actual</th><th>Variance</th>{canWrite && <th></th>}</tr></thead>
             <tbody>
-              {filtered.map(e => {
+              {paged.map(e => {
                 const v = e.budgeted - e.actual
                 return (
                   <tr key={e.id}>
@@ -134,6 +142,8 @@ export default function BudgetPage({ canWrite, tenantId, onSuccess, onError }: P
             </tbody>
           </table>
         </div>
+        {pager}
+        </>
       )}
 
       {tab === 'summary' && (
@@ -164,13 +174,13 @@ export default function BudgetPage({ canWrite, tenantId, onSuccess, onError }: P
             <div className="budget-modal-hd"><span>{modal.item.id ? 'Edit Budget Entry' : 'New Budget Entry'}</span><button className="coa-modal-close" onClick={() => setModal(null)}><X size={15}/></button></div>
             <div className="budget-modal-body">
               <div className="budget-form-grid">
-                <label>Department *
-                  <select className="budget-input" value={modal.item.department} onChange={e => setModal(p => p && { ...p, item: { ...p.item, department: e.target.value } })}>
+                <label>Department <span className="req">*</span>
+                  <select className={fe.cls('department', 'budget-input')} value={modal.item.department} onChange={e => setModal(p => p && { ...p, item: { ...p.item, department: e.target.value } })}>
                     <option value="">Select…</option>
                     {DEPARTMENTS.map(d => <option key={d}>{d}</option>)}
                   </select>
-                </label>
-                <label>Category *<input className="budget-input" value={modal.item.category} onChange={e => setModal(p => p && { ...p, item: { ...p.item, category: e.target.value } })} /></label>
+                <FieldError msg={fe.errors.department}/></label>
+                <label>Category <span className="req">*</span><input maxLength={255} className={fe.cls('category', 'budget-input')} value={modal.item.category} onChange={e => setModal(p => p && { ...p, item: { ...p.item, category: e.target.value } })} /><FieldError msg={fe.errors.category}/></label>
                 <label>Period
                   <select className="budget-input" value={modal.item.period} onChange={e => setModal(p => p && { ...p, item: { ...p.item, period: e.target.value as BudgetPeriod } })}>
                     {PERIODS.map(p => <option key={p}>{p}</option>)}

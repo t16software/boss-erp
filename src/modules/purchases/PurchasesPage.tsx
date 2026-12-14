@@ -3,16 +3,18 @@ import {
   Plus, Search, Pencil, Trash2, X, Clock, Printer,
   Maximize2, Minimize2, ArrowLeft,
   ChevronLeft, ChevronRight, ChevronDown, RotateCcw,
-  Send, ShoppingCart, Truck, Receipt, FileMinus, CalendarDays, BarChart2,
+  Send, ShoppingCart, Truck, Receipt, FileMinus, CalendarDays,
 } from 'lucide-react'
 import type { Vendor, Branch, Product } from '../../types'
 import { api } from '../../services/api'
 import SearchCombo from '../shared/SearchCombo'
+import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import ActivityLogViewer from '../shared/ActivityLogViewer'
 import PurchasePdfViewer, { type PurchasePdfDoc } from '../shared/PurchasePdfViewer'
 import { logActivity, buildDiff, buildSummary, type DocType } from '../../services/activity-log'
-import { useTableSort, applySortFilter, SortTh } from '../shared/tableUtils'
-import { localToday } from '../../services/dates'
+import { useTableSort, applySortFilter, SortTh, usePageSize, RowsSelect } from '../shared/tableUtils'
+import { localToday, fromMax, clampFrom, clampTo } from '../../services/dates'
+import { defaultBranch, canPickBranch, multiBranch } from '../../services/branchScope'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -142,7 +144,6 @@ const TAB_LINKS: Record<string, LinkConfig> = {
 
 const INR       = (n: number) => (Number(n) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })
 const today     = () => localToday()
-const PAGE_SIZE = 10
 
 function calcItem(
   it: { qty: number; unitPrice: number; taxPct: number },
@@ -220,6 +221,7 @@ type PanelProps = {
 }
 
 function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite, gstEnabled, onError, onSuccess, onConvertToQuotation, onConvertToOrder, onConvertToGrn, onConvertToInvoice, onConvertToDebitNote, prefill, onPrefillConsumed, onCountsChange }: PanelProps) {
+  const [pageSize, setPageSize] = usePageSize()
   const [docs, setDocs]                 = useState<PurchaseDoc[]>([])
   const [loading, setLoading]           = useState(false)
   const [saving, setSaving]             = useState(false)
@@ -235,7 +237,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
   const [editId, setEditId]             = useState<number | null>(null)
   const [form, setForm]                 = useState<FormDraft>(makeEmpty())
   const [vendorQuery, setVendorQuery]   = useState('')
-  const [errors, setErrors]             = useState<{ vendorId?: boolean; items?: boolean }>({})
+  const fe = useFieldErrors(form)
   const [showDetail, setShowDetail]     = useState<PurchaseDoc | null>(null)
   const [detailFull, setDetailFull]     = useState(false)
   const [confirmDelete, setConfirmDelete] = useState<PurchaseDoc | null>(null)
@@ -247,7 +249,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
     docNo:      d.docNo,
     date:       d.date,
     status:     d.status,
-    vendorName: tab.hasVendor ? (vendors.find(v => v.id === d.vendorId)?.name ?? undefined) : undefined,
+    vendorName: tab.hasVendor ? (anyVendor(d.vendorId)?.name ?? undefined) : undefined,
     branchCode: d.branchCode || undefined,
     requester:  d.requester  || undefined,
     department: d.department || undefined,
@@ -265,7 +267,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
   function makeEmpty(): FormDraft {
     return {
       vendorId: 0, date: today(), dueDate: '',
-      branchCode: branches[0]?.code ?? '',
+      branchCode: defaultBranch(branches),
       status: tab.defaultStatus,
       requester: '', department: '', receiver: '',
       notes: '', gstType: 'cgst_sgst', taxMode: 'exclusive', items: [], linkId: 0,
@@ -285,6 +287,10 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
 
   const { sort: purchSort, onSort: onPurchSort } = useTableSort<'docNo' | 'date' | 'dueDate' | 'grandTotal' | 'status'>('date', 'desc')
 
+  // Deleted vendors still own their old documents — keep their names on screen
+  const [deletedVendors, setDeletedVendors] = useState<Vendor[]>([])
+  useEffect(() => { if (tab.hasVendor) api.get<Vendor[]>('/vendors?deleted=true').then(setDeletedVendors).catch(() => {}) }, [tab.hasVendor])
+  const anyVendor = (id: number | null | undefined) => vendors.find(v => v.id === id) ?? deletedVendors.find(v => v.id === id)
   const activeVendors = useMemo(
     () => vendors.filter(v => v.tenantId === tenantId && v.status === 'Active'),
     [vendors, tenantId],
@@ -308,16 +314,16 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
         (d.docNo ?? '').toLowerCase().includes(q) ||
         (d.requester ?? '').toLowerCase().includes(q) ||
         (d.department ?? '').toLowerCase().includes(q) ||
-        vendors.find(v => v.id === d.vendorId)?.name.toLowerCase().includes(q)
+        anyVendor(d.vendorId)?.name.toLowerCase().includes(q)
       )
       .sort((a, b) => b.id - a.id)
   }, [docs, search, statusFilter, vendorFilter, dateFrom, dateTo, tenantId, vendors, tab.hasVendor])
 
   const sorted = useMemo(() => applySortFilter(filtered, purchSort, (a, b) => b.id - a.id), [filtered, purchSort])
 
-  const totalPages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE))
-  const paged      = sorted.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
-  const vendorName = (id: number) => vendors.find(v => v.id === id)?.name ?? '—'
+  const totalPages = Math.max(1, Math.ceil(sorted.length / pageSize))
+  const paged      = sorted.slice((page - 1) * pageSize, page * pageSize)
+  const vendorName = (id: number) => anyVendor(id)?.name ?? '—'
 
   const statusCounts = useMemo(() => {
     const result: Record<string, number> = { total: filtered.length }
@@ -341,20 +347,20 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
   const lockedEdit = !!editingDoc && editingDoc.status !== 'Draft'
 
   const openAdd = () => {
-    setEditId(null); setVendorQuery(''); setErrors({})
-    setForm({ ...makeEmpty(), branchCode: branches[0]?.code ?? '' })
+    setEditId(null); setVendorQuery(''); fe.reset()
+    setForm({ ...makeEmpty(), branchCode: defaultBranch(branches) })
     setFormFull(false); setShowForm(true)
   }
 
   const openAddWithPrefill = (pr: PurchaseDoc) => {
-    setEditId(null); setErrors({})
+    setEditId(null); fe.reset()
     const vid = tab.hasVendor ? (pr.vendorId ?? 0) : 0
     setVendorQuery(tab.hasVendor && vid ? (vendors.find(v => v.id === vid)?.name ?? '') : '')
     setForm({
       vendorId:   vid,
       date:       today(),
       dueDate:    '',
-      branchCode: pr.branchCode || (branches[0]?.code ?? ''),
+      branchCode: pr.branchCode || defaultBranch(branches),
       status:     tab.defaultStatus,
       requester:  pr.requester  ?? '',
       department: pr.department ?? '',
@@ -374,8 +380,8 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
   useEffect(() => { if (prefill) { openAddWithPrefill(prefill); onPrefillConsumed?.() } }, [])
 
   const openEdit = (d: PurchaseDoc) => {
-    setEditId(d.id); setErrors({})
-    setVendorQuery(tab.hasVendor ? (vendors.find(v => v.id === d.vendorId)?.name ?? '') : '')
+    setEditId(d.id); fe.reset()
+    setVendorQuery(tab.hasVendor ? (anyVendor(d.vendorId)?.name ?? '') : '')
     setForm({
       vendorId:   d.vendorId   ?? 0,
       date:       d.date       ?? today(),
@@ -398,13 +404,13 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
     const v = vendors.find(x => x.id === id)
     setVendorQuery(v?.name ?? '')
     setForm(p => ({ ...p, vendorId: id }))
-    setErrors(p => ({ ...p, vendorId: false }))
+    fe.clear('vendorId')
   }
 
   const addItem = () => {
     const base = { ...EMPTY_ITEM_BASE, id: (form.items.at(-1)?.id ?? 0) + 1 }
     setForm(p => ({ ...p, items: [...p.items, { ...base, ...calcItem(base, p.taxMode) }] }))
-    setErrors(p => ({ ...p, items: false }))
+    fe.clear('items')
   }
 
   const updateItem = (idx: number, field: string, value: string | number) => {
@@ -428,16 +434,13 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
   }, [form.items])
 
   const handleSubmit = async () => {
-    const errs: { vendorId?: boolean; items?: boolean } = {}
-    if (tab.hasVendor && !form.vendorId) errs.vendorId = true
     const filledItems = form.items.filter(i => i.productName.trim() !== '')
-    if (filledItems.length === 0) errs.items = true
-    if (Object.keys(errs).length > 0) {
-      setErrors(errs)
-      onError(errs.vendorId ? 'Please select a vendor' : 'Add at least one line item')
-      return
-    }
-    setErrors({})
+    if (!fe.validate({
+      vendorId: tab.hasVendor && !form.vendorId && 'Please select a vendor.',
+      date:     !form.date && 'Date is required.',
+      dueDate:  tab.hasDueDate && !!form.dueDate && !!form.date && form.dueDate < form.date && 'Due date cannot be before the date.',
+      items:    filledItems.length === 0 && 'Add at least one line item.',
+    })) return
     setSaving(true)
     try {
       const payload = {
@@ -528,11 +531,11 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
   const itemsForm = (
     <>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', margin: '1rem 0 0.4rem' }}>
-        <strong style={{ fontSize: '0.83rem', color: '#0f172a' }}>Line Items {errors.items && <span style={{ color: '#dc2626', fontSize: '0.75rem', fontWeight: 400, marginLeft: 6 }}>— add at least one item</span>}</strong>
+        <strong style={{ fontSize: '0.83rem', color: '#0f172a' }}>Line Items {fe.errors.items && <span className="field-error" style={{ display: 'inline', marginLeft: 6 }}>— {fe.errors.items}</span>}</strong>
         <button className="coa-btn-outline" onClick={addItem} type="button" style={{ fontSize: '0.78rem' }}><Plus size={12}/> Add Item</button>
       </div>
       {form.items.length === 0 && (
-        <p style={{ fontSize: '0.8rem', color: '#94a3b8', textAlign: 'center', padding: '1rem', border: `1px dashed ${errors.items ? '#fca5a5' : '#e2e8f0'}`, borderRadius: 6, background: errors.items ? '#fef2f2' : undefined }}>
+        <p style={{ fontSize: '0.8rem', color: '#94a3b8', textAlign: 'center', padding: '1rem', border: `1px dashed ${fe.errors.items ? '#fca5a5' : '#e2e8f0'}`, borderRadius: 6, background: fe.errors.items ? '#fef2f2' : undefined }}>
           No items yet. Click "Add Item" to add line items.
         </p>
       )}
@@ -553,7 +556,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
                 <SearchCombo
                   options={tenantProducts.map(p => ({ id: p.id, primary: p.name, secondary: p.code }))}
                   value={it.productName}
-                  onChange={v => { updateItem(idx, 'productName', v); if (errors.items) setErrors(p => ({ ...p, items: false })) }}
+                  onChange={v => { updateItem(idx, 'productName', v); if (fe.errors.items) fe.clear('items') }}
                   onSelect={opt => {
                     const match = tenantProducts.find(p => p.id === opt.id)
                     if (!match) return
@@ -561,14 +564,14 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
                     updateItem(idx, 'unit',        match.unit)
                     updateItem(idx, 'unitPrice',   match.purchasePrice)
                     updateItem(idx, 'taxPct',      match.taxPct)
-                    if (errors.items) setErrors(p => ({ ...p, items: false }))
+                    if (fe.errors.items) fe.clear('items')
                   }}
                   placeholder="Product name"
                   inputClassName="po-item-input wide"
                   wrapperStyle={{ flex: '2 1 150px', minWidth: 0 }}
                 />
                 <input className="po-item-input" style={{ flex: '0 0 58px' }} type="number" min={0.001} step={0.001} value={it.qty}       onChange={e => updateItem(idx, 'qty',       Number(e.target.value))}/>
-                <input className="po-item-input" style={{ flex: '0 0 58px' }} placeholder="Unit"               value={it.unit}      onChange={e => updateItem(idx, 'unit',      e.target.value)}/>
+                <input maxLength={20} className="po-item-input" style={{ flex: '0 0 58px' }} placeholder="Unit"               value={it.unit}      onChange={e => updateItem(idx, 'unit',      e.target.value)}/>
                 <input className="po-item-input" style={{ flex: '1 0 80px' }} type="number" min={0} step={0.01} value={it.unitPrice} onChange={e => updateItem(idx, 'unitPrice', Number(e.target.value))}/>
                 <input className="po-item-input" style={{ flex: '0 0 55px' }} type="number" min={0} max={100}   value={it.taxPct}    onChange={e => updateItem(idx, 'taxPct',    Number(e.target.value))}/>
                 <span className="po-item-total" style={{ flex: '0 0 76px' }}>{INR(it.total)}</span>
@@ -609,30 +612,31 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
             <SearchCombo
               options={activeVendors.map(v => ({ id: v.id, primary: v.name, secondary: v.code }))}
               value={vendorQuery}
-              onChange={v => { setVendorQuery(v); if (errors.vendorId) setErrors(p => ({ ...p, vendorId: false })) }}
+              onChange={v => { setVendorQuery(v); if (fe.errors.vendorId) fe.clear('vendorId') }}
               onSelect={opt => handleVendorChange(opt.id as number)}
               selectedId={form.vendorId || null}
               placeholder="Type to search vendor…"
-              hasError={errors.vendorId}
+              hasError={!!fe.errors.vendorId}
             />
+            <FieldError msg={fe.errors.vendorId}/>
           </label>
         )}
-        <label>
+        {multiBranch() && (<label>
           Branch
-          <select value={form.branchCode} onChange={e => setForm(p => ({ ...p, branchCode: e.target.value }))}>
+          <select disabled={!canPickBranch()} value={form.branchCode} onChange={e => setForm(p => ({ ...p, branchCode: e.target.value }))}>
             <option value="">— Select Branch —</option>
             {branches.filter(b => b.tenantId === tenantId).map(b => <option key={b.code} value={b.code}>{b.code} – {b.name}</option>)}
           </select>
-        </label>
+        </label>)}
         <label>
           Date <span className="req">*</span>
-          <input type="date" value={form.date} onChange={e => setForm(p => ({ ...p, date: e.target.value }))}/>
-        </label>
+          <input className={fe.cls('date')} type="date" value={form.date} onChange={e => setForm(p => ({ ...p, date: e.target.value }))}/>
+        <FieldError msg={fe.errors.date}/></label>
         {tab.hasDueDate && (
           <label>
             Due Date
-            <input type="date" value={form.dueDate} onChange={e => setForm(p => ({ ...p, dueDate: e.target.value }))}/>
-          </label>
+            <input className={fe.cls('dueDate')} type="date" value={form.dueDate} onChange={e => setForm(p => ({ ...p, dueDate: e.target.value }))}/>
+          <FieldError msg={fe.errors.dueDate}/></label>
         )}
         {link?.endpoint && (
           <label>
@@ -676,21 +680,21 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
         )}
         <label>
           Requester
-          <input placeholder="Requester name" value={form.requester} onChange={e => setForm(p => ({ ...p, requester: e.target.value }))}/>
+          <input maxLength={80} placeholder="Requester name" value={form.requester} onChange={e => setForm(p => ({ ...p, requester: e.target.value }))}/>
         </label>
         <label>
           Department
-          <input placeholder="Department" value={form.department} onChange={e => setForm(p => ({ ...p, department: e.target.value }))}/>
+          <input maxLength={80} placeholder="Department" value={form.department} onChange={e => setForm(p => ({ ...p, department: e.target.value }))}/>
         </label>
         {tab.key === 'grn' && (
           <label>
             Receiver
-            <input placeholder="Received by (name)" value={form.receiver} onChange={e => setForm(p => ({ ...p, receiver: e.target.value }))}/>
+            <input maxLength={80} placeholder="Received by (name)" value={form.receiver} onChange={e => setForm(p => ({ ...p, receiver: e.target.value }))}/>
           </label>
         )}
         <label className="coa-form-full">
           Notes
-          <textarea rows={2} value={form.notes} onChange={e => setForm(p => ({ ...p, notes: e.target.value }))}/>
+          <textarea maxLength={2000} rows={2} value={form.notes} onChange={e => setForm(p => ({ ...p, notes: e.target.value }))}/>
         </label>
       </div>
       {itemsForm}
@@ -712,14 +716,14 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
       <div className="coa-toolbar">
         <div className="coa-search-wrap" style={{ flex: '1 1 180px', minWidth: 140 }}>
           <Search size={14} className="coa-search-icon"/>
-          <input className="coa-search" placeholder={`Search ${tab.prefix} no., requester…`} value={search}
+          <input maxLength={100} className="coa-search" placeholder={`Search ${tab.prefix} no., requester…`} value={search}
             onChange={e => { setSearch(e.target.value); setPage(1) }}/>
         </div>
         <div className="coa-date-range">
           <CalendarDays size={13} style={{ color: '#94a3b8', flexShrink: 0 }}/>
-          <input type="date" className="coa-date-range-input" value={dateFrom} onChange={e => { setDateFrom(e.target.value); setPage(1) }} title="From date"/>
+          <input max={fromMax(dateTo)} type="date" className="coa-date-range-input" value={dateFrom} onChange={e => { setDateFrom(clampFrom(e.target.value, dateTo)); setPage(1) }} title="From date"/>
           <span className="coa-date-range-sep">–</span>
-          <input type="date" className="coa-date-range-input" value={dateTo} onChange={e => { setDateTo(e.target.value); setPage(1) }} title="To date"/>
+          <input min={dateFrom || undefined} max={localToday()} type="date" className="coa-date-range-input" value={dateTo} onChange={e => { setDateTo(clampTo(e.target.value, dateFrom)); setPage(1) }} title="To date"/>
           {(dateFrom || dateTo) && (
             <button className="coa-date-range-clear" onClick={() => { setDateFrom(''); setDateTo(''); setPage(1) }} title="Clear date range">
               <X size={11}/>
@@ -868,6 +872,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
 
       {/* Pagination */}
       <div className="coa-pagination">
+        <RowsSelect value={pageSize} onChange={n => { setPageSize(n); setPage(1) }}/>
         <span className="coa-pagination-info">Page {page} of {totalPages} · {sorted.length} record{sorted.length !== 1 ? 's' : ''}</span>
         <div className="coa-pagination-controls">
           <button className="coa-pg-btn" onClick={() => setPage(1)} disabled={page === 1} title="First">«</button>
@@ -1136,7 +1141,6 @@ export default function PurchasesPage({ vendors, branches, products, canWrite, t
   const [invoicePrefill,   setInvoicePrefill]   = useState<PurchaseDoc | null>(null)
   const [debitNotePrefill, setDebitNotePrefill] = useState<PurchaseDoc | null>(null)
   const [tabCounts,        setTabCounts]        = useState<Record<string, number>>({})
-  const [showBadges,       setShowBadges]       = useState(true)
 
   const GREEN_STATUS: Record<string, string> = {
     request: 'Approved', quotation: 'Accepted', order: 'Executed',
@@ -1153,24 +1157,8 @@ export default function PurchasesPage({ vendors, branches, products, canWrite, t
 
   return (
     <div className="coa-page">
-      <div className="coa-tab-nav" style={{ marginBottom: showBadges && (tabCounts.total ?? 0) > 0 ? '0.15rem' : '0.5rem', alignItems: 'center' }}>
-        {PURCHASE_TABS.map(t => (
-          <button key={t.key} className={`coa-tab-btn${activeTab === t.key ? ' active' : ''}`} onClick={() => onTabChange(t.key)}>
-            {t.label}
-          </button>
-        ))}
-        {(tabCounts.total ?? 0) > 0 && (
-        <span
-          onClick={() => setShowBadges(v => !v)}
-          title={showBadges ? 'Hide summary' : 'Show summary'}
-          style={{ marginLeft: 'auto', flexShrink: 0, cursor: 'pointer', display: 'flex', alignItems: 'center', padding: '0 4px', color: showBadges ? '#4f46e5' : '#cbd5e1' }}
-        >
-          <BarChart2 size={15} strokeWidth={2.5}/>
-        </span>
-        )}
-      </div>
 
-      {showBadges && (tabCounts.total ?? 0) > 0 && (() => {
+      {(tabCounts.total ?? 0) > 0 && (() => {
         const total      = tabCounts.total ?? 0
         const tabLabel   = TAB_LABEL[activeTab] ?? 'record'
         const greenKey   = GREEN_STATUS[activeTab]
@@ -1195,19 +1183,15 @@ export default function PurchasesPage({ vendors, branches, products, canWrite, t
         )
       })()}
 
-      {vendors.filter(v => v.tenantId === tenantId).length === 0 ? (
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '3rem 1rem', gap: '1rem' }}>
-          <div style={{ width: 64, height: 64, borderRadius: '50%', background: '#fefce8', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <Truck size={28} style={{ color: '#ca8a04' }}/>
-          </div>
-          <div style={{ textAlign: 'center' }}>
-            <div style={{ fontWeight: 700, fontSize: '1.05rem', color: '#1e293b', marginBottom: '0.35rem' }}>No vendors set up</div>
-            <div style={{ fontSize: '0.82rem', color: '#64748b' }}>You need at least one vendor before creating purchase documents</div>
-          </div>
-          {onGoToVendors && <button className="coa-btn-primary" onClick={onGoToVendors} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}><Plus size={14}/> Go to Vendors</button>}
+      {vendors.filter(v => v.tenantId === tenantId).length === 0 && (
+        // A notice, not a gate: existing (and deleted) documents must stay reachable
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', padding: '0.7rem 0.9rem', margin: '0 0 0.75rem', background: '#fefce8', border: '1px solid #e2e8f0', borderRadius: 8 }}>
+          <Truck size={18} style={{ color: '#ca8a04', flexShrink: 0 }}/>
+          <div style={{ flex: 1, minWidth: 200, fontSize: '0.82rem', color: '#475569' }}><b style={{ color: '#1e293b' }}>No vendors set up</b> — add at least one vendor before creating new purchase documents.</div>
+          {onGoToVendors && <button className="coa-btn-primary" onClick={onGoToVendors} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexShrink: 0 }}><Plus size={14}/> Go to Vendors</button>}
         </div>
-      ) : (
-      <PurchaseTabPanel
+      )}
+      {(<PurchaseTabPanel
         key={currentTab.key}
         tab={currentTab}
         vendors={vendors}

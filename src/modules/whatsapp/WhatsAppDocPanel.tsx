@@ -6,6 +6,7 @@
 import { useEffect, useState } from 'react'
 import { Send, CheckCircle2, AlertTriangle, FileText, Info } from 'lucide-react'
 import { api } from '../../services/api'
+import PhoneInput from '../shared/PhoneInput'
 
 type Window = { valid: boolean; open?: boolean; optedOut?: boolean; documentTemplate?: { id: number; name: string } | null; connected?: boolean }
 type Props = {
@@ -56,7 +57,7 @@ export default function WhatsAppDocPanel({ title, docNo, party, companyName, sum
   return (<>
     <div className="coa-modal-body mail-body">
       <label className="mail-field">WhatsApp number
-        <input value={phone} onChange={e => setPhone(e.target.value)} placeholder="98400 12345 or +971 50 123 4567" autoFocus disabled={sending}/>
+        <PhoneInput value={phone} onChange={e => setPhone(e.target.value)} autoFocus disabled={sending}/>
       </label>
       {win && !win.connected && <div className="mail-error"><AlertTriangle size={13}/> WhatsApp is not connected — WhatsApp → Settings.</div>}
       {win?.connected && !win.valid && <div className="mail-error">That doesn't look like a mobile number.</div>}

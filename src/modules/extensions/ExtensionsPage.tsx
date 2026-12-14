@@ -505,7 +505,7 @@ export default function ExtensionsPage({ onSuccess, syncInstalled, onInstall, on
         <div className="ext-ps-toolbar">
           <div className="ext-ps-searchbar">
             <Search size={15} className="ext-ps-si" />
-            <input
+            <input maxLength={100}
               className="ext-ps-sinput"
               placeholder="Search extensions..."
               value={search}
@@ -627,27 +627,25 @@ export default function ExtensionsPage({ onSuccess, syncInstalled, onInstall, on
         </div>
       </div>
 
-      {/* ── Extension Config Drawer (Super Admin) ──────────────────────────── */}
+      {/* ── Extension Config (Super Admin) — app-standard modal ─────────────── */}
       {adminMode && configExt && (
-        <div className="ext-cfg-overlay" onClick={e => { if (e.target === e.currentTarget) closeConfig() }}>
-          <div className="ext-cfg-drawer">
+        <div className="coa-modal-overlay" onClick={e => { if (e.target === e.currentTarget) closeConfig() }}>
+          <div className="coa-modal" style={{ width: 'min(640px, 96vw)' }} role="dialog" aria-modal="true" aria-label={`${configExt.name} settings`}>
 
-            {/* Drawer header */}
-            <div className="ext-cfg-drawer-header">
+            <div className="coa-modal-header">
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
                 <div className="ext-card-icon-wrap" style={{ background: configExt.color + '18', width: 34, height: 34, borderRadius: 9, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                   <span className="ext-card-icon">{configExt.icon}</span>
                 </div>
                 <div>
-                  <div style={{ fontWeight: 700, fontSize: '0.95rem', color: '#0f172a' }}>{configExt.name}</div>
-                  <div style={{ fontSize: '0.72rem', color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{configExt.category}</div>
+                  <div style={{ fontWeight: 700, fontSize: '0.95rem', color: '#fff' }}>{configExt.name}</div>
+                  <div style={{ fontSize: '0.72rem', color: 'rgba(255,255,255,0.75)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{configExt.category}</div>
                 </div>
               </div>
               <button className="coa-modal-close" onClick={closeConfig}><X size={15} /></button>
             </div>
 
-            {/* Drawer body */}
-            <div className="ext-cfg-drawer-body">
+            <div className="coa-modal-body" style={{ maxHeight: 'min(70vh, 640px)', overflowY: 'auto' }}>
 
             {/* Visibility */}
             <div className="ext-cfg-section">
@@ -671,16 +669,12 @@ export default function ExtensionsPage({ onSuccess, syncInstalled, onInstall, on
             <div className="ext-cfg-section">
               <div className="ext-cfg-section-title">Status Override</div>
               <p className="ext-cfg-hint">Override the default status shown to tenants.</p>
-              <div className="ext-cfg-radio-group">
+              <select className="coa-input" style={{ maxWidth: 260 }} value={draft.statusOverride}
+                onChange={e => setDraftField('statusOverride', e.target.value as typeof draft.statusOverride)}>
                 {([['default', 'Default (auto)'], ['available', 'Force Available'], ['coming-soon', 'Force Coming Soon']] as const).map(([val, label]) => (
-                  <label key={val} className={`ext-cfg-radio${draft.statusOverride === val ? ' active' : ''}`}>
-                    <input type="radio" name="statusOverride" value={val}
-                      checked={draft.statusOverride === val}
-                      onChange={() => setDraftField('statusOverride', val)} />
-                    {label}
-                  </label>
+                  <option key={val} value={val}>{label}</option>
                 ))}
-              </div>
+              </select>
             </div>
 
             {/* Pricing */}
@@ -689,7 +683,7 @@ export default function ExtensionsPage({ onSuccess, syncInstalled, onInstall, on
               <div className="ext-cfg-field-row">
                 <div className="ext-cfg-field">
                   <label className="ext-cfg-label">Price Override</label>
-                  <input className="ext-cfg-input" type="text" placeholder={`Default: ${configExt.price}`}
+                  <input maxLength={255} className="ext-cfg-input" type="text" placeholder={`Default: ${configExt.price}`}
                     value={draft.priceOverride}
                     onChange={e => setDraftField('priceOverride', e.target.value)} />
                   <span className="ext-cfg-hint">Leave empty to use default price</span>
@@ -723,7 +717,7 @@ export default function ExtensionsPage({ onSuccess, syncInstalled, onInstall, on
             {/* Notes */}
             <div className="ext-cfg-section">
               <div className="ext-cfg-section-title">Internal Notes</div>
-              <textarea className="ext-cfg-textarea" rows={3}
+              <textarea maxLength={2000} className="ext-cfg-textarea" rows={3}
                 placeholder="Admin notes (not visible to tenants)..."
                 value={draft.notes}
                 onChange={e => setDraftField('notes', e.target.value)} />
@@ -732,7 +726,7 @@ export default function ExtensionsPage({ onSuccess, syncInstalled, onInstall, on
           </div>
 
           {/* Drawer footer */}
-          <div className="ext-cfg-drawer-footer">
+          <div className="coa-modal-footer">
             <button className="coa-btn-secondary" onClick={closeConfig}>Cancel</button>
             <button className="coa-btn-primary" onClick={saveConfig}>Save Configuration</button>
           </div>

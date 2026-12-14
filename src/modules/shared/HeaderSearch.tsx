@@ -144,7 +144,7 @@ export default function HeaderSearch() {
   return (
     <div className={`hs${open ? ' focused' : ''}`} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOpen(false) }}>
       <Search size={15} className="hs-icon"/>
-      <input ref={inputRef} className="hs-input" value={q} placeholder="Search sales, purchases, products…"
+      <input maxLength={100} ref={inputRef} className="hs-input" value={q} placeholder="Search sales, purchases, products…"
         onChange={e => { setQ(e.target.value); setOpen(true) }} onFocus={() => setOpen(true)} onKeyDown={onKeyDown}
         aria-label="Search" role="combobox" aria-expanded={showPanel} aria-controls="hs-results" autoComplete="off"/>
       {q ? <button type="button" className="hs-clear" onClick={() => { setQ(''); inputRef.current?.focus() }} aria-label="Clear search"><X size={13}/></button>

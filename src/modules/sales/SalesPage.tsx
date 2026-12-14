@@ -1,6 +1,6 @@
 ﻿import { useState, useEffect, useMemo } from 'react'
 import { useLocation } from 'react-router-dom'
-import { Package, Plus, BarChart2 } from 'lucide-react'
+import { Package, Plus } from 'lucide-react'
 import type { SalesProposal, Customer, Branch, Product, InventoryData, SalesFlowData } from '../../types'
 import { api } from '../../services/api'
 import ProposalTab from './ProposalTab'
@@ -42,7 +42,6 @@ export default function SalesPage({ customers, branches, products, inventoryData
   const [invoiceSeed, setInvoiceSeed] = useState<InvoiceSeed | null>(null)
   const [cnSeed,      setCnSeed]      = useState<CNSeed | null>(null)
   const [invoiceHighlightId, setInvoiceHighlightId] = useState<number | null>(null)
-  const [showSummary, setShowSummary] = useState(true)
 
   // When navigated here from Invoices modal with state {tab:'invoice', sinvId}
   useEffect(() => {
@@ -126,28 +125,9 @@ export default function SalesPage({ customers, branches, products, inventoryData
 
   return (
     <div className="coa-page sl">
-      {/* ── Tabs (same layout as the Purchases page) ─────────────────────── */}
-      <div className="coa-tab-nav" style={{ marginBottom: showSummary && step ? '0.15rem' : '0.5rem', alignItems: 'center' }}>
-        {SALES_TABS.map(t => (
-          <button key={t.key} className={`coa-tab-btn${activeTab === t.key ? ' active' : ''}`} onClick={() => onTabChange(t.key)}>
-            {t.label}
-          </button>
-        ))}
-        {sfData && (
-          <button
-            type="button"
-            className="sl-summary-toggle"
-            onClick={() => setShowSummary(v => !v)}
-            title={showSummary ? 'Hide summary' : 'Show summary'}
-            aria-pressed={showSummary}
-          >
-            <BarChart2 size={15} strokeWidth={2.5}/>
-          </button>
-        )}
-      </div>
 
       {/* ── Summary bar: counts for this tab + receivables ───────────────── */}
-      {showSummary && sfData && step && (
+      {sfData && step && (
         <div className="sl-summary">
           <span className="sl-summary-label">Summary</span>
           <span className="sl-summary-sep"/>
@@ -165,19 +145,15 @@ export default function SalesPage({ customers, branches, products, inventoryData
         </div>
       )}
 
-      {products.filter(p => p.tenantId === tenantId && !p.deletedAt).length === 0 ? (
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '3rem 1rem', gap: '1rem' }}>
-          <div style={{ width: 64, height: 64, borderRadius: '50%', background: '#f0fdf4', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <Package size={28} style={{ color: '#16a34a' }}/>
-          </div>
-          <div style={{ textAlign: 'center' }}>
-            <div style={{ fontWeight: 700, fontSize: '1.05rem', color: '#1e293b', marginBottom: '0.35rem' }}>No products set up</div>
-            <div style={{ fontSize: '0.82rem', color: '#64748b' }}>You need at least one product before creating sales documents</div>
-          </div>
-          {onGoToProducts && <button className="coa-btn-primary" onClick={onGoToProducts} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}><Plus size={14}/> Go to Products</button>}
+      {products.filter(p => p.tenantId === tenantId && !p.deletedAt).length === 0 && (
+        // A notice, not a gate: existing (and deleted) documents must stay reachable
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', padding: '0.7rem 0.9rem', margin: '0 0 0.75rem', background: '#f0fdf4', border: '1px solid #e2e8f0', borderRadius: 8 }}>
+          <Package size={18} style={{ color: '#16a34a', flexShrink: 0 }}/>
+          <div style={{ flex: 1, minWidth: 200, fontSize: '0.82rem', color: '#475569' }}><b style={{ color: '#1e293b' }}>No products set up</b> — add at least one product before creating new sales documents.</div>
+          {onGoToProducts && <button className="coa-btn-primary" onClick={onGoToProducts} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexShrink: 0 }}><Plus size={14}/> Go to Products</button>}
         </div>
-      ) : (
-      <>{activeTab === 'proposal' ? (
+      )}
+      {(<>{activeTab === 'proposal' ? (
         <ProposalTab
           customers={customers}
           branches={branches}
@@ -288,14 +264,6 @@ export default function SalesPage({ customers, branches, products, inventoryData
 // ── Tabs & summary ────────────────────────────────────────────────────────────
 
 /** Tab order and names match the sidebar's Sales submenu */
-const SALES_TABS = [
-  { key: 'proposal',     label: 'Sale Proposal' },
-  { key: 'packing-list', label: 'Packing List' },
-  { key: 'delivery',     label: 'Delivery' },
-  { key: 'invoice',      label: 'Invoice' },
-  { key: 'credit-note',  label: 'Credit Note' },
-  { key: 'proforma',     label: 'Proforma' },
-] as const
 
 type FlowStepData = {
   key: string

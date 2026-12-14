@@ -2,8 +2,10 @@
 import { useEffect, useState } from 'react'
 import { Plus, Pencil, Trash2, Save } from 'lucide-react'
 import { api } from '../../services/api'
+import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import { Badge, Modal, errMsg, fmtDate } from '../travel/travelUi'
 import { MONTHS, WEEKDAYS, num, type LeaveType } from './hrTypes'
+import { usePagedRows } from '../shared/tableUtils'
 
 type Settings = { weekOffs: number[]; unmarkedPresent: boolean; leaveYearStart: number }
 type Holiday = { id: number; date: string; name: string; optional: boolean }
@@ -29,8 +31,12 @@ export default function HrSettings({ canWrite, onSuccess, onError }: { canWrite:
   }
 
   const [typeForm, setTypeForm] = useState<{ id?: number; code: string; name: string; annualQuota: string; paid: boolean; carryForwardMax: string; active: boolean } | null>(null)
+  const typeFe = useFieldErrors(typeForm)
   const saveType = async () => {
-    if (!typeForm) return
+    if (!typeForm || !typeFe.validate({
+      code: !typeForm.code.trim() && 'Code is required.',
+      name: !typeForm.name.trim() && 'Name is required.',
+    })) return
     try {
       const body = { ...typeForm, annualQuota: Number(typeForm.annualQuota) || 0, carryForwardMax: Number(typeForm.carryForwardMax) || 0 }
       if (typeForm.id) await api.put(`/hrm/leave-types/${typeForm.id}`, body); else await api.post('/hrm/leave-types', body)
@@ -42,13 +48,19 @@ export default function HrSettings({ canWrite, onSuccess, onError }: { canWrite:
   }
 
   const [hol, setHol] = useState<{ date: string; name: string; optional: boolean } | null>(null)
+  const holFe = useFieldErrors(hol)
   const saveHol = async () => {
-    if (!hol) return
+    if (!hol || !holFe.validate({
+      date: !hol.date && 'Date is required.',
+      name: !hol.name.trim() && 'Holiday name is required.',
+    })) return
     try { await api.post('/hrm/holidays', hol); setHol(null); await loadHols(); onSuccess('Holiday saved') } catch (e) { onError(errMsg(e, 'Could not save')) }
   }
   const todayIso = new Date().toISOString().slice(0, 10)
   const nextHoliday = hols.find(h => h.date >= todayIso && !h.optional)
   const removeHol = async (h: Holiday) => { try { await api.delete(`/hrm/holidays/${h.id}`); await loadHols() } catch (e) { onError(errMsg(e, 'Could not delete')) } }
+
+  const { paged: pagedHols, pager: pagerHols } = usePagedRows(hols, 'holiday')
 
   return (
     <div className="hr-settings hr-settings-split">
@@ -106,7 +118,7 @@ export default function HrSettings({ canWrite, onSuccess, onError }: { canWrite:
             <thead><tr><th>Date</th><th>Day</th><th>Holiday</th><th style={{ textAlign: 'center' }}>Type</th>{canWrite && <th/>}</tr></thead>
             <tbody>
               {hols.length === 0 && <tr><td colSpan={5} className="coa-empty-row">No holidays for {year} yet.</td></tr>}
-              {hols.map(h => {
+              {pagedHols.map(h => {
                 const past = h.date < todayIso, next = h.id === nextHoliday?.id
                 return (
                   <tr key={h.id} className={past ? 'hr-past' : undefined}>
@@ -120,6 +132,7 @@ export default function HrSettings({ canWrite, onSuccess, onError }: { canWrite:
             </tbody>
           </table>
         </div>
+        {pagerHols}
         <p className="trv-help" style={{ marginTop: 6 }}>Holidays are paid days off and aren't counted in leave. Optional holidays are only a reminder.</p>
       </section>
 
@@ -128,14 +141,14 @@ export default function HrSettings({ canWrite, onSuccess, onError }: { canWrite:
           <button className="coa-btn-outline" onClick={() => setTypeForm(null)}>Cancel</button><button className="coa-btn-primary" onClick={() => void saveType()}>Save</button>
         </>}>
           <div className="coa-form-grid" style={{ gridTemplateColumns: '1fr 2fr' }}>
-            <label>Code <span className="req">*</span><input value={typeForm.code} maxLength={10} onChange={e => setTypeForm({ ...typeForm, code: e.target.value.toUpperCase() })} placeholder="CL"/></label>
-            <label>Name <span className="req">*</span><input value={typeForm.name} onChange={e => setTypeForm({ ...typeForm, name: e.target.value })} placeholder="Casual Leave"/></label>
+            <label>Code <span className="req">*</span><input className={typeFe.cls('code')} value={typeForm.code} maxLength={10} onChange={e => setTypeForm({ ...typeForm, code: e.target.value.toUpperCase() })} placeholder="CL"/><FieldError msg={typeFe.errors.code}/></label>
+            <label>Name <span className="req">*</span><input maxLength={80} className={typeFe.cls('name')} value={typeForm.name} onChange={e => setTypeForm({ ...typeForm, name: e.target.value })} placeholder="Casual Leave"/><FieldError msg={typeFe.errors.name}/></label>
             <label className="trv-check coa-form-full"><input type="checkbox" checked={typeForm.paid} onChange={e => setTypeForm({ ...typeForm, paid: e.target.checked })}/> Paid leave (unpaid leave is deducted from salary)</label>
             {typeForm.paid && <>
               <label>Days per year<input type="number" min={0} step={0.5} value={typeForm.annualQuota} onChange={e => setTypeForm({ ...typeForm, annualQuota: e.target.value })}/></label>
               <label>Carry forward up to (days)<input type="number" min={0} step={0.5} value={typeForm.carryForwardMax} onChange={e => setTypeForm({ ...typeForm, carryForwardMax: e.target.value })} placeholder="0 = lapses"/></label>
             </>}
-            <label className="trv-check coa-form-full"><input type="checkbox" checked={typeForm.active} onChange={e => setTypeForm({ ...typeForm, active: e.target.checked })}/> Active</label>
+            <label>Status<select value={typeForm.active ? 'Active' : 'Inactive'} onChange={e => setTypeForm({ ...typeForm, active: e.target.value === 'Active' })}><option>Active</option><option>Inactive</option></select></label>
           </div>
         </Modal>
       )}
@@ -144,8 +157,8 @@ export default function HrSettings({ canWrite, onSuccess, onError }: { canWrite:
           <button className="coa-btn-outline" onClick={() => setHol(null)}>Cancel</button><button className="coa-btn-primary" onClick={() => void saveHol()}>Save</button>
         </>}>
           <div className="coa-form-grid" style={{ gridTemplateColumns: '1fr' }}>
-            <label>Date<input type="date" value={hol.date} onChange={e => setHol({ ...hol, date: e.target.value })}/></label>
-            <label>Name<input value={hol.name} onChange={e => setHol({ ...hol, name: e.target.value })} placeholder="Republic Day"/></label>
+            <label>Date <span className="req">*</span><input className={holFe.cls('date')} type="date" value={hol.date} onChange={e => setHol({ ...hol, date: e.target.value })}/><FieldError msg={holFe.errors.date}/></label>
+            <label>Name <span className="req">*</span><input maxLength={120} className={holFe.cls('name')} value={hol.name} onChange={e => setHol({ ...hol, name: e.target.value })} placeholder="Republic Day"/><FieldError msg={holFe.errors.name}/></label>
             <label className="trv-check"><input type="checkbox" checked={hol.optional} onChange={e => setHol({ ...hol, optional: e.target.checked })}/> Optional holiday (still a working day)</label>
           </div>
         </Modal>

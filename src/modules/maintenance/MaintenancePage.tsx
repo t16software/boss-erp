@@ -1,7 +1,9 @@
 ﻿import { useState } from 'react'
 import { Plus, X, Search, Pencil, Trash2, Wrench, Clock, CheckCircle2, IndianRupee } from 'lucide-react'
+import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import type { MaintenanceRequest, MaintenancePriority, MaintenanceStatus } from '../../types'
 import { localToday } from '../../services/dates'
+import { usePagedRows } from '../shared/tableUtils'
 
 type Props = {
   canWrite: boolean
@@ -38,11 +40,12 @@ const blank = (tenantId: number): Omit<MaintenanceRequest, 'id'> => ({
   reportedAt: localToday(), tenantId,
 })
 
-export default function MaintenancePage({ canWrite, tenantId, onSuccess, onError }: Props) {
+export default function MaintenancePage({ canWrite, tenantId, onSuccess }: Props) {
   const [tab,      setTab]      = useState<Tab>('requests')
   const [requests, setRequests] = useState<MaintenanceRequest[]>(SEED)
   const [search,   setSearch]   = useState('')
   const [modal,    setModal]    = useState<{ open: boolean; item: Omit<MaintenanceRequest, 'id'> & { id?: number } } | null>(null)
+  const fe = useFieldErrors(modal?.item)
   const [deleteConfirm, setDeleteConfirm] = useState<number | null>(null)
 
   const open        = requests.filter(r => r.status === 'Open').length
@@ -51,7 +54,9 @@ export default function MaintenancePage({ canWrite, tenantId, onSuccess, onError
   const totalCost   = requests.reduce((s, r) => s + r.cost, 0)
 
   function save(item: NonNullable<typeof modal>['item']) {
-    if (!item.title.trim()) { onError('Title is required.'); return }
+    if (!fe.validate({
+      title: !item.title.trim() && 'Title is required.',
+    })) return
     if (item.id) {
       setRequests(p => p.map(r => r.id === item.id ? { ...item, id: item.id! } : r))
       onSuccess('Request updated.')
@@ -78,6 +83,10 @@ export default function MaintenancePage({ canWrite, tenantId, onSuccess, onError
     .filter(r => r.status !== 'Completed' && r.status !== 'Cancelled')
     .sort((a, b) => priorityOrder[a.priority] - priorityOrder[b.priority])
 
+  const { paged, pager } = usePagedRows(filtered, 'request')
+
+  const { paged: pagedSched, pager: pagerSched } = usePagedRows(scheduled, 'schedule')
+
   return (
     <div className="module-card maintenance-shell">
       <div className="maintenance-kpi-row">
@@ -96,7 +105,7 @@ export default function MaintenancePage({ canWrite, tenantId, onSuccess, onError
         <div className="maintenance-toolbar-right">
           <div className="maintenance-search">
             <Search size={13} className="maintenance-si"/>
-            <input className="maintenance-sinput" placeholder="Search…" value={search} onChange={e => setSearch(e.target.value)} />
+            <input maxLength={100} className="maintenance-sinput" placeholder="Search…" value={search} onChange={e => setSearch(e.target.value)} />
             {search && <button className="maintenance-sclear" onClick={() => setSearch('')}><X size={11}/></button>}
           </div>
           {canWrite && tab === 'requests' && (
@@ -108,11 +117,12 @@ export default function MaintenancePage({ canWrite, tenantId, onSuccess, onError
       </div>
 
       {tab === 'requests' && (
+        <>
         <div className="maintenance-table-wrap">
           <table className="maintenance-table">
             <thead><tr><th>Title</th><th>Location</th><th>Category</th><th>Priority</th><th>Status</th><th>Cost</th><th>Reported</th>{canWrite && <th></th>}</tr></thead>
             <tbody>
-              {filtered.map(r => (
+              {paged.map(r => (
                 <tr key={r.id}>
                   <td><strong>{r.title}</strong></td>
                   <td>{r.location}</td>
@@ -133,14 +143,17 @@ export default function MaintenancePage({ canWrite, tenantId, onSuccess, onError
             </tbody>
           </table>
         </div>
+        {pager}
+        </>
       )}
 
       {tab === 'schedule' && (
+        <>
         <div className="maintenance-table-wrap">
           <table className="maintenance-table">
             <thead><tr><th>Priority</th><th>Title</th><th>Location</th><th>Category</th><th>Status</th><th>Reported</th></tr></thead>
             <tbody>
-              {scheduled.map(r => (
+              {pagedSched.map(r => (
                 <tr key={r.id}>
                   <td><span className="maintenance-badge" style={{ background: PRIORITY_COLORS[r.priority] + '20', color: PRIORITY_COLORS[r.priority] }}>{r.priority}</span></td>
                   <td><strong>{r.title}</strong></td>
@@ -154,6 +167,8 @@ export default function MaintenancePage({ canWrite, tenantId, onSuccess, onError
             </tbody>
           </table>
         </div>
+        {pagerSched}
+        </>
       )}
 
       {modal?.open && (
@@ -162,8 +177,8 @@ export default function MaintenancePage({ canWrite, tenantId, onSuccess, onError
             <div className="maintenance-modal-hd"><span>{modal.item.id ? 'Edit Request' : 'New Maintenance Request'}</span><button className="coa-modal-close" onClick={() => setModal(null)}><X size={15}/></button></div>
             <div className="maintenance-modal-body">
               <div className="maintenance-form-grid">
-                <label className="maintenance-form-full">Title *<input className="maintenance-input" value={modal.item.title} onChange={e => setModal(p => p && { ...p, item: { ...p.item, title: e.target.value } })} /></label>
-                <label>Location<input className="maintenance-input" value={modal.item.location} onChange={e => setModal(p => p && { ...p, item: { ...p.item, location: e.target.value } })} /></label>
+                <label className="maintenance-form-full">Title <span className="req">*</span><input maxLength={255} className={fe.cls('title', 'maintenance-input')} value={modal.item.title} onChange={e => setModal(p => p && { ...p, item: { ...p.item, title: e.target.value } })} /><FieldError msg={fe.errors.title}/></label>
+                <label>Location<input maxLength={255} className="maintenance-input" value={modal.item.location} onChange={e => setModal(p => p && { ...p, item: { ...p.item, location: e.target.value } })} /></label>
                 <label>Category
                   <select className="maintenance-input" value={modal.item.category} onChange={e => setModal(p => p && { ...p, item: { ...p.item, category: e.target.value } })}>
                     {CATEGORIES.map(c => <option key={c}>{c}</option>)}

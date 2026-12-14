@@ -2,8 +2,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Play, Pause, RotateCcw, Download } from 'lucide-react'
 import { api } from '../../services/api'
-import { INR, Pagination, PAGE_SIZE, Segmented, errMsg, fmtDateTime } from '../travel/travelUi'
+import { csvCell } from '../../services/csv'
+import { INR, Pagination, Segmented, errMsg, fmtDateTime } from '../travel/travelUi'
 import FleetMap from './FleetMap'
+import { fromMax, clampFrom, clampTo, localToday } from '../../services/dates'
+import { usePageSize } from '../shared/tableUtils'
 
 type VRow = { id: number; regNo: string; name: string; type: string; trips: number; km: number; hours: number; revenue: number; cost: number; profit: number; costPerKm: number | null; revenuePerKm: number | null }
 type DRow = { id: number; name: string; trips: number; km: number; hours: number; revenue: number; payout: number; overspeed: number }
@@ -15,7 +18,7 @@ const monthStart = () => `${today().slice(0, 8)}01`
 const SPEEDS = [1, 4, 16]
 
 function csv(name: string, head: string[], rows: (string | number | null)[][]) {
-  const cell = (v: string | number | null) => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s }
+  const cell = (v: string | number | null) => csvCell(v)
   const blob = new Blob([[head, ...rows].map(r => r.map(cell).join(',')).join('\n')], { type: 'text/csv' })
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); URL.revokeObjectURL(a.href)
 }
@@ -23,6 +26,7 @@ function csv(name: string, head: string[], rows: (string | number | null)[][]) {
 type Props = { trips: TripLite[]; onError: (m: string) => void }
 
 export default function FleetReports({ trips, onError }: Props) {
+  const [pageSize, setPageSize] = usePageSize()
   const [view, setView] = useState<'vehicles' | 'drivers' | 'playback'>('vehicles')
   const [from, setFrom] = useState(monthStart)
   const [to, setTo] = useState(today)
@@ -40,7 +44,7 @@ export default function FleetReports({ trips, onError }: Props) {
   const sum = (l: { [k: string]: unknown }[], k: string) => l.reduce((s, r) => s + (Number(r[k]) || 0), 0)
   const tot = { trips: sum(vRows, 'trips'), km: sum(vRows, 'km'), revenue: sum(vRows, 'revenue'), cost: sum(vRows, 'cost') }
   const list = view === 'vehicles' ? vRows : dRows
-  const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE))
+  const totalPages = Math.max(1, Math.ceil(list.length / pageSize))
   const r1 = (n: number) => n.toLocaleString('en-IN', { maximumFractionDigits: 1 })
 
   const exportCsv = () => view === 'vehicles'
@@ -53,8 +57,8 @@ export default function FleetReports({ trips, onError }: Props) {
     <Segmented value={view} onChange={setView} options={[{ key: 'vehicles', label: 'Vehicle Utilisation' }, { key: 'drivers', label: 'Driver Performance' }, { key: 'playback', label: 'Trip Playback' }]}/>
     {view !== 'playback' ? (<>
       <div className="coa-toolbar">
-        <input type="date" className="coa-filter-select" value={from} max={to} onChange={e => e.target.value && setFrom(e.target.value)} title="From"/>
-        <input type="date" className="coa-filter-select" value={to} min={from} onChange={e => e.target.value && setTo(e.target.value)} title="To"/>
+        <input max={fromMax(to)} type="date" className="coa-filter-select" value={from} onChange={e => clampFrom(e.target.value, to) && setFrom(clampFrom(e.target.value, to))} title="From"/>
+        <input min={from || undefined} max={localToday()} type="date" className="coa-filter-select" value={to} onChange={e => clampTo(e.target.value, from) && setTo(clampTo(e.target.value, from))} title="To"/>
         <span style={{ flex: 1 }}/>
         <button className="coa-btn-outline" style={{ flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 4 }} disabled={!list.length} onClick={exportCsv}><Download size={14}/> Export CSV</button>
       </div>
@@ -73,7 +77,7 @@ export default function FleetReports({ trips, onError }: Props) {
             <thead><tr><th>Vehicle</th><th style={{ textAlign: 'right' }}>Trips</th><th style={{ textAlign: 'right' }}>Km</th><th style={{ textAlign: 'right' }}>Hours</th><th style={{ textAlign: 'right' }}>Revenue</th><th style={{ textAlign: 'right' }}>Cost</th><th style={{ textAlign: 'right' }}>Profit</th><th style={{ textAlign: 'right' }}>₹ / km</th></tr></thead>
             <tbody>
               {vRows.length === 0 && <tr><td colSpan={8} className="coa-empty-row">{data ? 'No vehicles.' : 'Loading…'}</td></tr>}
-              {vRows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map(v => (
+              {vRows.slice((page - 1) * pageSize, page * pageSize).map(v => (
                 <tr key={v.id}>
                   <td><div style={{ display: 'flex', flexDirection: 'column', gap: '0.15rem' }}><span className="coa-code">{v.regNo}</span><span style={{ fontSize: '0.78rem', color: '#64748b' }}>{v.name || v.type}</span></div></td>
                   <td style={{ textAlign: 'right' }}>{v.trips}</td>
@@ -90,7 +94,7 @@ export default function FleetReports({ trips, onError }: Props) {
             <thead><tr><th>Driver</th><th style={{ textAlign: 'right' }}>Trips</th><th style={{ textAlign: 'right' }}>Km</th><th style={{ textAlign: 'right' }}>Hours</th><th style={{ textAlign: 'right' }}>Revenue</th><th style={{ textAlign: 'right' }}>Payout</th><th style={{ textAlign: 'right' }}>Over-speed</th></tr></thead>
             <tbody>
               {dRows.length === 0 && <tr><td colSpan={7} className="coa-empty-row">{data ? 'No drivers.' : 'Loading…'}</td></tr>}
-              {dRows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map(d => (
+              {dRows.slice((page - 1) * pageSize, page * pageSize).map(d => (
                 <tr key={d.id}>
                   <td style={{ fontWeight: 600 }}>{d.name}</td>
                   <td style={{ textAlign: 'right' }}>{d.trips}</td>
@@ -105,7 +109,7 @@ export default function FleetReports({ trips, onError }: Props) {
           </>)}
         </table>
       </div>
-      <Pagination page={page} total={totalPages} count={list.length} noun={view === 'vehicles' ? 'vehicle' : 'driver'} onPage={setPage}/>
+      <Pagination pageSize={pageSize} onPageSize={setPageSize} page={page} total={totalPages} count={list.length} noun={view === 'vehicles' ? 'vehicle' : 'driver'} onPage={setPage}/>
     </>) : <Playback trips={trips} onError={onError}/>}
   </>)
 }

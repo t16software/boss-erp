@@ -9,10 +9,12 @@ import { SortTh, useTableSort, applySortFilter, pageNums, PAGE_SIZES, type PageS
 import type { Customer, Branch, Product } from '../../types'
 import { api, decodeJwt, getToken } from '../../services/api'
 import SearchCombo from '../shared/SearchCombo'
+import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import SalesPdfViewer, { type PdfDocData } from '../shared/SalesPdfViewer'
 import ActivityLogViewer from '../shared/ActivityLogViewer'
 import { logActivity, buildDiff, buildSummary } from '../../services/activity-log'
-import { localToday } from '../../services/dates'
+import { localToday, fromMax, clampFrom, clampTo } from '../../services/dates'
+import { defaultBranch, canPickBranch, multiBranch } from '../../services/branchScope'
 
 type CNStatus = 'Draft' | 'Issued' | 'Settled' | 'Cancelled'
 const CN_STATUSES: CNStatus[] = ['Draft', 'Issued', 'Settled', 'Cancelled']
@@ -163,7 +165,7 @@ export default function CreditNoteTab({ customers, branches, products, tenantId,
   const [showDetail, setShowDetail]     = useState<CNDoc | null>(null)
   const [detailFullPage, setDetailFullPage] = useState(false)
   const [custQuery, setCustQuery]       = useState('')
-  const [errors, setErrors]             = useState<{ partyId?: boolean; items?: boolean }>({})
+  const fe = useFieldErrors(form)
   const [pdfDoc, setPdfDoc]             = useState<PdfDocData | null>(null)
   const [logDoc, setLogDoc]             = useState<CNDoc | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<CNDoc | null>(null)
@@ -187,12 +189,12 @@ export default function CreditNoteTab({ customers, branches, products, tenantId,
     const cust = customers.find(c => c.id === seed.partyId)
     setCustQuery(cust?.name ?? '')
     setEditId(null)
-    setErrors({})
+    fe.reset()
     setForm({
       ...EMPTY_FORM,
       partyId:    seed.partyId,
       date:       today(),
-      branchCode: seed.branchCode || branches[0]?.code || '',
+      branchCode: seed.branchCode || defaultBranch(branches),
       sinvRef:    String(seed.sinvId),
       notes:      `From ${seed.fromRef}`,
       gstType:    seed.gstType ?? 'cgst_sgst',
@@ -243,15 +245,15 @@ export default function CreditNoteTab({ customers, branches, products, tenantId,
   }, [form.items])
 
   const openAdd = () => {
-    setEditId(null); setCustQuery(''); setErrors({})
-    setForm({ ...EMPTY_FORM, date: today(), branchCode: branches[0]?.code ?? '' })
+    setEditId(null); setCustQuery(''); fe.reset()
+    setForm({ ...EMPTY_FORM, date: today(), branchCode: defaultBranch(branches) })
     setFullPage(false); setShowForm(true)
   }
 
   const openEdit = (d: CNDoc) => {
     setEditId(d.id)
     setCustQuery(customers.find(c => c.id === d.partyId)?.name ?? '')
-    setErrors({})
+    fe.reset()
     setForm({
       partyId:    d.partyId,
       date:       d.date,
@@ -269,7 +271,7 @@ export default function CreditNoteTab({ customers, branches, products, tenantId,
   const addItem = () => {
     const base = { ...EMPTY_ITEM_BASE, id: (form.items.at(-1)?.id ?? 0) + 1 }
     setForm(p => ({ ...p, items: [...p.items, { ...base, ...calcItem(base) }] }))
-    setErrors(p => ({ ...p, items: false }))
+    fe.clear('items')
   }
 
   const updateItem = (idx: number, field: string, value: string | number) => {
@@ -286,16 +288,12 @@ export default function CreditNoteTab({ customers, branches, products, tenantId,
   const removeItem = (idx: number) => setForm(p => ({ ...p, items: p.items.filter((_, i) => i !== idx) }))
 
   const handleSubmit = async () => {
-    const errs: { partyId?: boolean; items?: boolean } = {}
-    if (!form.partyId) errs.partyId = true
     const filledItems = form.items.filter(i => i.productName.trim() !== '')
-    if (filledItems.length === 0) errs.items = true
-    if (Object.keys(errs).length > 0) {
-      setErrors(errs)
-      onError(errs.partyId ? 'Please select a customer' : 'Add at least one line item')
-      return
-    }
-    setErrors({})
+    if (!fe.validate({
+      partyId: !form.partyId && 'Please select a customer.',
+      date: !form.date && 'Date is required.',
+      items: filledItems.length === 0 && 'Add at least one line item.',
+    })) return
     const payload = {
       partyId:       form.partyId,
       date:          form.date,
@@ -407,14 +405,14 @@ export default function CreditNoteTab({ customers, branches, products, tenantId,
       <div className="coa-toolbar">
         <div className="coa-search-wrap" style={{ flex: '1 1 180px', minWidth: 140 }}>
           <Search size={14} className="coa-search-icon"/>
-          <input className="coa-search" placeholder="Search CN no. or customer…" value={search}
+          <input maxLength={100} className="coa-search" placeholder="Search CN no. or customer…" value={search}
             onChange={e => { setSearch(e.target.value); setPage(1) }}/>
         </div>
         <div className="coa-date-range">
           <CalendarDays size={13} style={{ color: '#94a3b8', flexShrink: 0 }}/>
-          <input type="date" className="coa-date-range-input" value={dateFrom} onChange={e => { setDateFrom(e.target.value); setPage(1) }} title="From date"/>
+          <input max={fromMax(dateTo)} type="date" className="coa-date-range-input" value={dateFrom} onChange={e => { setDateFrom(clampFrom(e.target.value, dateTo)); setPage(1) }} title="From date"/>
           <span className="coa-date-range-sep">–</span>
-          <input type="date" className="coa-date-range-input" value={dateTo} onChange={e => { setDateTo(e.target.value); setPage(1) }} title="To date"/>
+          <input min={dateFrom || undefined} max={localToday()} type="date" className="coa-date-range-input" value={dateTo} onChange={e => { setDateTo(clampTo(e.target.value, dateFrom)); setPage(1) }} title="To date"/>
           {(dateFrom || dateTo) && (
             <button className="coa-date-range-clear" onClick={() => { setDateFrom(''); setDateTo(''); setPage(1) }} title="Clear date range">
               <X size={11}/>
@@ -674,29 +672,30 @@ export default function CreditNoteTab({ customers, branches, products, tenantId,
                 <SearchCombo
                   options={tenantCustomers.map(c => ({ id: c.id, primary: c.name, secondary: c.code }))}
                   value={custQuery}
-                  onChange={v => { setCustQuery(v); if (errors.partyId) setErrors(p => ({ ...p, partyId: false })) }}
+                  onChange={v => { setCustQuery(v); if (fe.errors.partyId) fe.clear('partyId') }}
                   onSelect={opt => {
                     const cust = customers.find(c => c.id === opt.id)
                     setCustQuery(cust?.name ?? '')
                     setForm(p => ({ ...p, partyId: opt.id as number }))
-                    setErrors(p => ({ ...p, partyId: false }))
+                    fe.clear('partyId')
                   }}
                   selectedId={form.partyId || null}
                   placeholder="Type to search customer…"
-                  hasError={errors.partyId}
+                  hasError={!!fe.errors.partyId}
                 />
+                <FieldError msg={fe.errors.partyId}/>
               </label>
-              <label>
+              {multiBranch() && (<label>
                 Branch
-                <select value={form.branchCode} onChange={e => setForm(p => ({ ...p, branchCode: e.target.value }))}>
+                <select disabled={!canPickBranch()} value={form.branchCode} onChange={e => setForm(p => ({ ...p, branchCode: e.target.value }))}>
                   <option value="">— Select Branch —</option>
                   {branches.filter(b => b.tenantId === tenantId).map(b => <option key={b.code} value={b.code}>{b.code} – {b.name}</option>)}
                 </select>
-              </label>
+              </label>)}
               <label>
                 Date <span className="req">*</span>
-                <input type="date" value={form.date} onChange={e => setForm(p => ({ ...p, date: e.target.value }))}/>
-              </label>
+                <input className={fe.cls('date')} type="date" value={form.date} onChange={e => setForm(p => ({ ...p, date: e.target.value }))}/>
+              <FieldError msg={fe.errors.date}/></label>
               <label>
                 Status
                 <select value={form.status} onChange={e => setForm(p => ({ ...p, status: e.target.value as CNStatus }))}>
@@ -705,11 +704,11 @@ export default function CreditNoteTab({ customers, branches, products, tenantId,
               </label>
               <label>
                 Invoice Reference
-                <input type="text" placeholder="e.g. SINV-0001" value={form.sinvRef} onChange={e => setForm(p => ({ ...p, sinvRef: e.target.value }))}/>
+                <input maxLength={255} type="text" placeholder="e.g. SINV-0001" value={form.sinvRef} onChange={e => setForm(p => ({ ...p, sinvRef: e.target.value }))}/>
               </label>
               <label>
                 Reason
-                <input type="text" placeholder="Reason for credit note…" value={form.reason} onChange={e => setForm(p => ({ ...p, reason: e.target.value }))}/>
+                <input maxLength={2000} type="text" placeholder="Reason for credit note…" value={form.reason} onChange={e => setForm(p => ({ ...p, reason: e.target.value }))}/>
               </label>
               <label>
                 GST Type
@@ -725,10 +724,11 @@ export default function CreditNoteTab({ customers, branches, products, tenantId,
               <button className="coa-btn-outline" onClick={addItem}><Plus size={12}/> Add Item</button>
             </div>
             {form.items.length === 0 && (
-              <p style={{ fontSize: '0.8rem', color: errors.items ? '#ef4444' : '#94a3b8', textAlign: 'center', padding: '0.75rem', border: errors.items ? '1px solid #fca5a5' : '1px dashed #e2e8f0', borderRadius: 6 }}>
+              <p style={{ fontSize: '0.8rem', color: fe.errors.items ? '#ef4444' : '#94a3b8', textAlign: 'center', padding: '0.75rem', border: fe.errors.items ? '1px solid #fca5a5' : '1px dashed #e2e8f0', borderRadius: 6 }}>
                 No items yet. Click "Add Item" to add products.
               </p>
             )}
+            <FieldError msg={fe.errors.items}/>
             {form.items.length > 0 && (
               <>
               <div style={{ overflowX: 'auto' }}>
@@ -747,7 +747,7 @@ export default function CreditNoteTab({ customers, branches, products, tenantId,
                   <SearchCombo
                     options={tenantProducts.map(p => ({ id: p.id, primary: p.name, secondary: p.code }))}
                     value={it.productName}
-                    onChange={v => { updateItem(idx, 'productName', v); if (errors.items) setErrors(p => ({ ...p, items: false })) }}
+                    onChange={v => { updateItem(idx, 'productName', v); if (fe.errors.items) fe.clear('items') }}
                     onSelect={opt => {
                       const match = tenantProducts.find(p => p.id === opt.id)
                       if (!match) return
@@ -755,14 +755,14 @@ export default function CreditNoteTab({ customers, branches, products, tenantId,
                       updateItem(idx, 'unit',        match.unit)
                       updateItem(idx, 'unitPrice',   match.sellingPrice)
                       updateItem(idx, 'taxPct',      match.taxPct)
-                      setErrors(p => ({ ...p, items: false }))
+                      fe.clear('items')
                     }}
                     placeholder="Product name"
                     inputClassName="po-item-input wide"
                     wrapperStyle={{ flex: '2 1 160px', minWidth: 0 }}
                   />
                   <input className="po-item-input" style={{ flex: '0 0 58px' }} type="number" min={0.01} step={0.01} placeholder="Qty"   value={it.qty}         onChange={e => updateItem(idx, 'qty',         Number(e.target.value))}/>
-                  <input className="po-item-input" style={{ flex: '0 0 58px' }}                              placeholder="Unit"            value={it.unit}        onChange={e => updateItem(idx, 'unit',        e.target.value)}/>
+                  <input maxLength={255} className="po-item-input" style={{ flex: '0 0 58px' }}                              placeholder="Unit"            value={it.unit}        onChange={e => updateItem(idx, 'unit',        e.target.value)}/>
                   <input className="po-item-input" style={{ flex: '1 0 80px' }} type="number" min={0}       step={0.01} placeholder="Price" value={it.unitPrice}   onChange={e => updateItem(idx, 'unitPrice',   Number(e.target.value))}/>
                   <input className="po-item-input" style={{ flex: '0 0 55px' }} type="number" min={0} max={100} placeholder="0"          value={it.discountPct} onChange={e => updateItem(idx, 'discountPct', Number(e.target.value))}/>
                   <input className="po-item-input" style={{ flex: '0 0 55px' }} type="number" min={0} max={100} placeholder="0"          value={it.taxPct}      onChange={e => updateItem(idx, 'taxPct',      Number(e.target.value))}/>
@@ -787,7 +787,7 @@ export default function CreditNoteTab({ customers, branches, products, tenantId,
             <div className="coa-form-grid" style={{ gridTemplateColumns: '1fr', marginTop: '0.75rem' }}>
               <label>
                 Notes
-                <textarea rows={2} value={form.notes} onChange={e => setForm(p => ({ ...p, notes: e.target.value }))}/>
+                <textarea maxLength={2000} rows={2} value={form.notes} onChange={e => setForm(p => ({ ...p, notes: e.target.value }))}/>
               </label>
             </div>
           </div>

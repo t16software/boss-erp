@@ -31,3 +31,6 @@ dist-ssr
 
 # Database dumps — never commit (contain tenant data and password hashes)
 backups/
+
+# Uploaded files (per-organisation folders, see server/lib/fileStore.ts)
+/storage

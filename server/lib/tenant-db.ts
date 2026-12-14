@@ -70,7 +70,26 @@ export async function ensureTenantDatabase(
   await syncTenantRow(tenantId)
   // Every organisation has a settings row (Business Control saves update it); all columns have defaults
   await poolForTenant(tenantId).query('INSERT INTO system_config (tenant_id) VALUES ($1) ON CONFLICT (tenant_id) DO NOTHING', [tenantId])
+  await ensureMainBranch(tenantId)
   return { created }
+}
+
+/**
+ * Every organisation works under a main branch: records that don't name a branch, and users
+ * not given one, belong to it. Marks an existing MAIN branch as main, else creates "MAIN".
+ */
+export async function ensureMainBranch(tenantId: number): Promise<string> {
+  const db = poolForTenant(tenantId)
+  const main = async () => (await db.query<{ code: string }>(
+    'SELECT code FROM branches WHERE tenant_id = $1 AND is_main', [tenantId])).rows[0]?.code
+  const existing = await main()
+  if (existing) return existing
+  await db.query(`UPDATE branches SET is_main = TRUE WHERE tenant_id = $1 AND code = 'MAIN'`, [tenantId])
+  await db.query(
+    `INSERT INTO branches (tenant_id, code, name, currency, status, is_main)
+     SELECT $1, 'MAIN', 'Main Branch', COALESCE((SELECT currency FROM tenants WHERE id = $1), 'INR'), 'Active', TRUE
+      WHERE NOT EXISTS (SELECT 1 FROM branches WHERE tenant_id = $1 AND is_main)`, [tenantId])
+  return (await main()) ?? 'MAIN'
 }
 
 /** Permanently drop a tenant's database. Only used to undo a failed signup. */

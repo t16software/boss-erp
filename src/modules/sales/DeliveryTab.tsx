@@ -6,10 +6,12 @@ import { SortTh, useTableSort, applySortFilter, pageNums, PAGE_SIZES, type PageS
 import type { Customer, Branch, Product } from '../../types'
 import { api, decodeJwt, getToken } from '../../services/api'
 import SearchCombo from '../shared/SearchCombo'
+import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import SalesPdfViewer, { type PdfDocData } from '../shared/SalesPdfViewer'
 import ActivityLogViewer from '../shared/ActivityLogViewer'
 import { logActivity, buildDiff, buildSummary } from '../../services/activity-log'
-import { localToday } from '../../services/dates'
+import { localToday, fromMax, clampFrom, clampTo } from '../../services/dates'
+import { defaultBranch, canPickBranch, multiBranch } from '../../services/branchScope'
 
 type DVStatus = 'Draft' | 'In Transit' | 'Delivered' | 'Cancelled'
 const DV_STATUSES: DVStatus[] = ['Draft', 'In Transit', 'Delivered', 'Cancelled']
@@ -116,7 +118,7 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
   const [showDetail, setShowDetail]   = useState<DVDoc | null>(null)
   const [detailFullPage, setDetailFullPage] = useState(false)
   const [custQuery, setCustQuery]     = useState('')
-  const [errors, setErrors]           = useState<{ customerId?: boolean; items?: boolean }>({})
+  const fe = useFieldErrors(form)
   const [pdfDoc, setPdfDoc]           = useState<PdfDocData | null>(null)
   const [logDoc, setLogDoc]           = useState<DVDoc | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<DVDoc | null>(null)
@@ -140,13 +142,13 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
     const cust = customers.find(c => c.id === seed.customerId)
     setCustQuery(cust?.name ?? '')
     setEditId(null)
-    setErrors({})
+    fe.reset()
     setForm({
       ...EMPTY_FORM,
       customerId:      seed.customerId,
       plRef:           seed.plRef,
       plId:            seed.plId ?? null,
-      branchCode:      seed.branchCode || branches[0]?.code || '',
+      branchCode:      seed.branchCode || defaultBranch(branches),
       deliveryAddress: seed.deliveryAddress || (cust as unknown as { address?: string })?.address || '',
       date:            today(),
       notes:           seed.notes,
@@ -191,8 +193,8 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
   const openAdd = () => {
     setEditId(null)
     setCustQuery('')
-    setErrors({})
-    setForm({ ...EMPTY_FORM, branchCode: branches[0]?.code ?? '', date: today() })
+    fe.reset()
+    setForm({ ...EMPTY_FORM, branchCode: defaultBranch(branches), date: today() })
     setFullPage(false)
     setShowForm(true)
   }
@@ -211,7 +213,7 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
       items:           Array.isArray(d.items) ? d.items.map(i => ({ ...i })) : [],
       notes:           d.notes,
     })
-    setErrors({})
+    fe.reset()
     setFullPage(false)
     setShowForm(true)
   }
@@ -232,17 +234,12 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
   const removeItem = (idx: number) => setForm(p => ({ ...p, items: p.items.filter((_, i) => i !== idx) }))
 
   const handleSubmit = async () => {
-    const errs: { customerId?: boolean; items?: boolean } = {}
-    if (!form.customerId) errs.customerId = true
     const filledItems = form.items.filter(i => i.productName.trim() !== '')
-    if (filledItems.length === 0) errs.items = true
-    if (Object.keys(errs).length > 0) {
-      setErrors(errs)
-      if (errs.customerId) onError('Please select a customer')
-      else onError('Add at least one delivery item')
-      return
-    }
-    setErrors({})
+    if (!fe.validate({
+      customerId: !form.customerId && 'Please select a customer.',
+      date: !form.date && 'Date is required.',
+      items: filledItems.length === 0 && 'Add at least one delivery item.',
+    })) return
     const updatedBy   = currentUserEmail()
     const payload = {
       customerId:      form.customerId,
@@ -352,13 +349,13 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
       <div className="coa-toolbar">
         <div className="coa-search-wrap" style={{ flex: '1 1 180px', minWidth: 140 }}>
           <Search size={14} className="coa-search-icon"/>
-          <input className="coa-search" placeholder="Search DV no. or customer…" value={search} onChange={e => setSearch(e.target.value)}/>
+          <input maxLength={100} className="coa-search" placeholder="Search DV no. or customer…" value={search} onChange={e => setSearch(e.target.value)}/>
         </div>
         <div className="coa-date-range">
           <CalendarDays size={13} style={{ color: '#94a3b8', flexShrink: 0 }}/>
-          <input type="date" className="coa-date-range-input" value={dateFrom} onChange={e => { setDateFrom(e.target.value); setPage(1) }} title="From date"/>
+          <input max={fromMax(dateTo)} type="date" className="coa-date-range-input" value={dateFrom} onChange={e => { setDateFrom(clampFrom(e.target.value, dateTo)); setPage(1) }} title="From date"/>
           <span className="coa-date-range-sep">–</span>
-          <input type="date" className="coa-date-range-input" value={dateTo} onChange={e => { setDateTo(e.target.value); setPage(1) }} title="To date"/>
+          <input min={dateFrom || undefined} max={localToday()} type="date" className="coa-date-range-input" value={dateTo} onChange={e => { setDateTo(clampTo(e.target.value, dateFrom)); setPage(1) }} title="To date"/>
           {(dateFrom || dateTo) && (
             <button className="coa-date-range-clear" onClick={() => { setDateFrom(''); setDateTo(''); setPage(1) }} title="Clear date range">
               <X size={11}/>
@@ -580,24 +577,25 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
                 <SearchCombo
                   options={tenantCustomers.map(c => ({ id: c.id, primary: c.name, secondary: c.code }))}
                   value={custQuery}
-                  onChange={v => { setCustQuery(v); if (errors.customerId) setErrors(p => ({ ...p, customerId: false })) }}
-                  onSelect={opt => { handleCustomerChange(opt.id as number); setErrors(p => ({ ...p, customerId: false })) }}
+                  onChange={v => { setCustQuery(v); if (fe.errors.customerId) fe.clear('customerId') }}
+                  onSelect={opt => { handleCustomerChange(opt.id as number); fe.clear('customerId') }}
                   selectedId={form.customerId || null}
                   placeholder="Type to search customer…"
-                  hasError={errors.customerId}
+                  hasError={!!fe.errors.customerId}
                 />
+                <FieldError msg={fe.errors.customerId}/>
               </label>
-              <label>
+              {multiBranch() && (<label>
                 Branch
-                <select value={form.branchCode} onChange={e => setForm(p => ({ ...p, branchCode: e.target.value }))}>
+                <select disabled={!canPickBranch()} value={form.branchCode} onChange={e => setForm(p => ({ ...p, branchCode: e.target.value }))}>
                   <option value="">— Select Branch —</option>
                   {branches.filter(b => b.tenantId === tenantId).map(b => <option key={b.code} value={b.code}>{b.code} – {b.name}</option>)}
                 </select>
-              </label>
+              </label>)}
               <label>
                 Date <span className="req">*</span>
-                <input type="date" value={form.date} onChange={e => setForm(p => ({ ...p, date: e.target.value }))}/>
-              </label>
+                <input className={fe.cls('date')} type="date" value={form.date} onChange={e => setForm(p => ({ ...p, date: e.target.value }))}/>
+              <FieldError msg={fe.errors.date}/></label>
               <label>
                 Status
                 <select value={form.status} onChange={e => setForm(p => ({ ...p, status: e.target.value as DVStatus }))}>
@@ -606,25 +604,26 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
               </label>
               <label>
                 Packing List Ref.
-                <input type="text" placeholder="e.g. PL-0001" value={form.plRef} onChange={e => setForm(p => ({ ...p, plRef: e.target.value }))}/>
+                <input maxLength={255} type="text" placeholder="e.g. PL-0001" value={form.plRef} onChange={e => setForm(p => ({ ...p, plRef: e.target.value }))}/>
               </label>
               <label className="coa-form-full">
                 Delivery Address
-                <textarea rows={2} placeholder="Full delivery address…" value={form.deliveryAddress} onChange={e => setForm(p => ({ ...p, deliveryAddress: e.target.value }))}/>
+                <textarea maxLength={2000} rows={2} placeholder="Full delivery address…" value={form.deliveryAddress} onChange={e => setForm(p => ({ ...p, deliveryAddress: e.target.value }))}/>
               </label>
             </div>
 
             {/* Line Items */}
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', margin: '0.75rem 0 0.3rem' }}>
               <strong style={{ fontSize: '0.82rem', color: '#0f172a' }}>Delivery Items <span className="req">*</span></strong>
-              <button className="coa-btn-outline" onClick={() => { addItem(); setErrors(p => ({ ...p, items: false })) }}><Plus size={12}/> Add Item</button>
+              <button className="coa-btn-outline" onClick={() => { addItem(); fe.clear('items') }}><Plus size={12}/> Add Item</button>
             </div>
 
             {form.items.length === 0 && (
-              <p style={{ fontSize: '0.8rem', color: errors.items ? '#ef4444' : '#94a3b8', textAlign: 'center', padding: '0.75rem', border: errors.items ? '1px solid #fca5a5' : '1px dashed #e2e8f0', borderRadius: 6 }}>
+              <p style={{ fontSize: '0.8rem', color: fe.errors.items ? '#ef4444' : '#94a3b8', textAlign: 'center', padding: '0.75rem', border: fe.errors.items ? '1px solid #fca5a5' : '1px dashed #e2e8f0', borderRadius: 6 }}>
                 No items yet. Click "Add Item" to add delivered products.
               </p>
             )}
+            <FieldError msg={fe.errors.items}/>
 
             {form.items.length > 0 && (
               <>
@@ -651,8 +650,8 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
                       wrapperStyle={{ flex: '2 1 160px', minWidth: 0 }}
                     />
                     <input className="po-item-input narrow" style={{ flex: '0 0 65px', textAlign: 'right' }} type="number" min={0} step={0.001} placeholder="Qty" value={it.qty} onChange={e => updateItem(idx, 'qty', Number(e.target.value))}/>
-                    <input className="po-item-input narrow" style={{ flex: '0 0 58px' }} placeholder="Unit" value={it.unit} onChange={e => updateItem(idx, 'unit', e.target.value)}/>
-                    <input className="po-item-input wide" style={{ flex: '1 0 90px' }} placeholder="Remarks" value={it.remarks} onChange={e => updateItem(idx, 'remarks', e.target.value)}/>
+                    <input maxLength={255} className="po-item-input narrow" style={{ flex: '0 0 58px' }} placeholder="Unit" value={it.unit} onChange={e => updateItem(idx, 'unit', e.target.value)}/>
+                    <input maxLength={2000} className="po-item-input wide" style={{ flex: '1 0 90px' }} placeholder="Remarks" value={it.remarks} onChange={e => updateItem(idx, 'remarks', e.target.value)}/>
                     <button className="coa-btn-edit" style={{ color: '#dc2626', flexShrink: 0 }} onClick={() => removeItem(idx)}><X size={12}/></button>
                   </div>
                 ))}
@@ -666,7 +665,7 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
             <div className="coa-form-grid" style={{ gridTemplateColumns: '1fr', marginTop: '0.75rem' }}>
               <label>
                 Notes
-                <textarea rows={2} value={form.notes} onChange={e => setForm(p => ({ ...p, notes: e.target.value }))}/>
+                <textarea maxLength={2000} rows={2} value={form.notes} onChange={e => setForm(p => ({ ...p, notes: e.target.value }))}/>
               </label>
             </div>
           </div>

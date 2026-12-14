@@ -7,15 +7,13 @@
  * The in-app assistant for ERP users is AssistantPanel.tsx (floating button).
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Bot, BookOpen, MessagesSquare, Copy, RefreshCw, Plus, Pencil, Trash2, Globe, FileText, HelpCircle, StickyNote, Send, UserRound, CheckCircle2, AlertTriangle, RotateCcw, ExternalLink } from 'lucide-react'
+import { Bot, MessagesSquare, Copy, RefreshCw, Plus, Pencil, Trash2, Globe, FileText, HelpCircle, StickyNote, Send, UserRound, CheckCircle2, AlertTriangle, RotateCcw, ExternalLink } from 'lucide-react'
 import { api } from '../../services/api'
-import { Badge, Modal, Pagination, PAGE_SIZE, Segmented, errMsg, fmtDateTime } from '../travel/travelUi'
+import { useFieldErrors, FieldError } from '../shared/fieldErrors'
+import { Badge, Modal, Pagination, Segmented, errMsg, fmtDateTime } from '../travel/travelUi'
+import { usePageSize } from '../shared/tableUtils'
 
 export type ChatTab = 'setup' | 'knowledge' | 'conversations'
-const SECTIONS: { tab: ChatTab; label: string; icon: ReactNode }[] = [
-  { tab: 'setup', label: 'Bot Setup', icon: <Bot size={13}/> }, { tab: 'knowledge', label: 'Knowledge', icon: <BookOpen size={13}/> },
-  { tab: 'conversations', label: 'Conversations', icon: <MessagesSquare size={13}/> },
-]
 
 type Settings = {
   botName: string; greeting: string; instructions: string; colour: string; websiteOn: boolean; allowedDomains: string; useProducts: boolean; showStock: boolean
@@ -29,33 +27,17 @@ type ChatMsg = { id: number; role: 'user' | 'assistant' | 'staff' | 'system'; co
 
 type Props = { canAdmin: boolean; canReply: boolean; travelOn: boolean; activeTab?: ChatTab; onTabChange?: (t: ChatTab) => void; onSuccess: (m: string) => void; onError: (m: string) => void }
 
-export default function ChatbotPage({ canAdmin, canReply, travelOn, activeTab, onTabChange, onSuccess, onError }: Props) {
-  const [ownTab, setOwnTab] = useState<ChatTab>('setup')
-  const tab = activeTab ?? ownTab
-  const setTab = (t: ChatTab) => { setOwnTab(t); onTabChange?.(t) }
+export default function ChatbotPage({ canAdmin, canReply, travelOn, activeTab, onSuccess, onError }: Props) {
+  const tab = activeTab ?? 'setup'
   const [settings, setSettings] = useState<Settings | null>(null)
   const [status, setStatus] = useState<Status | null>(null)
-  const [waiting, setWaiting] = useState(0)
   const loadAll = () => Promise.all([api.get<Settings>('/ai/settings'), api.get<Status>('/ai/status')])
     .then(([s, st]) => { setSettings(s); setStatus(st) }).catch(e => onError(errMsg(e, 'Could not load the chatbot')))
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { void loadAll() }, [])
-  useEffect(() => {
-    if (!canReply) return
-    const f = () => api.get<Conv[]>('/ai/conversations').then(l => setWaiting(l.filter(c => c.status === 'Human' && c.unread > 0).length)).catch(() => {})
-    void f(); const id = setInterval(f, 30000); return () => clearInterval(id)
-  }, [canReply])
 
   return (
     <div className="coa-page">
-      <div className="coa-tab-nav" style={{ alignItems: 'center' }}>
-        {SECTIONS.filter(s => s.tab !== 'conversations' || canReply).map(s => (
-          <button key={s.tab} className={`coa-tab-btn${tab === s.tab ? ' active' : ''}`} onClick={() => setTab(s.tab)} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            {s.icon} {s.label}
-            {s.tab === 'conversations' && waiting > 0 && <span className="tab-count-badge tab-count-amber">{waiting}</span>}
-          </button>
-        ))}
-      </div>
       {status && !status.configured && (
         <div className="ec-alert"><AlertTriangle size={15}/><span><b>AI is not set up on this server.</b> The platform administrator must set ANTHROPIC_API_KEY — until then the bot can't reply.</span></div>
       )}
@@ -88,11 +70,11 @@ function Setup({ s, status, canAdmin, travelOn, onSaved, reload, onError, onSucc
         <div className="cb-card">
           <b className="cb-h">The bot</b>
           <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
-            <label>Bot Name<input value={f.botName} disabled={!canAdmin} onChange={e => setF({ ...f, botName: e.target.value })}/></label>
-            <label>Colour<div style={{ display: 'flex', gap: 6 }}><input type="color" value={f.colour} disabled={!canAdmin} onChange={e => setF({ ...f, colour: e.target.value })} style={{ width: 44, padding: 2 }}/><input value={f.colour} disabled={!canAdmin} onChange={e => setF({ ...f, colour: e.target.value })}/></div></label>
-            <label className="coa-form-full">Greeting<input value={f.greeting} disabled={!canAdmin} onChange={e => setF({ ...f, greeting: e.target.value })}/></label>
+            <label>Bot Name<input maxLength={60} value={f.botName} disabled={!canAdmin} onChange={e => setF({ ...f, botName: e.target.value })}/></label>
+            <label>Colour<div style={{ display: 'flex', gap: 6 }}><input type="color" value={f.colour} disabled={!canAdmin} onChange={e => setF({ ...f, colour: e.target.value })} style={{ width: 44, padding: 2 }}/><input maxLength={9} value={f.colour} disabled={!canAdmin} onChange={e => setF({ ...f, colour: e.target.value })}/></div></label>
+            <label className="coa-form-full">Greeting<input maxLength={500} value={f.greeting} disabled={!canAdmin} onChange={e => setF({ ...f, greeting: e.target.value })}/></label>
             <label className="coa-form-full">Instructions for the bot <small style={{ fontWeight: 400, color: '#94a3b8' }}>tone, what to promote, what never to say</small>
-              <textarea rows={4} value={f.instructions} disabled={!canAdmin} onChange={e => setF({ ...f, instructions: e.target.value })} placeholder={'e.g. Be warm and brief. Mention free delivery above ₹999.\nNever promise delivery dates — say the team will confirm.'}/></label>
+              <textarea maxLength={6000} rows={4} value={f.instructions} disabled={!canAdmin} onChange={e => setF({ ...f, instructions: e.target.value })} placeholder={'e.g. Be warm and brief. Mention free delivery above ₹999.\nNever promise delivery dates — say the team will confirm.'}/></label>
           </div>
         </div>
         <div className="cb-card">
@@ -105,7 +87,7 @@ function Setup({ s, status, canAdmin, travelOn, onSaved, reload, onError, onSucc
             {chk('captureLeads', 'Collect name & phone as CRM leads')}
             {chk('assistantOn', 'In-app assistant for staff (✨ button)')}
             <label className="coa-form-full">Hand-off email <small style={{ fontWeight: 400, color: '#94a3b8' }}>when a visitor asks for a person (uses your email settings)</small>
-              <input type="email" value={f.handoffEmail} disabled={!canAdmin} onChange={e => setF({ ...f, handoffEmail: e.target.value })} placeholder="sales@yourcompany.com"/></label>
+              <input maxLength={160} type="email" value={f.handoffEmail} disabled={!canAdmin} onChange={e => setF({ ...f, handoffEmail: e.target.value })} placeholder="sales@yourcompany.com"/></label>
           </div>
         </div>
         <div className="cb-card">
@@ -113,7 +95,7 @@ function Setup({ s, status, canAdmin, travelOn, onSaved, reload, onError, onSucc
           <div className="coa-form-grid" style={{ gridTemplateColumns: '1fr' }}>
             {chk('websiteOn', 'Show the chat on my website')}
             <label>Allowed websites <small style={{ fontWeight: 400, color: '#94a3b8' }}>blank = any site; e.g. mycompany.com, shop.mycompany.com</small>
-              <input value={f.allowedDomains} disabled={!canAdmin} onChange={e => setF({ ...f, allowedDomains: e.target.value })} placeholder="mycompany.com"/></label>
+              <input maxLength={1000} value={f.allowedDomains} disabled={!canAdmin} onChange={e => setF({ ...f, allowedDomains: e.target.value })} placeholder="mycompany.com"/></label>
             <div>
               <span className="cb-lbl">Paste this just before &lt;/body&gt; on every page (WordPress: a header/footer plugin; Shopify: theme.liquid; Wix: Custom code)</span>
               <div className="cb-code"><code>{s.widget.snippet}</code><button type="button" className="coa-btn-edit" title="Copy" onClick={() => { void navigator.clipboard?.writeText(s.widget.snippet); onSuccess('Widget code copied') }}><Copy size={13}/></button></div>
@@ -161,7 +143,7 @@ function TryIt({ colour, botName, greeting, canAdmin, unsaved, onError }: { colo
       </div>
       {canAdmin ? (
         <div className="cb-try-bar">
-          <input value={text} onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void send() }} placeholder={unsaved ? 'Save settings first to test them…' : 'Ask something a customer would…'}/>
+          <input maxLength={2000} value={text} onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void send() }} placeholder={unsaved ? 'Save settings first to test them…' : 'Ask something a customer would…'}/>
           <button type="button" disabled={busy || !text.trim()} style={{ background: colour }} onClick={() => void send()}><Send size={14}/></button>
         </div>
       ) : <p className="trv-help" style={{ padding: 10 }}>Only admins can test the bot.</p>}
@@ -175,6 +157,7 @@ const KIND: Record<Know['kind'], { label: string; icon: ReactNode }> = {
   page: { label: 'Web page', icon: <Globe size={13}/> }, file: { label: 'Document', icon: <FileText size={13}/> },
 }
 function Knowledge({ canAdmin, onError, onSuccess }: { canAdmin: boolean; onError: (m: string) => void; onSuccess: (m: string) => void }) {
+  const [pageSize, setPageSize] = usePageSize()
   const [rows, setRows] = useState<Know[]>([])
   const [loading, setLoading] = useState(true)
   const [view, setView] = useState<'all' | Know['kind']>('all')
@@ -186,6 +169,7 @@ function Knowledge({ canAdmin, onError, onSuccess }: { canAdmin: boolean; onErro
   const list = rows.filter(r => view === 'all' || r.kind === view)
   const [form, setForm] = useState<{ id: number | null; kind: Know['kind']; title: string; content: string; active: boolean } | null>(null)
   const [url, setUrl] = useState<string | null>(null)
+  const urlFe = useFieldErrors(url === null ? null : { url })
   const [busy, setBusy] = useState('')
   const [del, setDel] = useState<Know | null>(null)
   const run = async (k: string, fn: () => Promise<string>) => { setBusy(k); try { onSuccess(await fn()); await load() } catch (e) { onError(errMsg(e, 'Something went wrong')) } finally { setBusy('') } }
@@ -213,7 +197,7 @@ function Knowledge({ canAdmin, onError, onSuccess }: { canAdmin: boolean; onErro
         <thead><tr><th>Type</th><th>Title / Question</th><th>Content</th><th style={{ textAlign: 'center' }}>Status</th>{canAdmin && <th style={{ textAlign: 'center' }}>Actions</th>}</tr></thead>
         <tbody>
           {list.length === 0 && <tr><td colSpan={5} className="coa-empty-row">{loading ? 'Loading…' : 'Nothing here yet — start with your 5–10 most common customer questions.'}</td></tr>}
-          {list.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map(k => (
+          {list.slice((page - 1) * pageSize, page * pageSize).map(k => (
             <tr key={k.id} style={k.active ? undefined : { opacity: 0.55 }}>
               <td style={{ whiteSpace: 'nowrap', fontSize: '0.78rem' }}><span className="cb-kind">{KIND[k.kind].icon} {KIND[k.kind].label}</span></td>
               <td style={{ fontWeight: 500, maxWidth: 260 }}>{k.title}{k.url && <div><a href={k.url} target="_blank" rel="noreferrer" className="cb-url"><ExternalLink size={10}/> {k.url.replace(/^https?:\/\//, '').slice(0, 50)}</a></div>}</td>
@@ -229,7 +213,7 @@ function Knowledge({ canAdmin, onError, onSuccess }: { canAdmin: boolean; onErro
         </tbody>
       </table>
     </div>
-    <Pagination page={page} total={Math.max(1, Math.ceil(list.length / PAGE_SIZE))} count={list.length} noun="item" onPage={setPage}/>
+    <Pagination pageSize={pageSize} onPageSize={setPageSize} page={page} total={Math.max(1, Math.ceil(list.length / pageSize))} count={list.length} noun="item" onPage={setPage}/>
 
     {form && (
       <Modal title={form.id ? `Edit ${KIND[form.kind].label}` : form.kind === 'file' ? 'Add Document' : 'Add FAQ or Note'} width={680} expandable onClose={() => !busy && setForm(null)} footer={<>
@@ -242,24 +226,26 @@ function Knowledge({ canAdmin, onError, onSuccess }: { canAdmin: boolean; onErro
       </>}>
         {!form.id && form.kind !== 'file' && <Segmented value={form.kind as 'faq' | 'note'} onChange={k => setForm({ ...form, kind: k })} options={[{ key: 'faq', label: 'FAQ (question & answer)' }, { key: 'note', label: 'Note (any information)' }]}/>}
         <div className="coa-form-grid" style={{ gridTemplateColumns: '1fr', marginTop: 10 }}>
-          <label>{form.kind === 'faq' ? 'Question' : 'Title'}<input value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} placeholder={form.kind === 'faq' ? 'Do you deliver outside Chennai?' : 'Return policy'}/></label>
-          {form.kind !== 'page' && <label>{form.kind === 'faq' ? 'Answer' : 'Text'}<textarea rows={form.kind === 'file' ? 14 : 7} value={form.content} onChange={e => setForm({ ...form, content: e.target.value })}
+          <label>{form.kind === 'faq' ? 'Question' : 'Title'}<input maxLength={300} value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} placeholder={form.kind === 'faq' ? 'Do you deliver outside Chennai?' : 'Return policy'}/></label>
+          {form.kind !== 'page' && <label>{form.kind === 'faq' ? 'Answer' : 'Text'}<textarea maxLength={2000} rows={form.kind === 'file' ? 14 : 7} value={form.content} onChange={e => setForm({ ...form, content: e.target.value })}
             placeholder={form.kind === 'faq' ? 'Yes — across Tamil Nadu in 2–3 days and the rest of India in 4–6 days.' : 'Opening hours, address, policies, offers…'}/></label>}
           {form.kind === 'page' && <p className="trv-help">Web page text is read from the address; use Refresh to update it.</p>}
-          <label className="trv-check"><input type="checkbox" checked={form.active} onChange={e => setForm({ ...form, active: e.target.checked })}/> Active (the bot may use it)</label>
+          <label>Status<select value={form.active ? 'Active' : 'Inactive'} onChange={e => setForm({ ...form, active: e.target.value === 'Active' })}><option>Active</option><option>Inactive</option></select><span className="field-hint">Only Active entries are used by the bot</span></label>
         </div>
       </Modal>
     )}
     {url !== null && (
       <Modal title="Add a Web Page" width={560} onClose={() => !busy && setUrl(null)} footer={<>
         <button className="coa-btn-outline" onClick={() => setUrl(null)} disabled={!!busy}>Cancel</button>
-        <button className="coa-btn-primary" disabled={!!busy || !url.trim()} onClick={() => void run('page', async () => {
+        <button className="coa-btn-primary" disabled={!!busy} onClick={() => urlFe.validate({
+          url: !url.trim() ? 'Enter the page address.' : !/^(https?:\/\/)?[\w-]+(\.[\w-]+)+/i.test(url.trim()) && 'Enter a web address like https://www.yoursite.com/about.',
+        }) && void run('page', async () => {
           const r = await api.post<{ title: string; chunks: number }>('/ai/knowledge/page', { url: url.trim() })
           setUrl(null); return `Read “${r.title}” (${r.chunks} part${r.chunks === 1 ? '' : 's'})`
         })}>{busy === 'page' ? 'Reading…' : 'Read Page'}</button>
       </>}>
         <div className="coa-form-grid" style={{ gridTemplateColumns: '1fr' }}>
-          <label>Page address<input autoFocus value={url} onChange={e => setUrl(e.target.value)} placeholder="https://mycompany.com/faq"/></label>
+          <label>Page address<input maxLength={1000} className={urlFe.cls('url')} autoFocus value={url} onChange={e => setUrl(e.target.value)} placeholder="https://mycompany.com/faq"/><FieldError msg={urlFe.errors.url}/></label>
         </div>
         <p className="trv-help">Good pages to add: FAQ, shipping &amp; returns, about us, services, pricing, contact. One page at a time; pages that need JavaScript to show text can't be read — copy their text into a note instead.</p>
       </Modal>
@@ -334,7 +320,7 @@ function Conversations({ onError, onSuccess }: { onError: (m: string) => void; o
           </div>
           {c.status !== 'Closed' && (
             <div className="cb-reply">
-              <textarea rows={2} value={reply} onChange={e => setReply(e.target.value)} placeholder="Reply — the visitor sees it in the chat window"
+              <textarea maxLength={2000} rows={2} value={reply} onChange={e => setReply(e.target.value)} placeholder="Reply — the visitor sees it in the chat window"
                 onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && reply.trim()) { e.preventDefault(); void act(() => api.post(`/ai/conversations/${c.id}/reply`, { text: reply }).then(() => setReply('')), '') } }}/>
               <button className="coa-btn-primary" disabled={busy || !reply.trim()} onClick={() => void act(() => api.post(`/ai/conversations/${c.id}/reply`, { text: reply }).then(() => setReply('')), '')}><Send size={14}/> Send</button>
             </div>

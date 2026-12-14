@@ -4,11 +4,13 @@ import { crudRouter } from '../lib/crud.js'
 import { limitProducts } from '../middleware/planLimits.js'
 import { authenticate } from '../middleware/auth.js'
 import { todayStr } from '../lib/sales-rules.js'
+import { codeNotReused } from '../lib/codes.js'
 
 const categoriesRouter = crudRouter({
   table: 'product_categories',
   orderBy: 'name',
   searchColumns: ['name'],
+  softDelete: true,
 })
 
 const productsRouter = crudRouter({
@@ -70,8 +72,9 @@ const ignoreStock = (req: Request, _res: Response, next: NextFunction) => {
 
 const router = Router()
 router.use('/categories', categoriesRouter)
-router.post('/', authenticate, openingStock)
-router.put('/:id', authenticate, ignoreStock)
+const productCode = codeNotReused('products', 'code', 'code', 'product')
+router.post('/', authenticate, productCode, openingStock)
+router.put('/:id', authenticate, productCode, ignoreStock)
 router.use(productsRouter)
 
 export default router

@@ -9,6 +9,23 @@ import { toCamel, toSnake } from '../lib/transform.js'
 import { ensureTenantDatabase, syncTenantRow } from '../lib/tenant-db.js'
 import { checkSubdomain, uniqueSubdomain } from '../lib/subdomain.js'
 
+/**
+ * Request bodies become column names in the INSERT / UPDATE below, so they are trimmed to the
+ * real columns of `tenants` (read once from the master DB) — anything else is dropped. This is
+ * what stops a crafted key such as "name = 'x', plan_id" from reaching the SQL text.
+ */
+const SAFE_COLUMN = /^[a-z][a-z0-9_]*$/
+let tenantColumnSet: Set<string> | null = null
+async function onlyTenantColumns(body: Record<string, unknown>): Promise<Record<string, unknown>> {
+  if (!tenantColumnSet) {
+    const { rows } = await pool.query<{ column_name: string }>(
+      `SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'tenants'`)
+    tenantColumnSet = new Set(rows.map(r => r.column_name))
+  }
+  for (const k of Object.keys(body)) if (!SAFE_COLUMN.test(k) || !tenantColumnSet.has(k)) delete body[k]
+  return body
+}
+
 const router = Router()
 router.use(authenticate)
 
@@ -244,6 +261,7 @@ router.post('/', requireRole('Super Admin'), async (req, res, next) => {
     } else {
       body.subdomain = await uniqueSubdomain(String(body.code ?? ''))
     }
+    await onlyTenantColumns(body)
     const keys = Object.keys(body)
     const values = Object.values(body)
     const cols = keys.join(', ')
@@ -279,7 +297,9 @@ router.put('/:id', requireRole('Super Admin'), async (req, res, next) => {
         body.subdomain = s.value
       }
     }
+    await onlyTenantColumns(body)
     const keys = Object.keys(body)
+    if (!keys.length) { res.status(400).json({ error: 'Nothing to update' }); return }
     const values = Object.values(body)
     const sets = keys.map((k, i) => `${k} = $${i + 1}`).join(', ')
     const { rows } = await pool.query(
@@ -303,7 +323,7 @@ router.put('/:id', requireRole('Super Admin'), async (req, res, next) => {
 // Each organisation's users live in its own database; logins are found through the master
 // user_directory (email → tenant). These routes keep both in step.
 const SA = requireRole('Super Admin')
-const USER_COLS = 'id, tenant_id, name, email, role, status, last_login, created_at, must_change_password'
+const USER_COLS = 'id, tenant_id, name, email, role, status, last_login, created_at, must_change_password, branch_code'
 const USER_EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,253}\.[^\s@]{2,}$/
 const BCRYPT_ROUNDS = 12
 /** Roles a Super Admin can give inside an organisation (Super Admin only on the platform itself) */
@@ -375,8 +395,9 @@ router.post('/:id/users', SA, async (req, res, next) => {
     let user: Record<string, unknown>
     try {
       const { rows } = await poolForTenant(t.id).query(
-        `INSERT INTO app_users (tenant_id, name, email, password_hash, role, status, must_change_password)
-         VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING ${USER_COLS}`,
+        `INSERT INTO app_users (tenant_id, name, email, password_hash, role, status, must_change_password, branch_code)
+         VALUES ($1,$2,$3,$4,$5,$6,$7, COALESCE((SELECT code FROM branches WHERE tenant_id = $1 AND is_main), 'MAIN'))
+         RETURNING ${USER_COLS}`,
         [t.id, name, email, hash, role, status, generated])
       user = rows[0]
       await pool.query('UPDATE user_directory SET user_id = $1 WHERE email = $2', [user.id, email])

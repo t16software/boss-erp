@@ -133,8 +133,8 @@ export function limitVendors() {
       if (req.user!.role === 'Super Admin') { next(); return }
       const tenantId = req.user!.tenantId
       const limits   = await getTenantPlanLimits(tenantId)
-      // vendors has no soft delete (no deleted_at column)
-      if (limitReached(await countRows('vendors', tenantId), limits.max_vendors)) {
+      // Deleted vendors don't count toward the plan limit (same as customers / products)
+      if (limitReached(await countRows('vendors', tenantId, "deleted_at IS NULL"), limits.max_vendors)) {
         res.status(402).json({ error: overLimitError('vendors', limits.max_vendors) }); return
       }
       next()

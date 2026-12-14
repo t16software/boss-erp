@@ -9,6 +9,7 @@ import { Mail, Paperclip, Send, X, CheckCircle2, AlertTriangle, Clock, MessageCi
 import { attachmentName, mailLog, mailStatus, partyEmail, sendMail, type MailLogRow, type MailStatus } from '../../services/mailDoc'
 import { useShellMaybe } from '../../contexts/ShellContext'
 import WhatsAppDocPanel from '../whatsapp/WhatsAppDocPanel'
+import { useFieldErrors, FieldError, EMAIL_RE } from './fieldErrors'
 
 export type EmailDocumentProps = {
   /** e.g. 'Tax Invoice', 'Purchase Order' — used in the subject and file name */
@@ -38,6 +39,7 @@ export default function EmailDocumentDialog({ title, docType, docNo, to: toProp,
   const [history, setHistory] = useState<MailLogRow[]>([])
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
+  const fe = useFieldErrors({ to, cc, subject })
   const [done, setDone] = useState('')
 
   useEffect(() => {
@@ -55,10 +57,16 @@ export default function EmailDocumentDialog({ title, docType, docNo, to: toProp,
   const waOn = !!useShellMaybe()?.moduleAccess?.whatsapp
   const [channel, setChannel] = useState<'email' | 'whatsapp'>('email')
   const filename = attachmentName(docLabel)
+  const badAddress = (list: string) => list.split(/[,;]/).map(x => x.trim()).filter(Boolean).find(x => !EMAIL_RE.test(x))
   const send = async () => {
     if (sending) return
     setError('')
-    if (!to.trim()) { setError('Enter the recipient email address.'); return }
+    const badTo = badAddress(to), badCc = badAddress(cc)
+    if (!fe.validate({
+      to:      !to.trim() ? 'Enter the recipient email address.' : !!badTo && `"${badTo}" is not a valid email address.`,
+      cc:      !!badCc && `"${badCc}" is not a valid email address.`,
+      subject: !subject.trim() && 'Enter a subject.',
+    })) return
     setSending(true)
     try {
       const html = getAttachmentHtml()
@@ -107,14 +115,14 @@ export default function EmailDocumentDialog({ title, docType, docNo, to: toProp,
             <>
               {status && <div className="mail-from">From <b>{status.fromName ? `${status.fromName} <${status.fromEmail}>` : status.fromEmail}</b></div>}
               <label className="mail-field">To
-                <input value={to} onChange={e => setTo(e.target.value)} placeholder="customer@example.com (separate several with commas)" autoFocus disabled={sending}/>
-              </label>
+                <input maxLength={500} className={fe.cls('to')} value={to} onChange={e => setTo(e.target.value)} placeholder="customer@example.com (separate several with commas)" autoFocus disabled={sending}/>
+              <FieldError msg={fe.errors.to}/></label>
               <label className="mail-field">CC
-                <input value={cc} onChange={e => setCc(e.target.value)} placeholder="optional" disabled={sending}/>
-              </label>
+                <input maxLength={500} className={fe.cls('cc')} value={cc} onChange={e => setCc(e.target.value)} placeholder="optional" disabled={sending}/>
+              <FieldError msg={fe.errors.cc}/></label>
               <label className="mail-field">Subject
-                <input value={subject} onChange={e => setSubject(e.target.value)} maxLength={200} disabled={sending}/>
-              </label>
+                <input className={fe.cls('subject')} value={subject} onChange={e => setSubject(e.target.value)} maxLength={200} disabled={sending}/>
+              <FieldError msg={fe.errors.subject}/></label>
               <label className="mail-field">Message
                 <textarea rows={7} value={message} onChange={e => setMessage(e.target.value)} maxLength={5000} disabled={sending}/>
               </label>

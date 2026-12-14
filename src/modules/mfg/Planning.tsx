@@ -4,6 +4,7 @@ import { RefreshCw, Hammer, ShoppingCart, CheckCircle2, Info } from 'lucide-reac
 import { api } from '../../services/api'
 import { errMsg } from '../travel/travelUi'
 import { qtyFmt, type PlanRow } from './mfgTypes'
+import { usePagedRows } from '../shared/tableUtils'
 
 type Props = { canWrite: boolean; onOpenOrders: () => void; onSuccess: (m: string) => void; onError: (m: string) => void }
 
@@ -24,6 +25,8 @@ export default function Planning({ canWrite, onOpenOrders, onSuccess, onError }:
   useEffect(() => { void load() }, [])
   const make = useMemo(() => (rows ?? []).filter(r => r.action === 'make'), [rows])
   const buy = useMemo(() => (rows ?? []).filter(r => r.action === 'buy'), [rows])
+  const pgMake = usePagedRows(make, 'product')
+  const pgBuy = usePagedRows(buy, 'material')
   const chosen = (list: PlanRow[]) => list.filter(r => pick[r.productId] && Number(qty[r.productId]) > 0).map(r => ({ productId: r.productId, qty: Number(qty[r.productId]) }))
 
   const createWOs = async () => {
@@ -41,7 +44,7 @@ export default function Planning({ canWrite, onOpenOrders, onSuccess, onError }:
     catch (e) { onError(errMsg(e, 'Could not raise the requisition')) } finally { setBusy('') }
   }
 
-  const table = (list: PlanRow[], kind: 'make' | 'buy') => (
+  const table = (list: PlanRow[], kind: 'make' | 'buy', { paged, pager } = kind === 'make' ? pgMake : pgBuy) => (<>
     <div className="coa-table-wrap">
       <table className="coa-table">
         <thead><tr>
@@ -51,7 +54,7 @@ export default function Planning({ canWrite, onOpenOrders, onSuccess, onError }:
         </tr></thead>
         <tbody>
           {list.length === 0 && <tr><td colSpan={8} className="coa-empty-row">{kind === 'make' ? 'Nothing to make right now.' : 'Nothing to buy right now.'}</td></tr>}
-          {list.map(r => (
+          {paged.map(r => (
             <tr key={r.productId} style={{ opacity: r.suggested > 0 ? 1 : 0.6 }}>
               {canWrite && <td><input type="checkbox" checked={!!pick[r.productId]} disabled={r.suggested <= 0} onChange={e => setPick({ ...pick, [r.productId]: e.target.checked })}/></td>}
               <td><b style={{ fontSize: '0.82rem' }}>{r.name}</b><div style={{ fontSize: '0.72rem', color: '#94a3b8' }}>{r.code}{r.type === 'Finished Goods' && kind === 'buy' ? '' : ''}</div></td>
@@ -68,7 +71,8 @@ export default function Planning({ canWrite, onOpenOrders, onSuccess, onError }:
         </tbody>
       </table>
     </div>
-  )
+    {pager}
+  </>)
 
   if (!rows) return <p className="trv-help">Working out the plan…</p>
   const makeCount = make.filter(r => r.suggested > 0).length, buyCount = buy.filter(r => r.suggested > 0).length

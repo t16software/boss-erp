@@ -331,7 +331,8 @@ router.post('/email/test', requireRole('Super Admin', 'Admin'), async (req, res)
 
 const TEMPLATE_TYPES = new Set(['brand', 'sales', 'purchase', 'letterpad', 'payslip'])   // brand = shared brand kit
 const IMAGE_KEYS = new Set(['logoUrl', 'signatureUrl', 'stampUrl'])
-const IMAGE_RE = /^(data:image\/(png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/]+=*|https?:\/\/\S+)$/
+// Web addresses may not contain quotes / angle brackets / spaces — they are placed in printed HTML (src="…")
+const IMAGE_RE = /^(data:image\/(png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/]+=*|https?:\/\/[^\s"'<>`]+)$/
 
 /** GET /api/config/doc-templates → { sales?, purchase?, letterpad? } (fields saved so far) */
 router.get('/doc-templates', async (req, res) => {

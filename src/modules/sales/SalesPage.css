@@ -3,15 +3,6 @@
    This file only adds the summary bar and the shared table cells (SalesTable.tsx). */
 
 /* -- Summary toggle + bar (mirrors the Purchases summary) -- */
-.sl-summary-toggle {
-  margin-left: auto; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center;
-  width: 28px; height: 28px; min-height: 0; padding: 0;
-  border: 0; border-radius: 6px; background: transparent; color: #cbd5e1; cursor: pointer;
-  transition: color 0.15s, background 0.15s;
-}
-.sl-summary-toggle:hover { background: #f1f5f9; color: #64748b; }
-.sl-summary-toggle[aria-pressed="true"] { color: var(--bp); }
-.sl-summary-toggle:focus-visible { outline: 2px solid var(--bp); outline-offset: 1px; }
 
 .sl-summary {
   display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px;

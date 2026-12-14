@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react'
 import { Search, ChevronLeft, ChevronRight } from 'lucide-react'
 import type { Notification } from '../../types'
+import { usePageSize, RowsSelect } from '../shared/tableUtils'
 
 type Props = { notifications: Notification[] }
 
@@ -21,11 +22,11 @@ const CHANNELS: Array<Notification['channel'] | 'All'> = ['All', 'Email', 'SMS',
 const STATUSES: Array<Notification['status'] | 'All'> = ['All', 'Sent', 'Pending', 'Failed']
 
 export default function NotificationsPage({ notifications }: Props) {
+  const [pageSize, setPageSize] = usePageSize()
   const [search, setSearch] = useState('')
   const [channelFilter, setChannelFilter] = useState<Notification['channel'] | 'All'>('All')
   const [statusFilter, setStatusFilter] = useState<Notification['status'] | 'All'>('All')
   const [page, setPage] = useState(1)
-  const PAGE_SIZE = 10
 
   const filtered = useMemo(() => {
     const q = search.toLowerCase()
@@ -36,8 +37,8 @@ export default function NotificationsPage({ notifications }: Props) {
     )
   }, [notifications, channelFilter, statusFilter, search])
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
-  const paged = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
+  const paged = filtered.slice((page - 1) * pageSize, page * pageSize)
 
   return (
     <div className="coa-page">
@@ -56,7 +57,7 @@ export default function NotificationsPage({ notifications }: Props) {
       <div className="coa-toolbar">
         <div className="coa-search-wrap">
           <Search size={14} className="coa-search-icon"/>
-          <input className="coa-search" placeholder="Search subject or recipient…"
+          <input maxLength={100} className="coa-search" placeholder="Search subject or recipient…"
             value={search} onChange={e => { setSearch(e.target.value); setPage(1) }}/>
         </div>
         <select className="coa-filter-select" value={channelFilter}
@@ -91,8 +92,9 @@ export default function NotificationsPage({ notifications }: Props) {
       </div>
 
       <div className="coa-pagination">
+        <RowsSelect value={pageSize} onChange={n => { setPageSize(n); setPage(1) }}/>
         <span className="coa-pagination-info">
-          {filtered.length === 0 ? 'No notifications' : `Showing ${(page-1)*PAGE_SIZE+1}–${Math.min(page*PAGE_SIZE, filtered.length)} of ${filtered.length}`}
+          {filtered.length === 0 ? 'No notifications' : `Showing ${(page-1)*pageSize+1}–${Math.min(page*pageSize, filtered.length)} of ${filtered.length}`}
         </span>
         <div className="coa-pagination-controls">
           <button className="coa-pg-btn" disabled={page === 1} onClick={() => setPage(1)}>«</button>

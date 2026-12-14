@@ -2,8 +2,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Plus, Search, Pencil, Trash2, Copy, Star } from 'lucide-react'
 import { api } from '../../services/api'
+import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import { Badge, INR, Modal, errMsg } from '../travel/travelUi'
 import { n, qtyFmt, type BomDetail, type BomLine, type BomOp, type BomRow, type Product, type WorkCentre } from './mfgTypes'
+import { usePagedRows } from '../shared/tableUtils'
 
 type Props = { canWrite: boolean; onSuccess: (m: string) => void; onError: (m: string) => void }
 
@@ -29,9 +31,11 @@ export default function Boms({ canWrite, onSuccess, onError }: Props) {
     try { const r = await api.delete<{ archived?: boolean } | undefined>(`/mfg/boms/${b.id}`); await load(); onSuccess(r?.archived ? `${b.bomNo} is used by work orders, so it was archived` : `${b.bomNo} deleted`) } catch (e) { onError(errMsg(e, 'Could not delete')) } finally { setDel(null) }
   }
 
+  const { paged, pager } = usePagedRows(list, 'BOM')
+
   return (<>
     <div className="coa-toolbar">
-      <div className="coa-search-wrap" style={{ flex: '1 1 200px', minWidth: 160 }}><Search size={14} className="coa-search-icon"/><input className="coa-search" placeholder="Search product or BOM…" value={search} onChange={e => setSearch(e.target.value)}/></div>
+      <div className="coa-search-wrap" style={{ flex: '1 1 200px', minWidth: 160 }}><Search size={14} className="coa-search-icon"/><input maxLength={100} className="coa-search" placeholder="Search product or BOM…" value={search} onChange={e => setSearch(e.target.value)}/></div>
       {canWrite && <button className="coa-btn-primary" style={{ flexShrink: 0 }} onClick={() => setOpen({ id: null })}><Plus size={14}/> New BOM</button>}
     </div>
     <div className="coa-table-wrap">
@@ -39,7 +43,7 @@ export default function Boms({ canWrite, onSuccess, onError }: Props) {
         <thead><tr><th>Product</th><th>BOM</th><th style={{ textAlign: 'right' }}>Makes</th><th style={{ textAlign: 'center' }}>Lines · Ops</th><th style={{ textAlign: 'right' }}>Cost / Unit</th><th style={{ textAlign: 'right' }}>Margin</th><th style={{ textAlign: 'center' }}>Status</th>{canWrite && <th style={{ textAlign: 'center' }}>Actions</th>}</tr></thead>
         <tbody>
           {list.length === 0 && <tr><td colSpan={8} className="coa-empty-row">{loading ? 'Loading…' : rows.length ? 'No BOMs match.' : 'No bills of materials yet — create one for each product you make.'}</td></tr>}
-          {list.map(b => {
+          {paged.map(b => {
             const price = n(b.sellingPrice), cost = b.cost?.perUnit ?? 0
             const margin = price > 0 && cost > 0 ? ((price - cost) / price) * 100 : null
             return (
@@ -62,6 +66,7 @@ export default function Boms({ canWrite, onSuccess, onError }: Props) {
         </tbody>
       </table>
     </div>
+    {pager}
     {open && <BomEditor id={open.id} products={products} centres={centres} boms={rows} canWrite={canWrite} onClose={() => setOpen(null)}
       onSaved={async msg => { setOpen(null); await load(); onSuccess(msg) }} onError={onError}/>}
     {del && (
@@ -82,6 +87,7 @@ function BomEditor({ id, products, centres, boms, canWrite, onClose, onSaved, on
   const [f, setF] = useState<Form | null>(id ? null : { productId: '', name: '', outputQty: '1', overheadPct: '10', status: 'Active', notes: '', lines: [blankLine('component')], operations: [] })
   const [meta, setMeta] = useState<BomDetail | null>(null)
   const [busy, setBusy] = useState(false)
+  const fe = useFieldErrors(f)
   useEffect(() => {
     if (!id) return
     api.get<BomDetail>(`/mfg/boms/${id}`).then(d => {
@@ -109,9 +115,13 @@ function BomEditor({ id, products, centres, boms, canWrite, onClose, onSaved, on
   const setOp = (i: number, patch: Partial<BomOp>) => setF({ ...f, operations: f.operations.map((o, j) => (j === i ? { ...o, ...patch } : o)) })
   const prod = products.find(p => String(p.id) === f.productId)
   const save = async () => {
-    if (!f.productId) { onError('Choose the product this BOM makes'); return }
     const lines = f.lines.filter(l => l.productId)
-    if (!lines.some(l => l.kind === 'component')) { onError('Add at least one component'); return }
+    if (!fe.validate({
+      productId: !f.productId && 'Choose the product this BOM makes.',
+      outputQty: !(n(f.outputQty) > 0) && 'Output per batch must be more than 0.',
+      lines:     !lines.some(l => l.kind === 'component') ? 'Add at least one component.'
+        : lines.some(l => !(n(l.qty) > 0)) && 'Every material line needs a quantity.',
+    })) return
     setBusy(true)
     try {
       const body = { productId: Number(f.productId), name: f.name, outputQty: n(f.outputQty), overheadPct: n(f.overheadPct), status: f.status, notes: f.notes,
@@ -129,9 +139,9 @@ function BomEditor({ id, products, centres, boms, canWrite, onClose, onSaved, on
     </>}>
       <fieldset disabled={ro} style={{ border: 0, padding: 0, margin: 0 }}>
         <div className="coa-form-grid" style={{ gridTemplateColumns: '2fr 1fr 1fr 1fr' }}>
-          <label>Product made <span className="req">*</span><select value={f.productId} onChange={e => setF({ ...f, productId: e.target.value })} disabled={!!id}>
-            <option value="">Choose…</option>{products.map(p => <option key={p.id} value={p.id}>{p.name} ({p.code})</option>)}</select></label>
-          <label>Output per batch<input type="number" min={0} step="any" value={f.outputQty} onChange={e => setF({ ...f, outputQty: e.target.value })}/></label>
+          <label>Product made <span className="req">*</span><select className={fe.cls('productId')} value={f.productId} onChange={e => setF({ ...f, productId: e.target.value })} disabled={!!id}>
+            <option value="">Choose…</option>{products.map(p => <option key={p.id} value={p.id}>{p.name} ({p.code})</option>)}</select><FieldError msg={fe.errors.productId}/></label>
+          <label>Output per batch<input className={fe.cls('outputQty')} type="number" min={0} step="any" value={f.outputQty} onChange={e => setF({ ...f, outputQty: e.target.value })}/><FieldError msg={fe.errors.outputQty}/></label>
           <label>Overhead %<input type="number" min={0} step="any" value={f.overheadPct} onChange={e => setF({ ...f, overheadPct: e.target.value })}/></label>
           <label>Status<select value={f.status} onChange={e => setF({ ...f, status: e.target.value as Form['status'] })}><option>Active</option><option>Draft</option><option>Archived</option></select></label>
         </div>
@@ -152,6 +162,7 @@ function BomEditor({ id, products, centres, boms, canWrite, onClose, onSaved, on
             ))}
           </tbody>
         </table>
+        <FieldError msg={fe.errors.lines}/>
         {canWrite && <button type="button" className="coa-btn-outline mfg-add" onClick={() => setF({ ...f, lines: [...f.lines, blankLine('component')] })}><Plus size={13}/> Add component</button>}
 
         <div className="mfg-sec">By-products <small>(made alongside — their value reduces the product's cost)</small></div>
@@ -179,7 +190,7 @@ function BomEditor({ id, products, centres, boms, canWrite, onClose, onSaved, on
             {f.operations.map((o, i) => (
               <tr key={i}>
                 <td><input type="number" className="coa-search mfg-num" style={{ width: 60 }} value={o.seq} onChange={e => setOp(i, { seq: Number(e.target.value) || 0 })}/></td>
-                <td><input className="coa-search" style={{ paddingLeft: 8 }} value={o.name} onChange={e => setOp(i, { name: e.target.value })} placeholder="e.g. Panel cutting"/></td>
+                <td><input maxLength={120} className="coa-search" style={{ paddingLeft: 8 }} value={o.name} onChange={e => setOp(i, { name: e.target.value })} placeholder="e.g. Panel cutting"/></td>
                 <td><select className="coa-filter-select" value={o.workCentreId || ''} onChange={e => setOp(i, { workCentreId: Number(e.target.value) })}><option value="">Choose…</option>{centres.filter(c => c.active).map(c => <option key={c.id} value={c.id}>{c.name} · ₹{n(c.costPerHour)}/h</option>)}</select></td>
                 <td style={{ textAlign: 'right' }}><input type="number" min={0} step="any" className="coa-search mfg-num" value={o.setupHours} onChange={e => setOp(i, { setupHours: e.target.value })}/></td>
                 <td style={{ textAlign: 'right' }}><input type="number" min={0} step="any" className="coa-search mfg-num" value={o.hoursPerUnit} onChange={e => setOp(i, { hoursPerUnit: e.target.value })}/></td>

@@ -10,12 +10,14 @@ import {
 } from 'lucide-react'
 import type { CrmActivityType, CrmDealStage } from '../../types'
 import { api } from '../../services/api'
+import { useFieldErrors, FieldError, EMAIL_RE, isPhone, GST_RE } from '../shared/fieldErrors'
 import { localToday } from '../../services/dates'
 import {
   type Deal, type Activity, type Contact, type CustomerRef, type StageMove,
   DEAL_STAGES, OPEN_STAGES, STAGE_COLORS, PRIORITY_COLORS, TYPE_COLORS, LOST_REASONS, STAGE_PROBABILITY,
   inr, short, day, dayShort, errText, tint, initials, isOpen, closeState,
 } from './crmShared'
+import PhoneInput from '../shared/PhoneInput'
 
 const TYPE_ICONS: Record<CrmActivityType, ReactNode> = {
   Note: <StickyNote size={13}/>, Call: <Phone size={13}/>, Email: <Mail size={13}/>, Meeting: <Users size={13}/>, Task: <ListTodo size={13}/>,
@@ -193,6 +195,7 @@ export function DealPage({ deal, canWrite, contacts, customers, userName, onClos
   const [acts, setActs] = useState<Activity[]>([])
   const [loading, setLoading] = useState(true)
   const [note, setNote] = useState<{ type: CrmActivityType; subject: string; text: string; due: string }>({ type: 'Note', subject: '', text: '', due: '' })
+  const noteFe = useFieldErrors(note)
   const [saving, setSaving] = useState(false)
   const [filter, setFilter] = useState<LogFilter>('All')
   const [q, setQ] = useState('')
@@ -294,7 +297,7 @@ export function DealPage({ deal, canWrite, contacts, customers, userName, onClos
   async function addNote() {
     const text = note.text.trim()
     const subject = note.subject.trim() || text.split('\n')[0]!.slice(0, 120)
-    if (!subject) { onError('Write a note first.'); return }
+    if (!noteFe.validate({ [note.type === 'Note' ? 'text' : 'subject']: !subject && (note.type === 'Note' ? 'Write a note first.' : 'Enter a subject.') })) return
     setSaving(true)
     try {
       // A note or email is a record of what happened; a call / meeting / task with a date is a follow-up to do
@@ -418,17 +421,19 @@ export function DealPage({ deal, canWrite, contacts, customers, userName, onClos
                   ))}
                 </div>
                 {note.type !== 'Note' && (
-                  <input className="coa-input" value={note.subject} onChange={e => setNote({ ...note, subject: e.target.value })}
+                  <input maxLength={200} className={noteFe.cls('subject', 'coa-input')} value={note.subject} onChange={e => setNote({ ...note, subject: e.target.value })}
                     placeholder={note.type === 'Call' ? 'Call about… (e.g. Pricing follow-up)' : note.type === 'Email' ? 'Email subject' : note.type === 'Meeting' ? 'Meeting topic' : 'What needs to be done?'}/>
                 )}
-                <textarea className="coa-input" rows={3} value={note.text} onChange={e => setNote({ ...note, text: e.target.value })}
+                <FieldError msg={noteFe.errors.subject}/>
+                <textarea maxLength={2000} className={noteFe.cls('text', 'coa-input')} rows={3} value={note.text} onChange={e => setNote({ ...note, text: e.target.value })}
                   placeholder={note.type === 'Note' ? 'Write a note about this deal — first line becomes the title…' : 'Details (optional)'}
                   onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) void addNote() }}/>
+                <FieldError msg={noteFe.errors.text}/>
                 <div className="crm-composer-foot">
                   {needsDate && <label className="crm-composer-date"><Calendar size={13}/> Follow-up
                     <input className="coa-input" type="date" value={note.due} onChange={e => setNote({ ...note, due: e.target.value })}/></label>}
                   <span className="crm-composer-hint">Ctrl + Enter to save</span>
-                  <button className="coa-btn-primary" disabled={saving || !(note.text.trim() || note.subject.trim())} onClick={() => void addNote()}>
+                  <button className="coa-btn-primary" disabled={saving} onClick={() => void addNote()}>
                     {saving ? 'Saving…' : note.type === 'Note' ? 'Add note' : needsDate && note.due ? `Schedule ${note.type.toLowerCase()}` : `Log ${note.type.toLowerCase()}`}
                   </button>
                 </div>
@@ -463,7 +468,7 @@ export function DealPage({ deal, canWrite, contacts, customers, userName, onClos
               </div>
               <div className="coa-search-wrap crm-log-search">
                 <Search size={13} className="coa-search-icon"/>
-                <input className="coa-search" value={q} onChange={e => setQ(e.target.value)} placeholder="Search the log…"/>
+                <input maxLength={100} className="coa-search" value={q} onChange={e => setQ(e.target.value)} placeholder="Search the log…"/>
               </div>
             </div>
 
@@ -505,12 +510,19 @@ export function WonDialog({ deal, contacts, customers, onClose, onDone, onError 
   const [groups, setGroups] = useState<string[]>(['Retail', 'Wholesale'])
   const [f, setF] = useState({ name, contact: deal.contactName, phone: contact?.phone ?? '', email: contact?.email ?? '', gstNo: '', address: '', group: 'Retail' })
   const [saving, setSaving] = useState(false)
+  const fe = useFieldErrors({ ...f, linkId })
 
   useEffect(() => {
     api.get<{ name: string }[]>('/customers/groups').then(g => { if (g.length) setGroups(g.map(x => x.name)) }).catch(() => {})
   }, [])
 
   async function save() {
+    if (!fe.validate(mode === 'link' ? { linkId: !linkId && 'Select a customer.' } : {
+      name:  !f.name.trim() && 'Customer name is required.',
+      phone: !!f.phone.trim() && !isPhone(f.phone.trim()) && 'Enter a 10-digit phone number.',
+      email: !!f.email.trim() && !EMAIL_RE.test(f.email.trim()) && 'Enter a valid email address.',
+      gstNo: !!f.gstNo.trim() && !GST_RE.test(f.gstNo.trim()) && 'GST must be 15-char format (e.g. 33AABCS0001N1Z2).',
+    })) return
     setSaving(true)
     try {
       const r = await api.post<{ deal: Deal; customer: CustomerRef & Record<string, unknown> }>(`/crm/deals/${deal.id}/customer`, mode === 'link' ? { customerId: linkId } : f)
@@ -529,33 +541,34 @@ export function WonDialog({ deal, contacts, customers, onClose, onDone, onError 
             <div><b>{deal.title}</b><span>{inr(deal.value)} won{deal.company && ` · ${deal.company}`}</span></div>
           </div>
           <div className="crm-seg">
-            <button className={mode === 'new' ? 'active' : ''} onClick={() => setMode('new')}><UserPlus size={13}/> Create new customer</button>
-            <button className={mode === 'link' ? 'active' : ''} onClick={() => setMode('link')} disabled={!customers.length}><Link2 size={13}/> Link existing customer</button>
+            <button className={mode === 'new' ? 'active' : ''} onClick={() => { setMode('new'); fe.reset() }}><UserPlus size={13}/> Create new customer</button>
+            <button className={mode === 'link' ? 'active' : ''} onClick={() => { setMode('link'); fe.reset() }} disabled={!customers.length}><Link2 size={13}/> Link existing customer</button>
           </div>
           {mode === 'link' ? (
-            <label className="coa-label">Customer
-              <select className="coa-input" value={linkId} onChange={e => setLinkId(e.target.value ? Number(e.target.value) : '')}>
+            <label className="coa-label">Customer <span className="req">*</span>
+              <select className={fe.cls('linkId', 'coa-input')} value={linkId} onChange={e => setLinkId(e.target.value ? Number(e.target.value) : '')}>
                 <option value="">Select a customer…</option>
                 {customers.map(c => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}
               </select>
+              <FieldError msg={fe.errors.linkId}/>
               {match && <small className="crm-muted">“{match.name}” already exists, so it is selected.</small>}
             </label>
           ) : (
             <div className="coa-form-grid crm-form" style={{ gridTemplateColumns: 'repeat(2, 1fr)' }}>
-              <label className="coa-label full">Customer name *<input className="coa-input" value={f.name} onChange={e => setF({ ...f, name: e.target.value })} autoFocus/></label>
-              <label className="coa-label">Contact person<input className="coa-input" value={f.contact} onChange={e => setF({ ...f, contact: e.target.value })}/></label>
+              <label className="coa-label full">Customer name <span className="req">*</span><input maxLength={120} className={fe.cls('name', 'coa-input')} value={f.name} onChange={e => setF({ ...f, name: e.target.value })} autoFocus/><FieldError msg={fe.errors.name}/></label>
+              <label className="coa-label">Contact person<input maxLength={120} className="coa-input" value={f.contact} onChange={e => setF({ ...f, contact: e.target.value })}/></label>
               <label className="coa-label">Group<select className="coa-input" value={f.group} onChange={e => setF({ ...f, group: e.target.value })}>{groups.map(g => <option key={g}>{g}</option>)}</select></label>
-              <label className="coa-label">Phone<input className="coa-input" value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })}/></label>
-              <label className="coa-label">Email<input className="coa-input" type="email" value={f.email} onChange={e => setF({ ...f, email: e.target.value })}/></label>
-              <label className="coa-label">GST number<input className="coa-input" value={f.gstNo} onChange={e => setF({ ...f, gstNo: e.target.value.toUpperCase() })} placeholder="Optional"/></label>
-              <label className="coa-label full">Address<textarea className="coa-input" rows={2} value={f.address} onChange={e => setF({ ...f, address: e.target.value })}/></label>
+              <label className="coa-label">Phone<PhoneInput className={fe.cls('phone', 'coa-input')} value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })}/><FieldError msg={fe.errors.phone}/></label>
+              <label className="coa-label">Email<input maxLength={120} className={fe.cls('email', 'coa-input')} type="email" value={f.email} onChange={e => setF({ ...f, email: e.target.value })}/><FieldError msg={fe.errors.email}/></label>
+              <label className="coa-label">GST number<input maxLength={15} className={fe.cls('gstNo', 'coa-input')} value={f.gstNo} onChange={e => setF({ ...f, gstNo: e.target.value.toUpperCase() })} placeholder="Optional"/><FieldError msg={fe.errors.gstNo}/></label>
+              <label className="coa-label full">Address<textarea maxLength={2000} className="coa-input" rows={2} value={f.address} onChange={e => setF({ ...f, address: e.target.value })}/></label>
               <p className="crm-note full">A customer code is given automatically. You can bill this customer from Sales straight away.</p>
             </div>
           )}
         </div>
         <div className="coa-modal-footer">
           <button className="coa-btn-outline" onClick={onClose} disabled={saving}>Not now</button>
-          <button className="coa-btn-primary" onClick={() => void save()} disabled={saving || (mode === 'link' ? !linkId : !f.name.trim())}>
+          <button className="coa-btn-primary" onClick={() => void save()} disabled={saving}>
             {saving ? 'Saving…' : mode === 'link' ? 'Link customer' : 'Create customer'}
           </button>
         </div>
@@ -571,6 +584,13 @@ export function LostDialog({ deal, onClose, onConfirm }: { deal: Deal; onClose: 
   const [reason, setReason] = useState('')
   const [other, setOther] = useState('')
   const final = reason === 'Other' ? other.trim() : reason
+  const fe = useFieldErrors({ reason, other })
+  const confirm = () => {
+    if (fe.validate({
+      reason: !reason && 'Pick a reason.',
+      other:  reason === 'Other' && !other.trim() && 'Describe the reason.',
+    })) onConfirm(final)
+  }
   return (
     <div className="coa-modal-overlay" onClick={onClose}>
       <div className="coa-modal" style={{ width: 'min(480px,95vw)' }} onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Mark deal as lost">
@@ -582,11 +602,13 @@ export function LostDialog({ deal, onClose, onConfirm }: { deal: Deal; onClose: 
               <button key={r} className={reason === r ? 'active' : ''} onClick={() => setReason(r)}>{r}</button>
             ))}
           </div>
-          {reason === 'Other' && <input className="coa-input" style={{ marginTop: '0.6rem' }} value={other} onChange={e => setOther(e.target.value)} placeholder="Describe the reason" autoFocus maxLength={200}/>}
+          <FieldError msg={fe.errors.reason}/>
+          {reason === 'Other' && <input className={fe.cls('other', 'coa-input')} style={{ marginTop: '0.6rem' }} value={other} onChange={e => setOther(e.target.value)} placeholder="Describe the reason" autoFocus maxLength={200}/>}
+          <FieldError msg={fe.errors.other}/>
         </div>
         <div className="coa-modal-footer">
           <button className="coa-btn-outline" onClick={onClose}>Cancel</button>
-          <button className="coa-btn-danger" onClick={() => onConfirm(final)} disabled={!final}>Mark as lost</button>
+          <button className="coa-btn-danger" onClick={confirm}>Mark as lost</button>
         </div>
       </div>
     </div>

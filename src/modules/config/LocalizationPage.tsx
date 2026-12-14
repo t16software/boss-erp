@@ -3,7 +3,6 @@ import { Globe, Save, Download, Upload, CheckCircle, AlertCircle } from 'lucide-
 import { api, decodeJwt, getToken } from '../../services/api'
 import { applyLanguage, saveLook } from '../../services/lookCache'
 import i18n, { LOCALE_TO_LNG, BUILT_IN } from '../../i18n'
-import { BusinessControlTabs } from '../shared/businessControl'
 
 
 const LANGUAGES = [
@@ -185,7 +184,6 @@ export default function LocalizationPage({ canWrite, onError, onSuccess }: Props
 
   return (
     <div className="coa-page">
-      <BusinessControlTabs/>
 
       <div className="cfg-tab-panel">
         <div className="cfg-panel-header">

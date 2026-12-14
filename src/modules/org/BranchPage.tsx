@@ -1,8 +1,6 @@
 import { useState, useMemo, useEffect } from 'react'
 import { Plus, Search, Pencil, Trash2, ChevronLeft, ChevronRight, X, GitBranch } from 'lucide-react'
 
-const PAGE_SIZE = 10
-
 function pageNums(cur: number, total: number): (number | '…')[] {
   if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1)
   const left = Math.max(2, cur - 1), right = Math.min(total - 1, cur + 1)
@@ -15,7 +13,8 @@ function pageNums(cur: number, total: number): (number | '…')[] {
 }
 import type { Branch } from '../../types'
 import * as BranchService from '../../services/branch.service'
-import { BusinessControlTabs } from '../shared/businessControl'
+import { useFieldErrors, FieldError } from '../shared/fieldErrors'
+import { usePageSize, RowsSelect } from '../shared/tableUtils'
 
 const CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'AED', 'SGD', 'JPY', 'CAD', 'AUD']
 
@@ -33,6 +32,7 @@ type Props = {
 }
 
 export default function BranchPage({ branches, onUpdate, canWrite, tenantId, onError, onSuccess }: Props) {
+  const [pageSize, setPageSize] = usePageSize()
   const [search, setSearch]       = useState('')
   const [statusFilter, setStatus] = useState<Branch['status'] | 'All'>('All')
   const [page, setPage]           = useState(1)
@@ -40,6 +40,7 @@ export default function BranchPage({ branches, onUpdate, canWrite, tenantId, onE
   const [editId, setEditId]       = useState<number | null>(null)
   const [form, setForm]           = useState<FormDraft>({ ...EMPTY_FORM })
   const [confirmDelete, setConfirmDelete] = useState<Branch | null>(null)
+  const fe = useFieldErrors(form)
 
   useEffect(() => { setPage(1) }, [search, statusFilter])
 
@@ -53,28 +54,38 @@ export default function BranchPage({ branches, onUpdate, canWrite, tenantId, onE
     ).sort((a, b) => a.code.localeCompare(b.code))
   }, [tenanted, search, statusFilter])
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
-  const paged = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
+  const paged = filtered.slice((page - 1) * pageSize, page * pageSize)
 
   const openAdd = () => {
     setEditId(null)
     setForm({ ...EMPTY_FORM })
+    fe.reset()
     setShowForm(true)
   }
 
   const openEdit = (b: Branch) => {
     setEditId(b.id)
     setForm({ code: b.code, name: b.name, currency: b.currency, status: b.status })
+    fe.reset()
     setShowForm(true)
   }
 
   const closeForm = () => setShowForm(false)
 
   const handleSave = () => {
+    if (!fe.validate({
+      code: !form.code.trim() && 'Branch code is required.',
+      name: !form.name.trim() && 'Branch name is required.',
+    })) return
     const result = editId === null
       ? BranchService.addBranch(branches, form, tenantId)
       : BranchService.updateBranch(branches, editId, form, tenantId)
-    if (!result.ok) { onError(result.error); return }
+    if (!result.ok) {
+      if (/already exists/i.test(result.error)) fe.setErrors({ code: result.error })
+      else onError(result.error)
+      return
+    }
     onUpdate(result.data)
     onSuccess(editId === null ? `Branch "${form.code}" added` : `Branch "${form.name}" updated`)
     closeForm()
@@ -96,7 +107,6 @@ export default function BranchPage({ branches, onUpdate, canWrite, tenantId, onE
 
   return (
     <div className="coa-page">
-      <BusinessControlTabs/>
       {/* ── Summary bar ──────────────────────────────────────────────── */}
       <div className="summary-strip" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '3px 12px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 6, marginBottom: '0.2rem' }}>
         <span style={{ fontSize: '0.7rem', fontWeight: 600, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.06em', whiteSpace: 'nowrap', flexShrink: 0 }}>Summary</span>
@@ -114,7 +124,7 @@ export default function BranchPage({ branches, onUpdate, canWrite, tenantId, onE
       <div className="coa-toolbar">
         <div className="coa-search-wrap">
           <Search size={14} className="coa-search-icon" />
-          <input
+          <input maxLength={100}
             className="coa-search"
             placeholder="Search code or branch name…"
             value={search}
@@ -159,7 +169,10 @@ export default function BranchPage({ branches, onUpdate, canWrite, tenantId, onE
               </tr>
             ) : paged.map(b => (
               <tr key={b.id}>
-                <td><span className="coa-code">{b.code}</span></td>
+                <td>
+                  <span className="coa-code">{b.code}</span>
+                  {b.isMain && <span className="badge badge-info" style={{ marginLeft: 6 }} title="Records and users without a branch belong here">Main</span>}
+                </td>
                 <td style={{ fontWeight: 500 }}>{b.name}</td>
                 <td>{b.currency}</td>
                 <td>
@@ -173,13 +186,15 @@ export default function BranchPage({ branches, onUpdate, canWrite, tenantId, onE
                       <button className="coa-icon-btn" title="Edit" onClick={() => openEdit(b)}>
                         <Pencil size={13} />
                       </button>
-                      <button
-                        className="coa-icon-btn coa-icon-btn--danger"
-                        title="Delete"
-                        onClick={() => setConfirmDelete(b)}
-                      >
-                        <Trash2 size={13} />
-                      </button>
+                      {!b.isMain && (
+                        <button
+                          className="coa-icon-btn coa-icon-btn--danger"
+                          title="Delete"
+                          onClick={() => setConfirmDelete(b)}
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      )}
                     </div>
                   </td>
                 )}
@@ -191,6 +206,7 @@ export default function BranchPage({ branches, onUpdate, canWrite, tenantId, onE
 
       {/* ── Pagination ─────────────────────────────────────────────── */}
       <div className="coa-pagination">
+        <RowsSelect value={pageSize} onChange={n => { setPageSize(n); setPage(1) }}/>
         <span className="coa-pagination-info">
           Page {page} of {totalPages} · {filtered.length} branch{filtered.length !== 1 ? 'es' : ''}
         </span>
@@ -224,20 +240,24 @@ export default function BranchPage({ branches, onUpdate, canWrite, tenantId, onE
               <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
                 <label>
                   Branch Code <span className="req">*</span>
-                  <input
+                  <input maxLength={20}
+                    className={fe.cls('code')}
                     value={form.code}
                     onChange={e => set('code', e.target.value.toUpperCase())}
                     placeholder="e.g. CHN"
                     disabled={editId !== null}
                   />
+                  <FieldError msg={fe.errors.code}/>
                 </label>
                 <label>
                   Branch Name <span className="req">*</span>
-                  <input
+                  <input maxLength={120}
+                    className={fe.cls('name')}
                     value={form.name}
                     onChange={e => set('name', e.target.value)}
                     placeholder="e.g. Chennai"
                   />
+                  <FieldError msg={fe.errors.name}/>
                 </label>
                 <label>
                   Currency
@@ -247,7 +267,9 @@ export default function BranchPage({ branches, onUpdate, canWrite, tenantId, onE
                 </label>
                 <label>
                   Status
-                  <select value={form.status} onChange={e => set('status', e.target.value as Branch['status'])}>
+                  <select value={form.status} onChange={e => set('status', e.target.value as Branch['status'])}
+                    disabled={branches.some(b => b.id === editId && b.isMain)}
+                    title={branches.some(b => b.id === editId && b.isMain) ? 'The main branch must stay Active' : undefined}>
                     <option>Active</option>
                     <option>Inactive</option>
                   </select>

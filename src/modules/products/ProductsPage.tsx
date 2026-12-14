@@ -1,23 +1,22 @@
 import { Fragment, useState, useMemo, useEffect, useRef } from 'react'
-import { Plus, Search, Pencil, Trash2, ChevronLeft, ChevronRight, X, Package, Tag, Maximize2, Minimize2, ArrowLeft, RotateCcw, CalendarDays, Clock, BarChart2, Download, Upload, AlertCircle, CheckCircle2 } from 'lucide-react'
+import { Plus, Search, Pencil, Trash2, ChevronLeft, ChevronRight, X, Package, Tag, Maximize2, Minimize2, ArrowLeft, RotateCcw, CalendarDays, Clock, Download, Upload, AlertCircle, CheckCircle2 } from 'lucide-react'
 import type { Product, ProductCategory, ProductType } from '../../types'
 import type { GstRate } from '../../types'
 import * as ProductService from '../../services/product.service'
 import { api } from '../../services/api'
 import { logActivity, buildSummary, buildDiff } from '../../services/activity-log'
 import ActivityLogViewer from '../shared/ActivityLogViewer'
-import { useTableSort, applySortFilter, SortTh } from '../shared/tableUtils'
+import { useTableSort, applySortFilter, SortTh, usePageSize, RowsSelect } from '../shared/tableUtils'
+import { useFieldErrors, FieldError } from '../shared/fieldErrors'
+import DeletedRecords, { ShowDeletedToggle } from '../shared/DeletedRecords'
+import { fromMax, clampFrom, clampTo, localToday } from '../../services/dates'
+import { csvRow } from '../../services/csv'
 
-const PRODUCT_TABS = [
-  { key: 'products', label: 'Products', icon: <Package size={14}/> },
-  { key: 'category', label: 'Category', icon: <Tag size={14}/> },
-]
 
 const PRODUCT_TYPES: ProductType[] = ['Goods', 'Service', 'Raw Material', 'Finished Goods']
 const UNITS = ['Nos', 'Kg', 'Litre', 'Metre', 'Box', 'Set', 'Job', 'Bag', 'Pack', 'Ton']
 const PRESET_COLORS = ['#3b82f6','#8b5cf6','#f59e0b','#10b981','#ef4444','#6366f1','#f97316','#0ea5e9','#009970','#ec4899']
 const INR = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2 })
-const PAGE_SIZE = 10
 
 function pageNums(cur: number, total: number): (number | '…')[] {
   if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1)
@@ -43,6 +42,9 @@ type Props = {
   categories: ProductCategory[]
   onUpdate: (products: Product[]) => void
   onUpdateCategories: (categories: ProductCategory[]) => void
+  /** Re-read the live lists from the server (after a restore) */
+  onReload?: () => void
+  onReloadCategories?: () => void
   canWrite: boolean
   tenantId: number
   onError: (msg: string) => void
@@ -53,9 +55,10 @@ type Props = {
 }
 
 export default function ProductsPage({
-  products, categories, onUpdate, onUpdateCategories,
+  products, categories, onUpdate, onUpdateCategories, onReload, onReloadCategories,
   canWrite, tenantId, onError, onSuccess, activeTab: activeTabProp, onTabChange, gstRates,
 }: Props) {
+  const [pageSize, setPageSize] = usePageSize()
   const [activeTab, setActiveTabInternal] = useState<'products' | 'category'>(activeTabProp ?? 'products')
   const setActiveTab = (t: 'products' | 'category') => { setActiveTabInternal(t); onTabChange?.(t) }
   useEffect(() => { if (activeTabProp) setActiveTabInternal(activeTabProp) }, [activeTabProp])
@@ -70,14 +73,15 @@ export default function ProductsPage({
   const [formFullPage, setFormFullPage]   = useState(false)
   const [editId, setEditId]               = useState<number | null>(null)
   const [form, setForm]                   = useState<FormDraft>({ ...EMPTY_FORM, tenantId })
+  const fe = useFieldErrors(form)
   const [showDetail, setShowDetail]       = useState<Product | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<Product | null>(null)
   const [showDeleted, setShowDeleted]     = useState(false)
+  const [showDeletedCats, setShowDeletedCats] = useState(false)
   const [deletedProds, setDeletedProds]   = useState<Product[]>([])
   const [dateFrom, setDateFrom] = useState('')
   const [dateTo,   setDateTo]   = useState('')
   const [logDoc,   setLogDoc]   = useState<Product | null>(null)
-  const [showSummary, setShowSummary] = useState(true)
   const importRef = useRef<HTMLInputElement>(null)
   const [importResult, setImportResult] = useState<{ ok: number; errors: string[] } | null>(null)
 
@@ -87,6 +91,7 @@ export default function ProductsPage({
   const [showCatForm, setShowCatForm]           = useState(false)
   const [catFormFullPage, setCatFormFullPage]   = useState(false)
   const [catForm, setCatForm]                   = useState({ name: '', color: PRESET_COLORS[0] })
+  const catFe = useFieldErrors(catForm)
   const [editCatId, setEditCatId]               = useState<number | null>(null)
   const [confirmDeleteCat, setConfirmDeleteCat] = useState<ProductCategory | null>(null)
 
@@ -122,8 +127,8 @@ export default function ProductsPage({
   const { sort: prodSort, onSort: onProdSort } = useTableSort<'code' | 'name' | 'type' | 'purchasePrice' | 'sellingPrice' | 'taxPct' | 'stockQty' | 'status'>('code', 'asc')
   const sorted = useMemo(() => applySortFilter(filtered, prodSort, (a, b) => a.code.localeCompare(b.code)), [filtered, prodSort])
 
-  const totalPages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE))
-  const paged = sorted.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+  const totalPages = Math.max(1, Math.ceil(sorted.length / pageSize))
+  const paged = sorted.slice((page - 1) * pageSize, page * pageSize)
 
   const filteredCats = useMemo(() => {
     const q = catSearch.toLowerCase()
@@ -136,25 +141,36 @@ export default function ProductsPage({
   [filteredCats, tenantedProds])
   const sortedCats = useMemo(() => applySortFilter(catsWithCount, catSort as import('../shared/tableUtils').SortState<string>, (a, b) => a.name.localeCompare(b.name)), [catsWithCount, catSort])
 
-  const catTotalPages = Math.max(1, Math.ceil(sortedCats.length / PAGE_SIZE))
-  const catPaged = sortedCats.slice((catPage - 1) * PAGE_SIZE, catPage * PAGE_SIZE)
+  const catTotalPages = Math.max(1, Math.ceil(sortedCats.length / pageSize))
+  const catPaged = sortedCats.slice((catPage - 1) * pageSize, catPage * pageSize)
 
   // ── Product CRUD ─────────────────────────────────────────────────────────
-  const openAdd = () => { setEditId(null); setForm({ ...EMPTY_FORM, tenantId }); setShowForm(true) }
+  const openAdd = () => { setEditId(null); setForm({ ...EMPTY_FORM, tenantId }); fe.reset(); setShowForm(true) }
   const openEdit = (p: Product) => {
     setEditId(p.id)
     const { id: _id, deletedAt: _d, ...rest } = p as Product & { deletedAt?: string | null }
     setForm(rest)
+    fe.reset()
     setShowForm(true)
     setShowDetail(null)
   }
   const closeForm = () => { setShowForm(false); setFormFullPage(false) }
 
   const handleSave = () => {
+    if (!fe.validate({
+      code: !form.code.trim() && 'Code is required.',
+      name: !form.name.trim() && 'Name is required.',
+      purchasePrice: Number(form.purchasePrice) < 0 && 'Price cannot be negative.',
+      sellingPrice:  Number(form.sellingPrice) < 0 && 'Price cannot be negative.',
+    })) return
     const result = editId === null
       ? ProductService.addProduct(products, form)
       : ProductService.updateProduct(products, editId, form)
-    if (!result.ok) { onError(result.error); return }
+    if (!result.ok) {
+      if (/already exists/i.test(result.error)) fe.setErrors({ code: result.error })
+      else onError(result.error)
+      return
+    }
     onUpdate(result.data)
     if (editId === null) {
       const created = result.data.find(p => p.tenantId === tenantId && p.code === form.code)
@@ -184,11 +200,10 @@ export default function ProductsPage({
     try {
       await api.patch(`/products/${p.id}/restore`, {})
       setDeletedProds(prev => prev.filter(d => d.id !== p.id))
-      const fresh = await api.get<Product[]>('/products')
-      onUpdate(fresh)
+      onReload?.()
       onSuccess(`"${p.name}" restored`)
-    } catch {
-      onError('Restore failed')
+    } catch (e) {
+      onError(e instanceof Error ? e.message : 'Restore failed')
     }
   }
 
@@ -204,7 +219,7 @@ export default function ProductsPage({
       p.hsn, p.stockQty, p.reorderLevel, p.status,
       (p.description ?? '').replace(/,/g, ';'),
     ])
-    const csv = [headers, ...rows].map(r => r.join(',')).join('\n')
+    const csv = [headers, ...rows].map(csvRow).join('\n')
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
@@ -266,50 +281,35 @@ export default function ProductsPage({
   }
 
   // ── Category CRUD ────────────────────────────────────────────────────────
-  const openAddCat = () => { setEditCatId(null); setCatForm({ name: '', color: PRESET_COLORS[0] }); setShowCatForm(true) }
-  const openEditCat = (c: ProductCategory) => { setEditCatId(c.id); setCatForm({ name: c.name, color: c.color }); setShowCatForm(true) }
+  const openAddCat = () => { setEditCatId(null); setCatForm({ name: '', color: PRESET_COLORS[0] }); catFe.reset(); setShowCatForm(true) }
+  const openEditCat = (c: ProductCategory) => { setEditCatId(c.id); setCatForm({ name: c.name, color: c.color }); catFe.reset(); setShowCatForm(true) }
   const closeCatForm = () => { setShowCatForm(false); setCatFormFullPage(false) }
 
   const handleSaveCat = () => {
+    if (!catFe.validate({ name: !catForm.name.trim() && 'Category name is required.' })) return
     const data = { ...catForm, tenantId }
     const result = editCatId === null
       ? ProductService.addCategory(categories, data)
       : ProductService.updateCategory(categories, editCatId, data)
-    if (!result.ok) { onError(result.error); return }
+    if (!result.ok) {
+      if (/already exists/i.test(result.error)) catFe.setErrors({ name: result.error })
+      else onError(result.error)
+      return
+    }
     onUpdateCategories(result.data)
     onSuccess(editCatId === null ? `Category "${catForm.name}" added` : `Category "${catForm.name}" updated`)
     closeCatForm()
   }
 
   const handleDeleteCat = (c: ProductCategory) => {
+    // Soft delete: products keep their category link, so restoring the category brings them back
     onUpdateCategories(ProductService.deleteCategory(categories, c.id))
-    onUpdate(products.map(p => p.categoryId === c.id ? { ...p, categoryId: null } : p))
     onSuccess(`Category "${c.name}" deleted`)
     setConfirmDeleteCat(null)
   }
 
   return (
     <div className="module-card">
-      {/* Tab bar */}
-      <div className="coa-tab-nav" style={{ marginBottom: (activeTab === 'products' && showSummary && tenantedProds.length > 0) ? '0.15rem' : '0.5rem', alignItems: 'center' }}>
-        {PRODUCT_TABS.map(t => (
-          <button key={t.key} className={`coa-tab-btn${activeTab === t.key ? ' active' : ''}`}
-            onClick={() => setActiveTab(t.key as 'products' | 'category')}>
-            {t.icon} {t.label}
-          </button>
-        ))}
-        {activeTab === 'products' && tenantedProds.length > 0 && (
-          <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '0.3rem', flexShrink: 0, paddingBottom: '2px' }}>
-            <span
-              onClick={() => setShowSummary(v => !v)}
-              title={showSummary ? 'Hide summary' : 'Show summary'}
-              style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', padding: '0 4px', color: showSummary ? '#4f46e5' : '#cbd5e1' }}
-            >
-              <BarChart2 size={15} strokeWidth={2.5}/>
-            </span>
-          </div>
-        )}
-      </div>
 
       {/* ── Products tab ─────────────────────────────────────────────────── */}
       {activeTab === 'products' && (<>
@@ -330,11 +330,12 @@ export default function ProductsPage({
               <input ref={importRef} type="file" accept=".csv,text/csv" style={{ display: 'none' }} onChange={handleImportFile}/>
             </div>
           )}
+          {/* The list toolbar (with its Show Deleted toggle) is hidden while there are no active products */}
+          <button className="coa-btn-outline" onClick={() => setShowDeleted(true)} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}><Trash2 size={14}/> Show Deleted Products</button>
         </div>
       )}
       {(tenantedProds.length > 0 || showDeleted) && (<>
       {/* Summary strip */}
-      {showSummary && (
       <div className="summary-strip" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '3px 12px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 6, marginBottom: '0.2rem', flexWrap: 'wrap' }}>
         <span style={{ fontSize: '0.7rem', fontWeight: 600, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.06em', whiteSpace: 'nowrap', flexShrink: 0 }}>Summary</span>
         <span style={{ width: 1, height: 12, background: '#e2e8f0', flexShrink: 0 }}/>
@@ -360,11 +361,10 @@ export default function ProductsPage({
           )}
         </div>
       </div>
-      )}
         <div className="coa-toolbar">
           <div className="coa-search-wrap" style={{ flex: '1 1 180px', minWidth: 140 }}>
             <Search size={14} className="coa-search-icon"/>
-            <input className="coa-search" placeholder="Search code, name, HSN…" value={search}
+            <input maxLength={100} className="coa-search" placeholder="Search code, name, HSN…" value={search}
               onChange={e => { setSearch(e.target.value); setPage(1) }}/>
           </div>
           <select className="coa-filter-select" value={typeFilter} onChange={e => { setTypeFilter(e.target.value as typeof typeFilter); setPage(1) }}>
@@ -384,11 +384,11 @@ export default function ProductsPage({
           </select>
           <div className="coa-date-range">
             <CalendarDays size={13} style={{ color: '#94a3b8', flexShrink: 0 }}/>
-            <input type="date" className="coa-date-range-input" value={dateFrom}
-              onChange={e => { setDateFrom(e.target.value); setPage(1) }} title="From date"/>
+            <input max={fromMax(dateTo)} type="date" className="coa-date-range-input" value={dateFrom}
+              onChange={e => { setDateFrom(clampFrom(e.target.value, dateTo)); setPage(1) }} title="From date"/>
             <span className="coa-date-range-sep">–</span>
-            <input type="date" className="coa-date-range-input" value={dateTo}
-              onChange={e => { setDateTo(e.target.value); setPage(1) }} title="To date"/>
+            <input min={dateFrom || undefined} max={localToday()} type="date" className="coa-date-range-input" value={dateTo}
+              onChange={e => { setDateTo(clampTo(e.target.value, dateFrom)); setPage(1) }} title="To date"/>
             {(dateFrom || dateTo) && (
               <button className="coa-date-range-clear" onClick={() => { setDateFrom(''); setDateTo(''); setPage(1) }} title="Clear">
                 <X size={11}/>
@@ -490,6 +490,7 @@ export default function ProductsPage({
         </div>
 
         <div className="coa-pagination">
+          <RowsSelect value={pageSize} onChange={n => { setPageSize(n); setPage(1) }}/>
           <span className="coa-pagination-info">
                 Page {page} of {totalPages} · {sorted.length} product{sorted.length !== 1 ? 's' : ''}
           </span>
@@ -510,7 +511,7 @@ export default function ProductsPage({
 
       {/* ── Category tab ─────────────────────────────────────────────────── */}
       {activeTab === 'category' && (<>
-      {tenantedCats.length === 0 && (
+      {tenantedCats.length === 0 && !showDeletedCats && (
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '3rem 1rem', gap: '1rem' }}>
           <div style={{ width: 64, height: 64, borderRadius: '50%', background: '#eff6ff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             <Tag size={28} style={{ color: '#3b82f6' }}/>
@@ -519,10 +520,28 @@ export default function ProductsPage({
             <div style={{ fontWeight: 700, fontSize: '1.05rem', color: '#1e293b', marginBottom: '0.35rem' }}>No categories yet</div>
             <div style={{ fontSize: '0.82rem', color: '#64748b' }}>Organise your products by creating a category first</div>
           </div>
-          {canWrite && <button className="coa-btn-primary" onClick={openAddCat} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}><Plus size={14}/> Add First Category</button>}
+          <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', justifyContent: 'center' }}>
+            {canWrite && <button className="coa-btn-primary" onClick={openAddCat} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}><Plus size={14}/> Add First Category</button>}
+            <ShowDeletedToggle on={false} onToggle={() => setShowDeletedCats(true)} noun="categories"/>
+          </div>
         </div>
       )}
-      {tenantedCats.length > 0 && (<>
+      {showDeletedCats && (<>
+        <div className="coa-toolbar" style={{ justifyContent: 'flex-end' }}>
+          <ShowDeletedToggle on onToggle={() => setShowDeletedCats(false)} noun="categories"/>
+        </div>
+        <DeletedRecords<ProductCategory>
+          endpoint="/products/categories" tenantId={tenantId} noun="categories" canWrite={canWrite}
+          label={c => c.name}
+          columns={[
+            { label: 'Category Name', render: c => <span style={{ fontWeight: 600 }}>{c.name}</span> },
+            { label: 'Color', render: c => <span style={{ display: 'inline-block', width: 14, height: 14, borderRadius: 4, background: c.color, verticalAlign: 'middle' }}/> },
+          ]}
+          onRestored={() => onReloadCategories?.()}
+          onSuccess={onSuccess} onError={onError}
+        />
+      </>)}
+      {tenantedCats.length > 0 && !showDeletedCats && (<>
         <div className="coa-toolbar">
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexShrink: 0 }}>
             <span style={{ fontSize: '0.78rem', color: '#64748b', whiteSpace: 'nowrap' }}>
@@ -531,9 +550,10 @@ export default function ProductsPage({
           </div>
           <div className="coa-search-wrap" style={{ flex: '1 1 180px', minWidth: 140 }}>
             <Search size={14} className="coa-search-icon"/>
-            <input className="coa-search" placeholder="Search categories…" value={catSearch}
+            <input maxLength={100} className="coa-search" placeholder="Search categories…" value={catSearch}
               onChange={e => { setCatSearch(e.target.value); setCatPage(1) }}/>
           </div>
+          <ShowDeletedToggle on={false} onToggle={() => setShowDeletedCats(true)} noun="categories"/>
           {canWrite && <button className="coa-btn-primary" style={{ flexShrink: 0 }} onClick={openAddCat}><Plus size={14}/> Add Category</button>}
         </div>
 
@@ -584,6 +604,7 @@ export default function ProductsPage({
         </div>
 
         <div className="coa-pagination">
+          <RowsSelect value={pageSize} onChange={n => { setPageSize(n); setCatPage(1) }}/>
           <span className="coa-pagination-info">
                 Page {catPage} of {catTotalPages} · {sortedCats.length} categor{sortedCats.length !== 1 ? 'ies' : 'y'}
           </span>
@@ -669,8 +690,8 @@ export default function ProductsPage({
         const formTitle = editId === null ? 'Add Product' : 'Edit Product'
         const formBody = (
           <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
-            <label className="coa-label">Code *<input className="coa-input" value={form.code} onChange={e => set('code', e.target.value)} placeholder="e.g. P011"/></label>
-            <label className="coa-label" style={{ gridColumn: 'span 2' }}>Name *<input className="coa-input" value={form.name} onChange={e => set('name', e.target.value)} placeholder="Product name"/></label>
+            <label className="coa-label">Code <span className="req">*</span><input maxLength={40} className={fe.cls('code', 'coa-input')} value={form.code} onChange={e => set('code', e.target.value)} placeholder="e.g. P011"/><FieldError msg={fe.errors.code}/></label>
+            <label className="coa-label" style={{ gridColumn: 'span 2' }}>Name <span className="req">*</span><input maxLength={120} className={fe.cls('name', 'coa-input')} value={form.name} onChange={e => set('name', e.target.value)} placeholder="Product name"/><FieldError msg={fe.errors.name}/></label>
             <label className="coa-label">Product Type
               <select className="coa-input" value={form.type} onChange={e => set('type', e.target.value as ProductType)}>
                 {PRODUCT_TYPES.map(t => <option key={t}>{t}</option>)}
@@ -687,9 +708,9 @@ export default function ProductsPage({
                 {UNITS.map(u => <option key={u}>{u}</option>)}
               </select>
             </label>
-            <label className="coa-label">HSN / SAC Code<input className="coa-input" value={form.hsn} onChange={e => set('hsn', e.target.value)} placeholder="e.g. 8471"/></label>
-            <label className="coa-label">Purchase Price (₹)<input className="coa-input" type="number" min={0} value={form.purchasePrice} onChange={e => set('purchasePrice', Number(e.target.value))}/></label>
-            <label className="coa-label">Selling Price (₹)<input className="coa-input" type="number" min={0} value={form.sellingPrice} onChange={e => set('sellingPrice', Number(e.target.value))}/></label>
+            <label className="coa-label">HSN / SAC Code<input maxLength={8} className="coa-input" value={form.hsn} onChange={e => set('hsn', e.target.value)} placeholder="e.g. 8471"/></label>
+            <label className="coa-label">Purchase Price (₹)<input className={fe.cls('purchasePrice', 'coa-input')} type="number" min={0} value={form.purchasePrice} onChange={e => set('purchasePrice', Number(e.target.value))}/><FieldError msg={fe.errors.purchasePrice}/></label>
+            <label className="coa-label">Selling Price (₹)<input className={fe.cls('sellingPrice', 'coa-input')} type="number" min={0} value={form.sellingPrice} onChange={e => set('sellingPrice', Number(e.target.value))}/><FieldError msg={fe.errors.sellingPrice}/></label>
             <label className="coa-label">GST Rate
               {gstRates && gstRates.length > 0 ? (
                 <select
@@ -731,7 +752,7 @@ export default function ProductsPage({
                 <option>Active</option><option>Inactive</option>
               </select>
             </label>
-            <label className="coa-label" style={{ gridColumn: '1 / -1' }}>Description<input className="coa-input" value={form.description ?? ''} onChange={e => set('description', e.target.value)} placeholder="Optional description"/></label>
+            <label className="coa-label" style={{ gridColumn: '1 / -1' }}>Description<input maxLength={2000} className="coa-input" value={form.description ?? ''} onChange={e => set('description', e.target.value)} placeholder="Optional description"/></label>
           </div>
         )
         const formFooter = (
@@ -778,8 +799,9 @@ export default function ProductsPage({
         const catFormBody = (
           <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2, 1fr)' }}>
             <label className="coa-label" style={{ gridColumn: '1 / -1' }}>
-              Category Name *
-              <input className="coa-input" value={catForm.name} onChange={e => setCatForm(p => ({ ...p, name: e.target.value }))} placeholder="e.g. Electronics"/>
+              Category Name <span className="req">*</span>
+              <input maxLength={80} className={catFe.cls('name', 'coa-input')} value={catForm.name} onChange={e => setCatForm(p => ({ ...p, name: e.target.value }))} placeholder="e.g. Electronics"/>
+              <FieldError msg={catFe.errors.name}/>
             </label>
             <label className="coa-label" style={{ gridColumn: '1 / -1' }}>
               Badge Color
@@ -844,7 +866,7 @@ export default function ProductsPage({
               <button className="coa-modal-close" onClick={() => setConfirmDelete(null)}><X size={16}/></button>
             </div>
             <div className="coa-modal-body">
-              <p>Delete <strong>{confirmDelete.name}</strong> ({confirmDelete.code})? This cannot be undone.</p>
+              <p>Delete <strong>{confirmDelete.name}</strong> ({confirmDelete.code})? You can restore it later from <b>Show Deleted</b>.</p>
             </div>
             <div className="coa-modal-footer">
               <button className="coa-btn-outline" onClick={() => setConfirmDelete(null)}>Cancel</button>
@@ -865,7 +887,7 @@ export default function ProductsPage({
             <div className="coa-modal-body">
               <p>
                 Delete category <strong>{confirmDeleteCat.name}</strong>?
-                {' '}{tenantedProds.filter(p => p.categoryId === confirmDeleteCat.id).length} product(s) will be uncategorised.
+                {' '}Its {tenantedProds.filter(p => p.categoryId === confirmDeleteCat.id).length} product(s) show as uncategorised until you restore it from <b>Show Deleted</b>.
               </p>
             </div>
             <div className="coa-modal-footer">

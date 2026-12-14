@@ -9,6 +9,7 @@ import { useState, useEffect, useMemo, useRef, type CSSProperties, type ReactNod
 import { flushSync } from 'react-dom'
 import { Mail, Printer, Bold, List, ListOrdered, Save, Trash2, X, Send, FolderOpen, FilePlus, Search } from 'lucide-react'
 import { api } from '../../services/api'
+import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import { loadTemplateData, templateFor, peekTemplateData, peekTemplate, FONT_STACK, fontScale, type TemplateConfig } from '../../services/docTemplates'
 import { BUILT_IN_TEMPLATES, LETTER_TOKENS, type LetterFormat, type LetterTemplate } from './letterTemplates'
 import EmailDocumentDialog from '../shared/EmailDocumentDialog'
@@ -131,6 +132,7 @@ export default function CreateLetterPage() {
   const [pristine, setPristine] = useState(true)
   const [toSearch, setToSearch] = useState(false)
   const [saveName, setSaveName] = useState<string | null>(null)
+  const nameFe = useFieldErrors({ saveName })
   const [notice, setNotice]   = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
   const bodyRef = useRef<HTMLTextAreaElement>(null)
   const [emailing, setEmailing] = useState(false)
@@ -310,7 +312,9 @@ export default function CreateLetterPage() {
   }
   const saveTemplate = async () => {
     const name = (saveName ?? '').trim()
-    if (!name) return
+    if (!nameFe.validate({
+      saveName: !name ? 'Give the template a name.' : saved.some(t => t.name.toLowerCase() === name.toLowerCase()) && `A template named "${name}" already exists.`,
+    })) return
     const tpl: LetterTemplate = { id: `u-${Date.now().toString(36)}`, name, category: 'Saved templates', format: d.format, subject: d.subject, salutation: d.salutation, body: d.body, closing: d.closing }
     if (await persist([...saved, tpl], `Saved "${name}" for everyone in your organisation`)) { setTplId(tpl.id); setSaveName(null); setPristine(true) }
   }
@@ -403,20 +407,21 @@ export default function CreateLetterPage() {
               <button type="button" className="lt-link" onClick={() => setSaveName(currentTpl && !currentTpl.builtIn ? `${currentTpl.name} (copy)` : '')}>
                 <Save size={12}/> Save this letter as a template
               </button>
-            ) : (
+            ) : (<>
               <div className="lt-save">
-                <input className="lt-input" autoFocus value={saveName} maxLength={60} placeholder="Template name, e.g. Dealer appointment"
+                <input className={nameFe.cls('saveName', 'lt-input')} autoFocus value={saveName} maxLength={60} placeholder="Template name, e.g. Dealer appointment"
                   onChange={e => setSaveName(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void saveTemplate(); if (e.key === 'Escape') setSaveName(null) }}/>
-                <button type="button" className="lt-btn lt-btn--primary lt-btn--sm" disabled={!saveName.trim()} onClick={() => void saveTemplate()}>Save</button>
+                <button type="button" className="lt-btn lt-btn--primary lt-btn--sm" onClick={() => void saveTemplate()}>Save</button>
                 <button type="button" className="lt-icon" onClick={() => setSaveName(null)} aria-label="Cancel"><X size={14}/></button>
               </div>
-            )}
+              <FieldError msg={nameFe.errors.saveName}/>
+            </>)}
           </Section>
 
           <Section title={isCert ? 'Certificate' : 'Date & reference'}>
             <div className="lt-row">
               <Field label="Date"><input className="lt-input" type="date" value={d.date} onChange={e => upd('date', e.target.value)}/></Field>
-              {!isCert && <Field label="Ref No"><input className="lt-input" value={d.refNo} onChange={e => upd('refNo', e.target.value)}
+              {!isCert && <Field label="Ref No"><input maxLength={60} className="lt-input" value={d.refNo} onChange={e => upd('refNo', e.target.value)}
                 placeholder={letterId ? 'Required' : `Auto: ${nextRef || 'LTR-0001'} on save`}/></Field>}
             </div>
           </Section>
@@ -424,7 +429,7 @@ export default function CreateLetterPage() {
           <Section title={isMemo ? 'To' : isCert ? 'Awarded to' : 'Recipient'}>
             <Field label={isMemo ? 'Department / person' : 'Name'}>
               <div className="lt-pick">
-                <input className="lt-input" value={d.toName} placeholder={isMemo ? 'All Staff' : 'Search a customer or vendor, or type a name…'}
+                <input maxLength={200} className="lt-input" value={d.toName} placeholder={isMemo ? 'All Staff' : 'Search a customer or vendor, or type a name…'}
                   onChange={e => { upd('toName', e.target.value); setToSearch(true) }}
                   onFocus={() => setToSearch(true)} onBlur={() => setTimeout(() => setToSearch(false), 150)}/>
                 {toSearch && !isMemo && !isCert && toMatches.length > 0 && (
@@ -447,18 +452,18 @@ export default function CreateLetterPage() {
             </Field>
             {!isMemo && !isCert && (
               <>
-                <Field label="Designation / company"><input className="lt-input" value={d.toDesignation} onChange={e => upd('toDesignation', e.target.value)} placeholder="e.g. Purchase Manager"/></Field>
-                <Field label="Address"><textarea className="lt-input" rows={3} value={d.toAddress} onChange={e => upd('toAddress', e.target.value)} placeholder="Street, city, PIN"/></Field>
+                <Field label="Designation / company"><input maxLength={120} className="lt-input" value={d.toDesignation} onChange={e => upd('toDesignation', e.target.value)} placeholder="e.g. Purchase Manager"/></Field>
+                <Field label="Address"><textarea maxLength={1000} className="lt-input" rows={3} value={d.toAddress} onChange={e => upd('toAddress', e.target.value)} placeholder="Street, city, PIN"/></Field>
               </>
             )}
           </Section>
 
           <Section title="Content">
             <Field label={isCert ? 'Certificate of…' : 'Subject'}>
-              <input className="lt-input" value={d.subject} onChange={e => upd('subject', e.target.value)} placeholder={isCert ? 'Appreciation' : 'What the letter is about'}/>
+              <input maxLength={300} className="lt-input" value={d.subject} onChange={e => upd('subject', e.target.value)} placeholder={isCert ? 'Appreciation' : 'What the letter is about'}/>
             </Field>
             {!isMemo && !isCert && (
-              <Field label="Salutation"><input className="lt-input" value={d.salutation} onChange={e => upd('salutation', e.target.value)} placeholder="Dear Sir/Madam,"/></Field>
+              <Field label="Salutation"><input maxLength={120} className="lt-input" value={d.salutation} onChange={e => upd('salutation', e.target.value)} placeholder="Dear Sir/Madam,"/></Field>
             )}
             <div className="lt-field">
               <span>{isCert ? 'Citation' : 'Body'}</span>
@@ -471,19 +476,19 @@ export default function CreateLetterPage() {
                   <button key={tok} type="button" className="lt-token" onClick={() => insert(tok)} title={`Insert ${tok} — filled in automatically`}>{tok.slice(1, -1)}</button>
                 ))}
               </div>
-              <textarea ref={bodyRef} className="lt-input lt-body" rows={isCert ? 4 : 14} value={d.body} onChange={e => upd('body', e.target.value)}
+              <textarea maxLength={20000} ref={bodyRef} className="lt-input lt-body" rows={isCert ? 4 : 14} value={d.body} onChange={e => upd('body', e.target.value)}
                 placeholder={isCert ? 'in recognition of…' : 'Write the letter here. Leave a blank line between paragraphs.'}/>
               <small>Blank line = new paragraph · <b>**bold**</b> · lines starting with • or 1. become lists · words in {'{braces}'} fill in automatically · replace the [square brackets]</small>
             </div>
             {!isMemo && !isCert && (
-              <Field label="Closing"><input className="lt-input" value={d.closing} onChange={e => upd('closing', e.target.value)} placeholder="Yours faithfully,"/></Field>
+              <Field label="Closing"><input maxLength={120} className="lt-input" value={d.closing} onChange={e => upd('closing', e.target.value)} placeholder="Yours faithfully,"/></Field>
             )}
           </Section>
 
           <Section title="Signatory">
             <div className="lt-row">
-              <Field label="Name"><input className="lt-input" value={d.signatoryName} onChange={e => upd('signatoryName', e.target.value)} placeholder={company.name || 'Name'}/></Field>
-              <Field label="Designation"><input className="lt-input" value={d.signatoryTitle} onChange={e => upd('signatoryTitle', e.target.value)} placeholder="Managing Director"/></Field>
+              <Field label="Name"><input maxLength={120} className="lt-input" value={d.signatoryName} onChange={e => upd('signatoryName', e.target.value)} placeholder={company.name || 'Name'}/></Field>
+              <Field label="Designation"><input maxLength={120} className="lt-input" value={d.signatoryTitle} onChange={e => upd('signatoryTitle', e.target.value)} placeholder="Managing Director"/></Field>
             </div>
           </Section>
         </aside>
@@ -567,15 +572,16 @@ export default function CreateLetterPage() {
       </div>
 
       {showList && (
-        <div className="lt-drawer-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setShowList(false) }}>
-          <aside className="lt-drawer" aria-label="Saved letters">
-            <header>
-              <strong>Saved letters</strong>
-              <button type="button" className="lt-icon" onClick={() => setShowList(false)} aria-label="Close"><X size={16}/></button>
-            </header>
+        <div className="coa-modal-overlay" onMouseDown={e => { if (e.target === e.currentTarget) setShowList(false) }}>
+          <div className="coa-modal" style={{ width: 'min(620px, 96vw)' }} role="dialog" aria-modal="true" aria-label="Saved letters">
+            <div className="coa-modal-header">
+              <h4 className="coa-form-title">Saved letters</h4>
+              <button type="button" className="coa-modal-close" onClick={() => setShowList(false)} aria-label="Close"><X size={16}/></button>
+            </div>
+            <div className="coa-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
             <div className="lt-drawer-search">
               <Search size={14}/>
-              <input className="lt-input" autoFocus value={listQuery} onChange={e => setListQuery(e.target.value)} placeholder="Search ref, recipient or subject"/>
+              <input maxLength={100} className="lt-input" autoFocus value={listQuery} onChange={e => setListQuery(e.target.value)} placeholder="Search ref, recipient or subject"/>
             </div>
             <div className="lt-drawer-list">
               {letters === null ? <p className="lt-drawer-empty">Loading…</p>
@@ -595,7 +601,11 @@ export default function CreateLetterPage() {
                   </div>
                 ))}
             </div>
-          </aside>
+            </div>
+            <div className="coa-modal-footer">
+              <button type="button" className="coa-btn-outline" onClick={() => setShowList(false)}>Close</button>
+            </div>
+          </div>
         </div>
       )}
 

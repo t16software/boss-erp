@@ -3,7 +3,7 @@
  */
 import type { Request, Response, NextFunction } from 'express'
 import jwt from 'jsonwebtoken'
-import { runWithTenant, masterPool, poolForTenant, PLATFORM_TENANT_ID } from '../db.js'
+import { runWithTenant, masterPool, poolForTenant, PLATFORM_TENANT_ID, type BranchScope } from '../db.js'
 
 export interface AuthPayload {
   userId: number
@@ -13,7 +13,13 @@ export interface AuthPayload {
   name?: string
   /** Signed in with a temporary password — only the password change is allowed until it is set */
   pwdChange?: boolean
+  /** Set per request by authenticate: the user's own branch, and the branch the request is limited to ('' = all) */
+  branchCode?: string
+  branchScope?: string
 }
+
+/** Roles that work across every branch; everyone else only sees their own branch's records */
+export const ALL_BRANCH_ROLES = ['Super Admin', 'Admin']
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
@@ -59,38 +65,70 @@ export function authenticate(req: Request, res: Response, next: NextFunction): v
   // A suspended organisation, or a user whose sign-in was turned off, is signed out at once
   // (not only at the next login). Checked against the database at most every ACCESS_TTL_MS.
   const user = req.user
-  hasAccess(user.tenantId, user.userId).then(ok => {
-    if (!ok) { res.status(401).json({ error: 'Your access has been turned off. Contact your administrator.', code: 'ACCESS_REVOKED' }); return }
-    // Route every `pool` query for the rest of this request to the tenant's own database
-    runWithTenant(user.tenantId, next)
+  hasAccess(user.tenantId, user.userId).then(access => {
+    if (!access.ok) { res.status(401).json({ error: 'Your access has been turned off. Contact your administrator.', code: 'ACCESS_REVOKED' }); return }
+    const scope = branchScopeFor(user.role, access, req.headers['x-branch'])
+    user.branchCode = access.branch
+    user.branchScope = scope.branch
+    // Route every `pool` query for the rest of this request to the tenant's own database,
+    // limited to the user's branch (row-level security) unless they work across branches
+    runWithTenant(user.tenantId, next, scope)
   })
 }
 
+/**
+ * Branch users: their own branch, always.
+ * Admins: every branch, or the one picked in the app's branch switcher (X-Branch header);
+ * new records go to that branch, else to the admin's own.
+ */
+function branchScopeFor(role: string, a: Access, header: unknown): BranchScope {
+  if (!ALL_BRANCH_ROLES.includes(role)) {
+    // Scope unknown (lookup failed) → a branch that matches nothing, never "all branches"
+    const own = a.failed || !a.branch ? '#UNAVAILABLE' : a.branch
+    return { branch: own, branchDefault: own }
+  }
+  const picked = typeof header === 'string' ? header.trim().toUpperCase() : ''
+  const valid = picked && a.branches.includes(picked) ? picked : ''
+  return { branch: valid, branchDefault: valid || a.branch }
+}
+
+type Access = { ok: boolean; branch: string; branches: string[]; failed?: boolean }
+
 const ACCESS_TTL_MS = 30_000
-const accessCache = new Map<string, { ok: boolean; at: number }>()
+const accessCache = new Map<string, { access: Access; at: number }>()
 /** Forget cached access decisions (after suspending an organisation or changing a user's status) */
 export function forgetAccessCache() { accessCache.clear() }
 
-async function hasAccess(tenantId: number, userId: number): Promise<boolean> {
+async function hasAccess(tenantId: number, userId: number): Promise<Access> {
   const key = `${tenantId}:${userId}`
   const hit = accessCache.get(key)
-  if (hit && Date.now() - hit.at < ACCESS_TTL_MS) return hit.ok
+  if (hit && Date.now() - hit.at < ACCESS_TTL_MS) return hit.access
   let ok = true
+  let branch = '', branches: string[] = []
   try {
     if (tenantId !== PLATFORM_TENANT_ID) {
       const { rows } = await masterPool.query<{ status: string }>('SELECT status FROM tenants WHERE id = $1', [tenantId])
       if (rows[0] && rows[0].status !== 'Active') ok = false
     }
     if (ok) {
-      const { rows } = await poolForTenant(tenantId).query<{ status: string }>('SELECT status FROM app_users WHERE id = $1', [userId])
+      const { rows } = await poolForTenant(tenantId).query<{ status: string; branch: string; branches: string[] }>(
+        `SELECT u.status,
+                COALESCE(NULLIF(u.branch_code, ''), (SELECT code FROM branches WHERE tenant_id = u.tenant_id AND is_main LIMIT 1), '') AS branch,
+                ARRAY(SELECT code FROM branches WHERE tenant_id = u.tenant_id) AS branches
+           FROM app_users u WHERE u.id = $1`, [userId])
       if (!rows[0] || rows[0].status !== 'Active') ok = false   // removed or sign-in turned off
+      else { branch = rows[0].branch; branches = rows[0].branches }
     }
-  } catch {
-    return true   // never lock everyone out because a lookup failed; don't cache the guess
+  } catch (err) {
+    // Never lock everyone out because a lookup failed (don't cache the guess) — but a branch
+    // user's scope is unknown then, so fail closed for anything but full-access roles
+    console.error('[auth] access lookup failed:', (err as Error).message)
+    return { ok: true, branch: '', branches: [], failed: true }
   }
+  const access = { ok, branch, branches }
   if (accessCache.size > 10_000) accessCache.clear()
-  accessCache.set(key, { ok, at: Date.now() })
-  return ok
+  accessCache.set(key, { access, at: Date.now() })
+  return access
 }
 
 export function requireRole(...roles: string[]) {

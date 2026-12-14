@@ -2,7 +2,9 @@
 import { useMemo, useState } from 'react'
 import { Plus, Search, Pencil, Trash2 } from 'lucide-react'
 import { api } from '../../services/api'
-import { Badge, INR, Modal, Pagination, PAGE_SIZE, errMsg } from './travelUi'
+import { useFieldErrors, FieldError } from '../shared/fieldErrors'
+import { Badge, INR, Modal, Pagination, errMsg } from './travelUi'
+import { usePageSize } from '../shared/tableUtils'
 
 export type PlanType = 'local' | 'outstation' | 'transfer' | 'daily'
 export type Tariff = {
@@ -34,12 +36,13 @@ const blank = { name: '', planType: 'local' as PlanType, vehicleType: 'Car', bas
 type Props = { tariffs: Tariff[]; setTariffs: (f: (l: Tariff[]) => Tariff[]) => void; canWrite: boolean; loading: boolean; onSuccess: (m: string) => void; onError: (m: string) => void }
 
 export default function PricePlans({ tariffs, setTariffs, canWrite, loading, onSuccess, onError }: Props) {
+  const [pageSize, setPageSize] = usePageSize()
   const [search, setSearch] = useState('')
   const [typeFilter, setTypeFilter] = useState('All')
   const [page, setPage] = useState(1)
   const [form, setForm] = useState<typeof blank | null>(null)
   const [editId, setEditId] = useState<number | null>(null)
-  const [nameErr, setNameErr] = useState(false)
+  const fe = useFieldErrors(form)
   const [saving, setSaving] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState<Tariff | null>(null)
 
@@ -47,16 +50,16 @@ export default function PricePlans({ tariffs, setTariffs, canWrite, loading, onS
     const q = search.trim().toLowerCase()
     return tariffs.filter(t => (typeFilter === 'All' || t.planType === typeFilter) && (!q || [t.name, t.vehicleType].some(s => s.toLowerCase().includes(q))))
   }, [tariffs, search, typeFilter])
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
-  const paged = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
+  const paged = filtered.slice((page - 1) * pageSize, page * pageSize)
 
   const open = (t?: Tariff) => {
-    setEditId(t?.id ?? null); setNameErr(false)
+    setEditId(t?.id ?? null)
     setForm(t ? { ...blank, ...Object.fromEntries(Object.entries(t).map(([k, v]) => [k, typeof v === 'number' ? String(v) : v])), active: t.active, planType: t.planType } as typeof blank : { ...blank })
   }
   const save = async () => {
     if (!form) return
-    if (!form.name.trim()) { setNameErr(true); onError('Plan name is required'); return }
+    if (!fe.validate({ name: !form.name.trim() && 'Plan name is required.' })) return
     setSaving(true)
     try {
       const saved = editId ? await api.put<Tariff>(`/travel/tariffs/${editId}`, form) : await api.post<Tariff>('/travel/tariffs', form)
@@ -80,7 +83,7 @@ export default function PricePlans({ tariffs, setTariffs, canWrite, loading, onS
     <div className="coa-toolbar">
       <div className="coa-search-wrap" style={{ flex: '1 1 180px', minWidth: 140 }}>
         <Search size={14} className="coa-search-icon"/>
-        <input className="coa-search" placeholder="Search plan or vehicle type…" value={search} onChange={e => { setSearch(e.target.value); setPage(1) }}/>
+        <input maxLength={100} className="coa-search" placeholder="Search plan or vehicle type…" value={search} onChange={e => { setSearch(e.target.value); setPage(1) }}/>
       </div>
       <select className="coa-filter-select" value={typeFilter} onChange={e => { setTypeFilter(e.target.value); setPage(1) }}>
         <option value="All">All Plan Types</option>
@@ -114,7 +117,7 @@ export default function PricePlans({ tariffs, setTariffs, canWrite, loading, onS
         </tbody>
       </table>
     </div>
-    <Pagination page={page} total={totalPages} count={filtered.length} noun="plan" onPage={setPage}/>
+    <Pagination pageSize={pageSize} onPageSize={setPageSize} page={page} total={totalPages} count={filtered.length} noun="plan" onPage={setPage}/>
 
     {f && (
       <Modal title={editId ? 'Edit Price Plan' : 'New Price Plan'} width={760} expandable onClose={() => !saving && setForm(null)} footer={<>
@@ -123,7 +126,7 @@ export default function PricePlans({ tariffs, setTariffs, canWrite, loading, onS
       </>}>
         <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(3,1fr)' }}>
           <label style={{ gridColumn: 'span 2' }}>Plan Name <span className="req">*</span>
-            <input value={f.name} onChange={e => setForm({ ...f, name: e.target.value })} placeholder="e.g. Sedan Local 4h/40km" style={nameErr && !f.name.trim() ? { borderColor: '#fca5a5' } : undefined}/></label>
+            <input maxLength={100} value={f.name} onChange={e => setForm({ ...f, name: e.target.value })} placeholder="e.g. Sedan Local 4h/40km" className={fe.cls('name')}/><FieldError msg={fe.errors.name}/></label>
           <label>Vehicle Type<select value={f.vehicleType} onChange={e => setForm({ ...f, vehicleType: e.target.value })}>{VEHICLE_TYPES.map(v => <option key={v}>{v}</option>)}</select></label>
           <label>Plan Type <span className="req">*</span>
             <select value={f.planType} onChange={e => setForm({ ...f, planType: e.target.value as PlanType })}>
@@ -138,7 +141,7 @@ export default function PricePlans({ tariffs, setTariffs, canWrite, loading, onS
           {field('nightCharge', 'Night Charge (₹)', 'per night, 10 pm – 6 am')}
           {field('gstPct', 'GST %')}
           <label>Status<select value={f.active ? 'Active' : 'Inactive'} onChange={e => setForm({ ...f, active: e.target.value === 'Active' })}><option>Active</option><option>Inactive</option></select></label>
-          <label className="coa-form-full">Notes<textarea rows={2} value={f.notes} onChange={e => setForm({ ...f, notes: e.target.value })} placeholder="Terms shown to staff, e.g. tolls & parking extra"/></label>
+          <label className="coa-form-full">Notes<textarea maxLength={1000} rows={2} value={f.notes} onChange={e => setForm({ ...f, notes: e.target.value })} placeholder="Terms shown to staff, e.g. tolls & parking extra"/></label>
         </div>
       </Modal>
     )}

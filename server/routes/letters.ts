@@ -4,7 +4,7 @@
  * Deleting is for Admins, or the person who wrote the letter.
  */
 import { Router } from 'express'
-import pool from '../db.js'
+import pool, { withAllBranches } from '../db.js'
 import { authenticate } from '../middleware/auth.js'
 import { toCamel } from '../lib/transform.js'
 import { RuleError } from '../lib/sales-rules.js'
@@ -37,10 +37,16 @@ function clean(b: Record<string, unknown>) {
 
 /** Next reference in the organisation's series: LTR-0001, LTR-0002, … */
 async function nextRefNo(tenantId: number): Promise<string> {
-  const { rows } = await pool.query<{ n: number }>(
-    `SELECT COALESCE(MAX(substring(ref_no FROM 5)::int), 0) + 1 AS n
-       FROM letters WHERE tenant_id = $1 AND ref_no ~ '^LTR-[0-9]{1,9}$'`, [tenantId])
-  return `LTR-${String(rows[0].n).padStart(4, '0')}`
+  // One series for the whole organisation, so look past the user's branch
+  const c = await pool.connect()
+  try {
+    await c.query('BEGIN')
+    const { rows } = await withAllBranches(c, () => c.query<{ n: number }>(
+      `SELECT COALESCE(MAX(substring(ref_no FROM 5)::int), 0) + 1 AS n
+         FROM letters WHERE tenant_id = $1 AND ref_no ~ '^LTR-[0-9]{1,9}$'`, [tenantId]))
+    await c.query('COMMIT')
+    return `LTR-${String(rows[0].n).padStart(4, '0')}`
+  } catch (err) { await c.query('ROLLBACK'); throw err } finally { c.release() }
 }
 
 const duplicate = (err: unknown) => (err as { code?: string }).code === '23505'

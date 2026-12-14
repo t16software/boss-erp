@@ -42,18 +42,23 @@ async function usage(tenantId: number, code: string): Promise<number> {
 }
 
 async function current(tenantId: number, id: string) {
-  const { rows } = await pool.query('SELECT code FROM branches WHERE id = $1 AND tenant_id = $2', [id, tenantId])
-  return rows[0] as { code: string } | undefined
+  const { rows } = await pool.query('SELECT code, is_main FROM branches WHERE id = $1 AND tenant_id = $2', [id, tenantId])
+  return rows[0] as { code: string; is_main: boolean } | undefined
 }
 
 const router = Router()
 router.use(authenticate)
 
-router.post('/', requireRole(...ADMINS), (req, _res, next) => { cleanBranch(req); next() })
+// The main branch is chosen by the system (sign-up / migration), never through the form
+router.post('/', requireRole(...ADMINS), (req, _res, next) => { cleanBranch(req); delete req.body.isMain; delete req.body.is_main; next() })
 
 router.put('/:id', requireRole(...ADMINS), async (req, _res, next) => {
   cleanBranch(req)
+  delete req.body.isMain; delete req.body.is_main
   const before = await current(req.user!.tenantId, String(req.params.id))
+  if (before?.is_main && req.body.status !== 'Active') {
+    throw new RuleError('The main branch must stay Active — records and users without a branch belong to it.')
+  }
   if (before && before.code !== req.body.code && await usage(req.user!.tenantId, before.code) > 0) {
     throw new RuleError(`Branch code "${before.code}" is already used on documents, so it can't be changed. You can still rename the branch.`)
   }
@@ -62,7 +67,10 @@ router.put('/:id', requireRole(...ADMINS), async (req, _res, next) => {
 
 router.delete('/:id', requireRole(...ADMINS), async (req, _res, next) => {
   const before = await current(req.user!.tenantId, String(req.params.id))
+  if (before?.is_main) throw new RuleError("The main branch can't be deleted — you can rename it.")
   if (before) {
+    const { rows: [u] } = await pool.query<{ n: number }>('SELECT COUNT(*)::int AS n FROM app_users WHERE tenant_id = $1 AND branch_code = $2', [req.user!.tenantId, before.code])
+    if (u.n > 0) throw new RuleError(`Branch "${before.code}" has ${u.n} user${u.n === 1 ? '' : 's'} — move them to another branch first.`)
     const n = await usage(req.user!.tenantId, before.code)
     if (n > 0) throw new RuleError(`Branch "${before.code}" is used on ${n} document${n === 1 ? '' : 's'} — set it to Inactive instead of deleting it.`)
   }

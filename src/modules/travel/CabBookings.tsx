@@ -8,10 +8,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Plus, Search, Pencil, Check, Car, CheckCircle2, Ban, CalendarDays, X, FileText, Printer, Mail, AlertTriangle } from 'lucide-react'
 import { api } from '../../services/api'
-import { Badge, CodeCell, INR, Modal, Pagination, PAGE_SIZE, CancelModal, DiscountPicker, NO_DISCOUNT, errMsg, fmtDateTime, fromLocalInput, toLocalInput } from './travelUi'
+import { useFieldErrors, FieldError, EMAIL_RE, isPhone } from '../shared/fieldErrors'
+import { Badge, CodeCell, INR, Modal, Pagination, CancelModal, DiscountPicker, NO_DISCOUNT, errMsg, fmtDateTime, fromLocalInput, toLocalInput } from './travelUi'
 import { cabBillHtml, printHtml } from './travelDocs'
 import EmailDocumentDialog from '../shared/EmailDocumentDialog'
 import { PLAN_LABEL, type Tariff } from './PricePlans'
+import PhoneInput from '../shared/PhoneInput'
+import { usePageSize } from '../shared/tableUtils'
 
 type FareLine = { label: string; amount: number }
 export type Fare = { lines: FareLine[]; gross?: number; discount?: number; discountLabel?: string; taxable: number; gstPct: number; gst: number; tolls: number; parking: number; total: number; days: number; nights: number; km: number; chargeableKm: number; hours: number }
@@ -56,6 +59,7 @@ export function FareTable({ fare, title }: { fare: Fare; title: string }) {
 type Props = { tariffs: Tariff[]; canWrite: boolean; fleetOn: boolean; companyName: string; onSuccess: (m: string) => void; onError: (m: string) => void; onChanged?: () => void }
 
 export default function CabBookings({ tariffs, canWrite, fleetOn, companyName, onSuccess, onError, onChanged }: Props) {
+  const [pageSize, setPageSize] = usePageSize()
   const [rows, setRows] = useState<Booking[]>([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
@@ -75,13 +79,13 @@ export default function CabBookings({ tariffs, canWrite, fleetOn, companyName, o
       && (!from || b.startAt.slice(0, 10) >= from) && (!to || b.startAt.slice(0, 10) <= to)
       && (!q || [b.bookingNo, b.customerName, b.customerPhone, b.pickup, b.dropoff, b.vehicleReg ?? ''].some(s => s.toLowerCase().includes(q))))
   }, [rows, status, from, to, search])
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
-  const paged = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
+  const paged = filtered.slice((page - 1) * pageSize, page * pageSize)
 
   // ── Form + live quote ──────────────────────────────────────────────────────
   const [form, setForm] = useState<typeof blank | null>(null)
   const [editId, setEditId] = useState<number | null>(null)
-  const [errors, setErrors] = useState<{ customer?: boolean; tariff?: boolean; pickup?: boolean; start?: boolean }>({})
+  const fe = useFieldErrors(form)
   const [quote, setQuote] = useState<Fare | null>(null)
   const [quoteErr, setQuoteErr] = useState('')
   const [saving, setSaving] = useState(false)
@@ -101,7 +105,7 @@ export default function CabBookings({ tariffs, canWrite, fleetOn, companyName, o
   }, [form?.tariffId, form?.startAt, form?.endAt, form?.estKm, form?.estHours, form?.discountType, form?.discountValue, form?.couponCode])
 
   const open = (b?: Booking) => {
-    setEditId(b?.id ?? null); setErrors({}); setQuote(null)
+    setEditId(b?.id ?? null); setQuote(null)
     setForm(b ? {
       customerName: b.customerName, customerPhone: b.customerPhone, customerEmail: b.customerEmail, tariffId: b.tariffId ? String(b.tariffId) : '',
       pickup: b.pickup, dropoff: b.dropoff, startAt: toLocalInput(b.startAt), endAt: toLocalInput(b.endAt), estKm: String(b.estKm || ''), estHours: String(b.estHours || ''),
@@ -111,12 +115,15 @@ export default function CabBookings({ tariffs, canWrite, fleetOn, companyName, o
   }
   const save = async () => {
     if (!form) return
-    const errs = { customer: !form.customerName.trim(), tariff: !form.tariffId, pickup: !form.pickup.trim(), start: !form.startAt }
-    if (Object.values(errs).some(Boolean)) {
-      setErrors(errs)
-      onError(errs.customer ? 'Customer name is required' : errs.tariff ? 'Choose a price plan' : errs.pickup ? 'Pickup location is required' : 'Pickup time is required')
-      return
-    }
+    if (!fe.validate({
+      customerName:  !form.customerName.trim() && 'Customer name is required.',
+      customerPhone: !!form.customerPhone.trim() && !isPhone(form.customerPhone.trim()) && 'Enter a 10-digit phone number.',
+      customerEmail: !!form.customerEmail.trim() && !EMAIL_RE.test(form.customerEmail.trim()) && 'Enter a valid email address.',
+      tariffId:      !form.tariffId && 'Choose a price plan.',
+      pickup:        !form.pickup.trim() && 'Pickup location is required.',
+      startAt:       !form.startAt && 'Pickup time is required.',
+      endAt:         !!form.endAt && !!form.startAt && form.endAt < form.startAt && 'End time must be after the pickup time.',
+    })) return
     setSaving(true)
     try {
       const body = { ...form, tariffId: Number(form.tariffId), startAt: fromLocalInput(form.startAt), endAt: fromLocalInput(form.endAt), discountValue: Number(form.discountValue) || 0 }
@@ -133,6 +140,7 @@ export default function CabBookings({ tariffs, canWrite, fleetOn, companyName, o
     try { await fn(); onSuccess(msg); await load(); onChanged?.() } catch (e) { onError(errMsg(e, 'Could not update the booking')) } finally { setBusy(false) }
   }
   const [assign, setAssign] = useState<{ b: Booking; vehicleId: string; driverId: string; force: boolean } | null>(null)
+  const assignFe = useFieldErrors(assign)
   const [clashes, setClashes] = useState<Clash[]>([])
   useEffect(() => {
     setClashes([])
@@ -178,7 +186,7 @@ export default function CabBookings({ tariffs, canWrite, fleetOn, companyName, o
     <div className="coa-toolbar">
       <div className="coa-search-wrap" style={{ flex: '1 1 180px', minWidth: 140 }}>
         <Search size={14} className="coa-search-icon"/>
-        <input className="coa-search" placeholder="Search booking, customer, phone, place, vehicle…" value={search} onChange={e => setSearch(e.target.value)}/>
+        <input maxLength={100} className="coa-search" placeholder="Search booking, customer, phone, place, vehicle…" value={search} onChange={e => setSearch(e.target.value)}/>
       </div>
       <div className="coa-date-range">
         <CalendarDays size={13} style={{ color: '#94a3b8', flexShrink: 0 }}/>
@@ -224,7 +232,7 @@ export default function CabBookings({ tariffs, canWrite, fleetOn, companyName, o
         </tbody>
       </table>
     </div>
-    <Pagination page={page} total={totalPages} count={filtered.length} noun="booking" onPage={setPage}/>
+    <Pagination pageSize={pageSize} onPageSize={setPageSize} page={page} total={totalPages} count={filtered.length} noun="booking" onPage={setPage}/>
 
     {/* New / edit booking */}
     {form && (
@@ -234,18 +242,18 @@ export default function CabBookings({ tariffs, canWrite, fleetOn, companyName, o
       </>}>
         <div className="trv-booking-form">
           <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
-            <label>Customer <span className="req">*</span><input value={form.customerName} onChange={e => setForm({ ...form, customerName: e.target.value })} style={errors.customer && !form.customerName.trim() ? { borderColor: '#fca5a5' } : undefined}/></label>
-            <label>Phone<input value={form.customerPhone} onChange={e => setForm({ ...form, customerPhone: e.target.value })} placeholder="+91 98400 00000"/></label>
+            <label>Customer <span className="req">*</span><input maxLength={120} value={form.customerName} onChange={e => setForm({ ...form, customerName: e.target.value })} className={fe.cls('customerName')}/><FieldError msg={fe.errors.customerName}/></label>
+            <label>Phone<PhoneInput className={fe.cls('customerPhone')} value={form.customerPhone} onChange={e => setForm({ ...form, customerPhone: e.target.value })}/><FieldError msg={fe.errors.customerPhone}/></label>
             <label className="coa-form-full">Price Plan <span className="req">*</span>
-              <select value={form.tariffId} onChange={e => setForm({ ...form, tariffId: e.target.value })} style={errors.tariff && !form.tariffId ? { borderColor: '#fca5a5' } : undefined}>
+              <select value={form.tariffId} onChange={e => setForm({ ...form, tariffId: e.target.value })} className={fe.cls('tariffId')}>
                 <option value="">Choose…</option>
                 {activeTariffs.map(t => <option key={t.id} value={t.id}>{t.name} · {PLAN_LABEL[t.planType]} · {t.vehicleType}</option>)}
-              </select></label>
-            <label>Pickup <span className="req">*</span><input value={form.pickup} onChange={e => setForm({ ...form, pickup: e.target.value })} placeholder="Chennai Airport, T1" style={errors.pickup && !form.pickup.trim() ? { borderColor: '#fca5a5' } : undefined}/></label>
-            <label>Drop<input value={form.dropoff} onChange={e => setForm({ ...form, dropoff: e.target.value })} placeholder="Hotel / city"/></label>
-            <label>Pickup Time <span className="req">*</span><input type="datetime-local" value={form.startAt} onChange={e => setForm({ ...form, startAt: e.target.value })} style={errors.start && !form.startAt ? { borderColor: '#fca5a5' } : undefined}/></label>
+              </select><FieldError msg={fe.errors.tariffId}/></label>
+            <label>Pickup <span className="req">*</span><input maxLength={200} value={form.pickup} onChange={e => setForm({ ...form, pickup: e.target.value })} placeholder="Chennai Airport, T1" className={fe.cls('pickup')}/><FieldError msg={fe.errors.pickup}/></label>
+            <label>Drop<input maxLength={200} value={form.dropoff} onChange={e => setForm({ ...form, dropoff: e.target.value })} placeholder="Hotel / city"/></label>
+            <label>Pickup Time <span className="req">*</span><input type="datetime-local" value={form.startAt} onChange={e => setForm({ ...form, startAt: e.target.value })} className={fe.cls('startAt')}/><FieldError msg={fe.errors.startAt}/></label>
             <label>Return / End Time{tariff && (tariff.planType === 'outstation' || tariff.planType === 'daily') ? '' : <small style={{ fontWeight: 400, color: '#94a3b8' }}> optional</small>}
-              <input type="datetime-local" value={form.endAt} onChange={e => setForm({ ...form, endAt: e.target.value })}/></label>
+              <input type="datetime-local" className={fe.cls('endAt')} value={form.endAt} onChange={e => setForm({ ...form, endAt: e.target.value })}/><FieldError msg={fe.errors.endAt}/></label>
             <label>Estimated Km<input type="number" min={0} value={form.estKm} onChange={e => setForm({ ...form, estKm: e.target.value })}/></label>
             {(!tariff || tariff.planType === 'local') && !form.endAt
               ? <label>Estimated Hours<input type="number" min={0} step="0.5" value={form.estHours} onChange={e => setForm({ ...form, estHours: e.target.value })}/></label>
@@ -256,8 +264,8 @@ export default function CabBookings({ tariffs, canWrite, fleetOn, companyName, o
               : <span/>}
             <DiscountPicker value={form} onChange={d => setForm({ ...form, ...d })}
               hint={form.couponCode ? (quote?.discount ? <span className="ok">✓ {quote.discountLabel} — {INR(quote.discount)} off</span> : quoteErr ? <span className="bad">{quoteErr}</span> : null) : null}/>
-            <label className="coa-form-full">Email<input value={form.customerEmail} onChange={e => setForm({ ...form, customerEmail: e.target.value })}/></label>
-            <label className="coa-form-full">Notes<textarea rows={2} value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} placeholder="Flight no, luggage, special requests…"/></label>
+            <label className="coa-form-full">Email<input maxLength={160} className={fe.cls('customerEmail')} value={form.customerEmail} onChange={e => setForm({ ...form, customerEmail: e.target.value })}/><FieldError msg={fe.errors.customerEmail}/></label>
+            <label className="coa-form-full">Notes<textarea maxLength={1000} rows={2} value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} placeholder="Flight no, luggage, special requests…"/></label>
           </div>
           <div>
             {quote ? <FareTable fare={quote} title={`Estimate · ${quote.days} day${quote.days > 1 ? 's' : ''}${quote.nights ? ` · ${quote.nights} night${quote.nights > 1 ? 's' : ''}` : ''}`}/>
@@ -273,7 +281,10 @@ export default function CabBookings({ tariffs, canWrite, fleetOn, companyName, o
     {assign && (
       <Modal title={`Assign Cab · ${assign.b.bookingNo}`} width={520} onClose={() => !busy && setAssign(null)} footer={fleetOn ? <>
         <button className="coa-btn-outline" onClick={() => setAssign(null)} disabled={busy}>Cancel</button>
-        <button className="coa-btn-primary" disabled={busy || !assign.vehicleId || (clashes.length > 0 && !assign.force)} onClick={() => void act(() => api.post(`/travel/bookings/${assign.b.id}/assign`, { vehicleId: Number(assign.vehicleId), driverId: assign.driverId ? Number(assign.driverId) : null, force: assign.force }), `${assign.b.bookingNo} assigned — fleet trip ready`).then(() => setAssign(null))}>{busy ? 'Saving…' : clashes.length ? 'Assign Anyway' : 'Assign'}</button>
+        <button className="coa-btn-primary" disabled={busy} onClick={() => assignFe.validate({
+          vehicleId: !assign.vehicleId && 'Choose a vehicle.',
+          force:     clashes.length > 0 && !assign.force && 'The vehicle or driver is busy then — tick "Assign anyway" or pick another.',
+        }) && void act(() => api.post(`/travel/bookings/${assign.b.id}/assign`, { vehicleId: Number(assign.vehicleId), driverId: assign.driverId ? Number(assign.driverId) : null, force: assign.force }), `${assign.b.bookingNo} assigned — fleet trip ready`).then(() => setAssign(null))}>{busy ? 'Saving…' : clashes.length ? 'Assign Anyway' : 'Assign'}</button>
       </> : <button className="coa-btn-outline" onClick={() => setAssign(null)}>Close</button>}>
         {!fleetOn ? (
           <p className="trv-help">Install <b>Fleet & Vehicle Tracking</b> from the Extensions marketplace to assign your vehicles and drivers — the booking then becomes a trip on the live map.</p>
@@ -281,7 +292,7 @@ export default function CabBookings({ tariffs, canWrite, fleetOn, companyName, o
           <div className="coa-form-grid" style={{ gridTemplateColumns: '1fr' }}>
             <p className="trv-help" style={{ margin: 0 }}>{assign.b.pickup} → {assign.b.dropoff || '…'} · {fmtDateTime(assign.b.startAt)} · needs a <b>{assign.b.vehicleType}</b></p>
             <label>Vehicle <span className="req">*</span>
-              <select value={assign.vehicleId} onChange={e => {
+              <select className={assignFe.cls('vehicleId')} value={assign.vehicleId} onChange={e => {
                 const vid = e.target.value, d = fleet.drivers.find(x => String(x.vehicleId) === vid && x.status === 'Active')
                 setAssign({ ...assign, vehicleId: vid, driverId: assign.driverId || (d ? String(d.id) : '') })
               }}>
@@ -289,7 +300,7 @@ export default function CabBookings({ tariffs, canWrite, fleetOn, companyName, o
                 {fleet.vehicles.filter(v => v.status !== 'Inactive' && v.status !== 'Maintenance')
                   .sort((a, b) => Number(b.type === assign.b.vehicleType) - Number(a.type === assign.b.vehicleType))
                   .map(v => <option key={v.id} value={v.id}>{v.regNo} · {v.name || v.type} ({v.type}, {v.seats} seats){v.status === 'On Trip' ? ' — on a trip now' : ''}</option>)}
-              </select></label>
+              </select><FieldError msg={assignFe.errors.vehicleId}/></label>
             <label>Driver
               <select value={assign.driverId} onChange={e => setAssign({ ...assign, driverId: e.target.value })}>
                 <option value="">— None —</option>
@@ -300,6 +311,7 @@ export default function CabBookings({ tariffs, canWrite, fleetOn, companyName, o
                 <b><AlertTriangle size={13} style={{ verticalAlign: -2 }}/> Busy at that time</b>
                 {clashes.map((c, i) => <span key={i}>The {c.who} is on <b>{c.ref}</b> ({c.label}) · {fmtDateTime(c.from)} – {fmtDateTime(c.to)}</span>)}
                 <label className="trv-check" style={{ marginTop: 4 }}><input type="checkbox" checked={assign.force} onChange={e => setAssign({ ...assign, force: e.target.checked })}/> Assign anyway</label>
+                <FieldError msg={assignFe.errors.force}/>
               </div>
             )}
             {assign.b.fleetTripNo && <p className="trv-help" style={{ margin: 0 }}>Fleet trip {assign.b.fleetTripNo} will be updated.</p>}

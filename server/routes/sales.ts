@@ -3,6 +3,7 @@ import pool from '../db.js'
 import { authenticate } from '../middleware/auth.js'
 import { toCamel } from '../lib/transform.js'
 import { limitInvoices } from '../middleware/planLimits.js'
+import { nextDocNo } from '../lib/sales-rules.js'
 
 const router = Router()
 router.use(authenticate)
@@ -58,12 +59,13 @@ router.post('/', limitInvoices(), async (req, res) => {
   const client = await pool.connect()
   try {
     await client.query('BEGIN')
+    const soNo = await nextDocNo(client, 'sales_orders', 'so_no', tenantId, o.soNo, 'SO-', 5)
     const { rows } = await client.query(
       `INSERT INTO sales_orders
         (tenant_id, so_no, date, customer_id, status, branch_code,
          subtotal, total_discount, total_tax, grand_total, notes)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
-      [tenantId, o.soNo, o.date, o.customerId, o.status ?? 'Draft',
+      [tenantId, soNo, o.date, o.customerId, o.status ?? 'Draft',
        o.branchCode ?? '', o.subtotal ?? 0, o.totalDiscount ?? 0,
        o.totalTax ?? 0, o.grandTotal ?? 0, o.notes ?? '']
     )

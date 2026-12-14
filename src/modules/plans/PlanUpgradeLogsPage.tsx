@@ -6,6 +6,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { RefreshCw, TrendingUp, ArrowRight, Calendar, User, Building2 } from 'lucide-react'
 import { api } from '../../services/api'
 import type { PlanUpgradeLog } from '../../types'
+import { usePagedRows } from '../shared/tableUtils'
 
 type Props = {
   onError: (msg: string) => void
@@ -47,6 +48,8 @@ export default function PlanUpgradeLogsPage({ onError }: Props) {
       )
     : logs
 
+  const { paged, pager } = usePagedRows(filtered, 'log')
+
   return (
     <div className="module-card pul-page">
       {/* Header */}
@@ -59,7 +62,7 @@ export default function PlanUpgradeLogsPage({ onError }: Props) {
           </div>
         </div>
         <div className="pul-header-right">
-          <input
+          <input maxLength={100}
             className="pul-search"
             type="text"
             placeholder="Search tenant, plan, user…"
@@ -100,6 +103,7 @@ export default function PlanUpgradeLogsPage({ onError }: Props) {
           <p>{search ? 'No logs match your search.' : 'No plan upgrades recorded yet.'}</p>
         </div>
       ) : (
+        <>
         <div className="pul-table-wrap">
           <table className="pul-table">
             <thead>
@@ -112,7 +116,7 @@ export default function PlanUpgradeLogsPage({ onError }: Props) {
               </tr>
             </thead>
             <tbody>
-              {filtered.map(log => (
+              {paged.map(log => (
                 <tr key={log.id}>
                   <td className="pul-td-date">{fmt(log.createdAt)}</td>
                   <td className="pul-td-tenant">
@@ -144,6 +148,8 @@ export default function PlanUpgradeLogsPage({ onError }: Props) {
             </tbody>
           </table>
         </div>
+        {pager}
+        </>
       )}
     </div>
   )

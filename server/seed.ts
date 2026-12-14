@@ -62,13 +62,18 @@ async function seed() {
       console.log(`✓ ${u.role}: ${u.email} / demo`)
     }
 
-    // ── Default Branch ────────────────────────────────────────────────────────
+    // ── Main Branch (every record belongs to a branch; see migration 0079) ──────
     await client.query(`
-      INSERT INTO branches (tenant_id, code, name, currency, status)
-      VALUES ($1, 'HQ', 'Head Office', 'INR', 'Active')
+      INSERT INTO branches (tenant_id, code, name, currency, status, is_main)
+      SELECT $1, 'MAIN', 'Main Branch', 'INR', 'Active', TRUE
+       WHERE NOT EXISTS (SELECT 1 FROM branches WHERE tenant_id = $1 AND is_main)
       ON CONFLICT (tenant_id, code) DO NOTHING
     `, [tenantId])
-    console.log('✓ Branch "Head Office" (HQ)')
+    await client.query(`
+      UPDATE app_users SET branch_code = (SELECT code FROM branches WHERE tenant_id = $1 AND is_main)
+       WHERE tenant_id = $1 AND branch_code = ''
+    `, [tenantId])
+    console.log('✓ Main branch')
 
     // ── Customer Groups ───────────────────────────────────────────────────────
     await client.query(`

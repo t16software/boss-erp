@@ -10,6 +10,7 @@ import { amountInWords, loadInvoiceBranding, peekInvoiceBranding, sheetVars, typ
 import EmailDocumentDialog from '../shared/EmailDocumentDialog'
 import { documentHtml } from '../../services/mailDoc'
 import './QuickInvoicePage.css'
+import PhoneInput from '../shared/PhoneInput'
 
 type InvoiceType = 'sales' | 'purchase' | 'quotation'
 /** intra = CGST + SGST · inter = IGST · lut = SEZ / export under LUT, zero-rated */
@@ -326,7 +327,7 @@ export default function QuickInvoicePage() {
               <span className="qi-print">{fmtDate(value)}</span>
             </>
           ) : (
-            <input className="qi-field" value={value} onChange={e => onChange(e.target.value)} placeholder={opts.placeholder ?? ''}/>
+            <input maxLength={15} className="qi-field" value={value} onChange={e => onChange(e.target.value)} placeholder={opts.placeholder ?? ''}/>
           )}
         </td>
       </tr>
@@ -405,7 +406,7 @@ export default function QuickInvoicePage() {
               <div className="qi-party">
                 <div className="qi-label">{partyLabel}</div>
                 <div className="qi-party-pick">
-                  <input
+                  <input maxLength={255}
                     className="qi-field qi-party-name"
                     value={billTo.name}
                     placeholder={type === 'purchase' ? 'Search a vendor or type a supplier name…' : 'Search a customer or type a name…'}
@@ -426,10 +427,10 @@ export default function QuickInvoicePage() {
                     </ul>
                   )}
                 </div>
-                <textarea className="qi-field qi-addr qi-grow" rows={2} value={billTo.address} onChange={e => setBillTo({ ...billTo, address: e.target.value })} placeholder="Address"/>
+                <textarea maxLength={2000} className="qi-field qi-addr qi-grow" rows={2} value={billTo.address} onChange={e => setBillTo({ ...billTo, address: e.target.value })} placeholder="Address"/>
                 <div className="qi-kv">
-                  <span className={billTo.gstin.trim() ? undefined : 'qi-empty'}>GSTIN</span><input className={`qi-field qi-strong${billTo.gstin.trim() ? '' : ' qi-empty'}`} value={billTo.gstin} onChange={e => setBillTo({ ...billTo, gstin: e.target.value.toUpperCase() })} placeholder="—"/>
-                  <span className={billTo.phone.trim() ? undefined : 'qi-empty'}>Phone</span><input className={`qi-field${billTo.phone.trim() ? '' : ' qi-empty'}`} value={billTo.phone} onChange={e => setBillTo({ ...billTo, phone: e.target.value })} placeholder="—"/>
+                  <span className={billTo.gstin.trim() ? undefined : 'qi-empty'}>GSTIN</span><input maxLength={15} className={`qi-field qi-strong${billTo.gstin.trim() ? '' : ' qi-empty'}`} value={billTo.gstin} onChange={e => setBillTo({ ...billTo, gstin: e.target.value.toUpperCase() })} placeholder="—"/>
+                  <span className={billTo.phone.trim() ? undefined : 'qi-empty'}>Phone</span><PhoneInput className={`qi-field${billTo.phone.trim() ? '' : ' qi-empty'}`} value={billTo.phone} onChange={e => setBillTo({ ...billTo, phone: e.target.value })}/>
                   {stateOf(billTo.gstin) && <><span>State</span><b>{stateOf(billTo.gstin)!.name} ({stateOf(billTo.gstin)!.code})</b></>}
                 </div>
 
@@ -442,7 +443,7 @@ export default function QuickInvoicePage() {
                 ) : (
                   <>
                     <div className="qi-party-pick">
-                      <input
+                      <input maxLength={255}
                         className="qi-field qi-strong"
                         value={shipTo.name}
                         placeholder="Search a customer or vendor, or type a consignee…"
@@ -467,10 +468,10 @@ export default function QuickInvoicePage() {
                         </ul>
                       )}
                     </div>
-                    <textarea className="qi-field qi-addr qi-grow" rows={1} value={shipTo.address} onChange={e => setShipTo({ ...shipTo, address: e.target.value })} placeholder="Delivery address"/>
+                    <textarea maxLength={2000} className="qi-field qi-addr qi-grow" rows={1} value={shipTo.address} onChange={e => setShipTo({ ...shipTo, address: e.target.value })} placeholder="Delivery address"/>
                     <div className="qi-kv">
-                      <span className={shipTo.gstin.trim() ? undefined : 'qi-empty'}>GSTIN</span><input className={`qi-field qi-strong${shipTo.gstin.trim() ? '' : ' qi-empty'}`} value={shipTo.gstin} onChange={e => setShipTo({ ...shipTo, gstin: e.target.value.toUpperCase() })} placeholder="—"/>
-                      <span className={shipTo.phone.trim() ? undefined : 'qi-empty'}>Phone</span><input className={`qi-field${shipTo.phone.trim() ? '' : ' qi-empty'}`} value={shipTo.phone} onChange={e => setShipTo({ ...shipTo, phone: e.target.value })} placeholder="—"/>
+                      <span className={shipTo.gstin.trim() ? undefined : 'qi-empty'}>GSTIN</span><input maxLength={15} className={`qi-field qi-strong${shipTo.gstin.trim() ? '' : ' qi-empty'}`} value={shipTo.gstin} onChange={e => setShipTo({ ...shipTo, gstin: e.target.value.toUpperCase() })} placeholder="—"/>
+                      <span className={shipTo.phone.trim() ? undefined : 'qi-empty'}>Phone</span><PhoneInput className={`qi-field${shipTo.phone.trim() ? '' : ' qi-empty'}`} value={shipTo.phone} onChange={e => setShipTo({ ...shipTo, phone: e.target.value })}/>
                     </div>
                   </>
                 )}
@@ -525,7 +526,7 @@ export default function QuickInvoicePage() {
                     <tr key={l.id}>
                       <td className="c">{i + 1}</td>
                       <td className="qi-desc">
-                        <textarea
+                        <textarea maxLength={2000}
                           rows={1}
                           className="qi-field qi-strong qi-grow"
                           value={l.name}
@@ -555,12 +556,12 @@ export default function QuickInvoicePage() {
                         )}
                         <div className="qi-partno">
                           <span className={l.partNo ? '' : 'qi-screen'}>Part No:</span>
-                          <input className="qi-field" value={l.partNo} onChange={e => setLine(l.id, { partNo: e.target.value })} placeholder="optional"/>
+                          <input maxLength={255} className="qi-field" value={l.partNo} onChange={e => setLine(l.id, { partNo: e.target.value })} placeholder="optional"/>
                         </div>
                         <button type="button" className="qi-remove qi-screen" onClick={() => removeLine(l.id)} title="Remove line" aria-label={`Remove line ${i + 1}`}><X size={12}/></button>
                       </td>
-                      <td><input className="qi-field c" value={l.hsn} onChange={e => setLine(l.id, { hsn: e.target.value })} placeholder="—"/></td>
-                      <td><input className="qi-field c" value={l.unit} onChange={e => setLine(l.id, { unit: e.target.value })}/></td>
+                      <td><input maxLength={8} className="qi-field c" value={l.hsn} onChange={e => setLine(l.id, { hsn: e.target.value })} placeholder="—"/></td>
+                      <td><input maxLength={255} className="qi-field c" value={l.unit} onChange={e => setLine(l.id, { unit: e.target.value })}/></td>
                       <td><input className="qi-field r" type="number" min={0} step="any" value={l.qty} onChange={e => setLine(l.id, { qty: Number(e.target.value) })}/></td>
                       <td>
                         <input className="qi-field r qi-screen" type="number" min={0} step="any" value={l.rate} onChange={e => setLine(l.id, { rate: Number(e.target.value) })}
@@ -630,7 +631,7 @@ export default function QuickInvoicePage() {
             {/* Terms */}
             <section className="qi-terms">
               <div className="qi-label">Terms &amp; Conditions</div>
-              <textarea className="qi-field qi-grow" rows={2} value={terms} onChange={e => setTerms(e.target.value)} placeholder="Terms and conditions"/>
+              <textarea maxLength={2000} className="qi-field qi-grow" rows={2} value={terms} onChange={e => setTerms(e.target.value)} placeholder="Terms and conditions"/>
             </section>
 
             {/* Signatures */}

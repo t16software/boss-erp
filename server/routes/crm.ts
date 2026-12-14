@@ -16,6 +16,7 @@
  */
 import { Router, type RequestHandler } from 'express'
 import pool from '../db.js'
+import { nextCustomerCode } from '../lib/codes.js'
 import { authenticate, requireRole } from '../middleware/auth.js'
 import { toCamel } from '../lib/transform.js'
 import { RuleError } from '../lib/sales-rules.js'
@@ -181,7 +182,7 @@ async function who(req: { user?: { userId: number; name?: string; email: string 
 }
 
 const spec = (entity: string) => {
-  const s = SPECS[entity]
+  const s = Object.hasOwn(SPECS, entity) ? SPECS[entity] : undefined
   if (!s) throw new RuleError('Unknown CRM record type.')
   return s
 }
@@ -293,9 +294,7 @@ router.post('/deals/:id/customer', WRITERS, (req, res, next) => {
       const group = txt('group', 'Group', 80) || 'Retail'
       const { rowCount: dup } = await client.query('SELECT 1 FROM customers WHERE tenant_id = $1 AND LOWER(name) = LOWER($2) AND deleted_at IS NULL', [tenantId, name])
       if (dup) throw new RuleError(`A customer named "${name}" already exists. Choose "Link existing customer" instead.`)
-      const { rows: [{ n }] } = await client.query(
-        `SELECT COALESCE(MAX(SUBSTRING(code FROM 2)::int), 0) + 1 AS n FROM customers WHERE tenant_id = $1 AND code ~ '^C[0-9]+$'`, [tenantId])
-      const code = 'C' + String(n).padStart(3, '0')
+      const code = await nextCustomerCode(client, tenantId)
       const contacts = JSON.stringify(contact ? [{ name: contact, designation: '', phone, email, isPrimary: true }] : [])
       ;({ rows: [customer] } = await client.query(
         `INSERT INTO customers (tenant_id, code, name, cust_group, contact, contacts, email, phone, address, gst_no)

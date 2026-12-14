@@ -54,15 +54,15 @@ import {
 import type { ModuleKey, ModuleManifest, CoaAccount, LedgerEntry, Branch, AppUser, Tenant, Document, DocFolder, DocLinkedModule, Notification, SystemConfig, SalesOrder, Vendor, VendorGroupDef, Customer, CustomerGroupDef, Product, ProductCategory, PurchaseFlowData, SalesFlowData, InventoryData, PosOrder, PosConfig, PosCashSession, PosCounter, ExtensionConfig, Plan, RoleRecord } from './types'
 import { ROLE_PERMISSIONS, can } from './services/rbac'
 import { DEFAULT_CONFIG, DEFAULT_VENDOR_GROUPS, DEFAULT_CUSTOMER_GROUPS } from './services/store'
-import { api, apiInFlight, getToken, clearToken, decodeJwt } from './services/api'
-import { loadCustomTranslations } from './i18n'
+import { api, apiInFlight, getToken, clearToken, decodeJwt, setWorkingBranch } from './services/api'
+import i18n, { loadCustomTranslations } from './i18n'
 import { applyLanguage, applyTheme, effectiveTheme, readLook, saveLook } from './services/lookCache'
 import { loadTemplateData } from './services/docTemplates'
+import { reloadBranchScope } from './services/branchScope'
 import LoginPage    from './modules/auth/LoginPage'
 import OnboardPage  from './modules/auth/OnboardPage'
 import SetPasswordPage from './modules/auth/SetPasswordPage'
 
-import * as DocumentService from './services/document.service'
 import * as ConfigService from './services/config.service'
 import { recomputeAutoGroups } from './services/customer.service'
 import { normalizeSalesFlow } from './services/sales-flow.service'
@@ -150,6 +150,7 @@ import { ShellContext } from './contexts/ShellContext'
 import type { LedgersTab, PurchaseTab, SalesTab, CustomerTab, VendorTab, CrmTab, FleetTab, TravelTab, HrTab, PayTab, MfgTab, EcomTab, ChatTab, WaTab, WarehouseTab, ProductTab, InventoryTab, ReportTab, GstTab, SettingsTab } from './contexts/ShellContext'
 import { AppSidebar } from './modules/shared/AppSidebar'
 import { AppTopbar }  from './modules/shared/AppTopbar'
+import { ErrorBoundary } from './modules/shared/ErrorBoundary'
 
 
 
@@ -292,6 +293,7 @@ function App() {
   const handleLogout = () => {
     api.post('/auth/logout', {}).catch(() => {})
     clearToken()
+    setWorkingBranch('')   // the next person signing in starts in their own branch
     setLoggedInUser(null)
   }
 
@@ -494,6 +496,8 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
   const [coaList,   setCoaList]   = useState<CoaAccount[]>([])
   const [ledgers,   setLedgers]   = useState<LedgerEntry[]>([])
   const [branches,  setBranches]  = useState<Branch[]>([])
+  // Branch fields show only with 2+ active branches — refresh that when the list changes
+  useEffect(() => { if (branches.length) void reloadBranchScope() }, [branches])
   const [users,     setUsers]     = useState<AppUser[]>([])
   // Start from the look remembered for this organisation (see services/lookCache.ts)
   const [initialLook] = useState(() => readLook(activeUser.tenantId))
@@ -631,6 +635,7 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
           totalTax:      Number(o.totalTax)      || 0,
         })))
         if (apiDocuments.status === 'fulfilled')         setDocuments(apiDocuments.value)
+        api.get<DocFolder[]>('/documents/folders').then(setFolders).catch(() => { /* module not enabled */ })
         if (apiNotifications.status === 'fulfilled')     setNotifications(apiNotifications.value)
         if (apiTenants.status === 'fulfilled')           setTenants(apiTenants.value)
         if (apiConfig.status === 'fulfilled' && apiConfig.value) {
@@ -767,10 +772,17 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
         if (added) api.post<T>(`${endpoint}`, added).then(saved => {
           setter(prev => prev.map(x => x.id === added.id ? saved : x))
           onCreated?.(saved)
-        }).catch(err => addToast('error', err instanceof Error ? err.message : `Failed to save to ${endpoint}`))
+        }).catch(err => {
+          // Not saved (e.g. a code already used) — take the optimistic row back out
+          setter(prev => prev.filter(x => x.id !== added.id))
+          addToast('error', err instanceof Error ? err.message : `Failed to save to ${endpoint}`)
+        })
       } else if (newArr.length < oldArr.length) {
         const removed = oldArr.find(o => !newArr.some(n => n.id === o.id))
-        if (removed) api.delete<void>(`${endpoint}/${removed.id}`).catch(err => addToast('error', err instanceof Error ? err.message : `Failed to delete from ${endpoint}`))
+        if (removed) api.delete<void>(`${endpoint}/${removed.id}`).catch(err => {
+          setter(prev => prev.some(x => x.id === removed.id) ? prev : [...prev, removed])   // still there
+          addToast('error', err instanceof Error ? err.message : `Failed to delete from ${endpoint}`)
+        })
       } else {
         // Send every changed row — bulk edits (e.g. renaming a group moves all its customers) change several at once
         const updated = newArr.filter(n => {
@@ -778,12 +790,21 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
           return old && JSON.stringify(old) !== JSON.stringify(n)
         })
         for (const row of updated) {
+          const before = oldArr.find(o => o.id === row.id)!
           api.put<T>(`${endpoint}/${row.id}`, row).then(saved => {
             setter(prev => prev.map(x => x.id === row.id ? saved : x))
-          }).catch(err => addToast('error', err instanceof Error ? err.message : `Failed to update ${endpoint}`))
+          }).catch(err => {
+            setter(prev => prev.map(x => x.id === row.id ? before : x))   // put the saved values back
+            addToast('error', err instanceof Error ? err.message : `Failed to update ${endpoint}`)
+          })
         }
       }
     },
+  }
+
+  /** Re-read a master list after a restore — not through apiSync, which would POST the restored row again */
+  const reloadList = <T,>(endpoint: string, setter: React.Dispatch<React.SetStateAction<T[]>>) => () => {
+    api.get<T[]>(endpoint).then(setter).catch(err => addToast('error', err instanceof Error ? err.message : `Could not reload ${endpoint}`))
   }
 
   /** Sync a single sub-array within a nested data object to its API endpoint */
@@ -1031,7 +1052,7 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
   // Fade the loader out, then remove it
   useEffect(() => {
     if (bootPhase !== 'leaving') return
-    const id = window.setTimeout(() => setBootPhase('done'), 240)
+    const id = window.setTimeout(() => setBootPhase('done'), 440)
     return () => window.clearTimeout(id)
   }, [bootPhase])
   useEffect(() => {
@@ -1239,30 +1260,9 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
   const bootLoader = (
     <div className={`app-boot${bootPhase === 'leaving' ? ' is-leaving' : ''}`} role="status" aria-live="polite" aria-hidden={bootPhase === 'leaving'}>
       <div className="app-boot-card">
-        {/* Animated loader drawn in the app icon's style (favicon): blue disc, spinning ring segments, glowing core */}
-        <svg className="app-boot-spinner" viewBox="0 0 100 100" aria-hidden="true">
-          <defs>
-            <radialGradient id="abDisc" cx="50%" cy="45%" r="60%">
-              <stop offset="0%" stopColor="#2563eb"/><stop offset="60%" stopColor="#1e40af"/><stop offset="100%" stopColor="#1e1b6e"/>
-            </radialGradient>
-            <linearGradient id="abArc" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#7dd3fc"/><stop offset="100%" stopColor="#38bdf8" stopOpacity="0.35"/>
-            </linearGradient>
-          </defs>
-          <circle cx="50" cy="50" r="48" fill="url(#abDisc)"/>
-          <g className="ab-ring ab-ring-outer">
-            <circle cx="50" cy="50" r="40" fill="none" stroke="url(#abArc)" strokeWidth="3.2" strokeLinecap="round" strokeDasharray="44 19"/>
-          </g>
-          <g className="ab-ring ab-ring-mid">
-            <circle cx="50" cy="50" r="30" fill="none" stroke="#60a5fa" strokeOpacity="0.85" strokeWidth="2.6" strokeLinecap="round" strokeDasharray="22 12 8 12"/>
-          </g>
-          <g className="ab-ring ab-ring-inner">
-            <circle cx="50" cy="50" r="21" fill="none" stroke="#93c5fd" strokeOpacity="0.55" strokeWidth="1.6" strokeDasharray="6 6"/>
-          </g>
-          <circle className="ab-core-glow" cx="50" cy="50" r="13" fill="#38bdf8" fillOpacity="0.35"/>
-          <circle cx="50" cy="50" r="10" fill="none" stroke="#fff" strokeWidth="3.4"/>
-        </svg>
-        <div className="app-boot-text">Loading…</div>
+        {/* 3×3 tiles in the theme colours, popping and flipping in a diagonal wave */}
+        <div className="app-boot-tiles" aria-hidden="true">{Array.from({ length: 9 }, (_, i) => <span key={i}/>)}</div>
+        <div className="app-boot-text">{i18n.t('common.loading')}</div>
       </div>
     </div>
   )
@@ -1287,6 +1287,8 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
           {/* A module this user / organisation can't use (switched off, no permission, not available) → dashboard */}
           {/* Keyed by path: every page change replays the enter animation */}
           <div className="page-anim" key={location.pathname}>
+          {/* A crash inside one page stays inside the page area; changing page remounts (resets) it */}
+          <ErrorBoundary inPage>
           {activeModule !== effectiveModule ? <Navigate to="/dashboard" replace/> : <Routes>
           <Route path="/" element={<Navigate to="/dashboard" replace/>}/>
           <Route path="*" element={<Navigate to="/dashboard" replace/>}/>
@@ -1419,6 +1421,8 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
                   onUpdate={(newArr, onCreated) => apiSync.sync('/customers', customers, newArr, setCustomers, onCreated)}
                   groups={customerGroups}
                   onGroupsUpdate={newArr => apiSync.sync('/customers/groups', customerGroups, newArr, setCustomerGroups)}
+                  onReload={reloadList('/customers', setCustomers)}
+                  onReloadGroups={reloadList('/customers/groups', setCustomerGroups)}
                   canWrite={userCan('customer:write')}
                   tenantId={activeUser.tenantId}
                   onError={msg => addToast('error', msg)}
@@ -1437,6 +1441,8 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
                   groups={vendorGroups}
                   onUpdate={newArr => apiSync.sync('/vendors', vendors, newArr, setVendors)}
                   onGroupsUpdate={newArr => apiSync.sync('/vendors/groups', vendorGroups, newArr, setVendorGroups)}
+                  onReload={reloadList('/vendors', setVendors)}
+                  onReloadGroups={reloadList('/vendors/groups', setVendorGroups)}
                   activeTab={vendorTab}
                   onTabChange={setVendorTab}
                   canWrite={userCan('vendor:write')}
@@ -1454,6 +1460,8 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
                   categories={productCategories}
                   onUpdate={newArr => apiSync.sync('/products', products, newArr, setProducts)}
                   onUpdateCategories={newArr => apiSync.sync('/products/categories', productCategories, newArr, setProductCategories)}
+                  onReload={reloadList('/products', setProducts)}
+                  onReloadCategories={reloadList('/products/categories', setProductCategories)}
                   canWrite={userCan('product:write')}
                   tenantId={activeUser.tenantId}
                   onError={msg => addToast('error', msg)}
@@ -1540,6 +1548,7 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
           <Route path="/users" element={(
             <UsersPage
               users={users}
+              branches={branches}
               onUpdate={newArr => apiSync.sync('/users', users, newArr, setUsers)}
               onAdd={async (form) => {
                 const saved = await api.post<AppUser>('/users', form)
@@ -1613,17 +1622,36 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
           )}/>
 
           <Route path="/documents" element={(
-            <DocumentsPage documents={documents} onAdd={d => {
-              const result = DocumentService.addDocument(documents, d)
-              if (!result.ok) { addToast('error', result.error ?? 'Failed to save document'); return }
-              setDocuments(result.data)
-              addToast('success', 'Document saved')
-            }} onDelete={id => setDocuments(prev => prev.filter(d => d.id !== id))}
+            <DocumentsPage documents={documents} onAdd={async d => {
+              try {
+                const saved = await api.post<Document>('/documents', d)
+                setDocuments(prev => [saved, ...prev])
+                addToast('success', `${saved.name} uploaded`)
+                return true
+              } catch (e) { addToast('error', e instanceof Error ? e.message : 'Upload failed'); return false }
+            }} onDelete={async id => {
+              try {
+                await api.delete(`/documents/${id}`)
+                setDocuments(prev => prev.filter(d => d.id !== id))
+                addToast('success', 'File deleted')
+              } catch (e) { addToast('error', e instanceof Error ? e.message : 'Could not delete the file') }
+            }}
             folders={folders}
-            onAddFolder={(f) => setFolders(prev => [...prev, { id: Date.now(), ...f }])}
-            onDeleteFolder={(id) => {
-              setFolders(prev => prev.filter(f => f.id !== id))
-              setDocuments(prev => prev.map(d => d.folderId === id ? { ...d, folderId: null } : d))
+            onAddFolder={async f => {
+              try {
+                const saved = await api.post<DocFolder>('/documents/folders', f)
+                setFolders(prev => [...prev, saved])
+                addToast('success', `Folder "${saved.name}" created`)
+              } catch (e) { addToast('error', e instanceof Error ? e.message : 'Could not create the folder') }
+            }}
+            onDeleteFolder={async id => {
+              try {
+                await api.delete(`/documents/folders/${id}`)
+                // Sub-folders go with it and their files move to My Drive — reload both from the server
+                const [docs, fols] = await Promise.all([api.get<Document[]>('/documents'), api.get<DocFolder[]>('/documents/folders')])
+                setDocuments(docs); setFolders(fols)
+                addToast('success', 'Folder deleted — its files moved to My Drive')
+              } catch (e) { addToast('error', e instanceof Error ? e.message : 'Could not delete the folder') }
             }}
             canWrite={userCan('documents:write')} currentUser={activeUser.name} tenantId={activeUser.tenantId}
             moduleRefs={{
@@ -1890,6 +1918,7 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
                 />
           )}/>
           </Routes>}
+          </ErrorBoundary>
           </div>
           </>}
           </Suspense>

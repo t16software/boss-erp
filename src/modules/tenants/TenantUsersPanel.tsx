@@ -7,6 +7,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { UserPlus, Pencil, KeyRound, Trash2, X, Copy, Check, Search, Power, ShieldAlert, RefreshCw } from 'lucide-react'
 import type { Tenant } from '../../types'
 import { api } from '../../services/api'
+import { useFieldErrors, FieldError, EMAIL_RE } from '../shared/fieldErrors'
+import { usePagedRows } from '../shared/tableUtils'
 
 export type TenantUser = {
   id: number; tenantId: number; name: string; email: string; role: string
@@ -42,9 +44,11 @@ export default function TenantUsersPanel({ tenant, summary, onSummaryChange, onS
 
   const [editing, setEditing] = useState<TenantUser | 'new' | null>(null)
   const [draft, setDraft]     = useState<Draft>(blankDraft)
+  const fe = useFieldErrors(draft)
   const [resetFor, setResetFor]   = useState<TenantUser | null>(null)
   const [resetMode, setResetMode] = useState<'generate' | 'set'>('generate')
   const [resetPw, setResetPw]     = useState('')
+  const resetFe = useFieldErrors({ resetPw })
   const [deleteFor, setDeleteFor] = useState<TenantUser | null>(null)
   const [shown, setShown]   = useState<{ email: string; password: string } | null>(null)
   const [copied, setCopied] = useState(false)
@@ -70,15 +74,18 @@ export default function TenantUsersPanel({ tenant, summary, onSummaryChange, onS
   const after = (msg: string) => { onSuccess(msg); onSummaryChange() }
 
   // ── Add / edit ─────────────────────────────────────────────────────────────
-  const openNew = () => { setDraft({ ...blankDraft(), role: roles.includes('Admin') ? 'Admin' : roles[0] }); setEditing('new') }
+  const openNew = () => { setDraft({ ...blankDraft(), role: roles.includes('Admin') ? 'Admin' : roles[0] }); fe.reset(); setEditing('new') }
   const openEdit = (u: TenantUser) => {
     setDraft({ name: u.name, email: u.email, role: u.role, status: u.status, pwMode: 'generate', password: '', mustChange: !!u.mustChangePassword })
+    fe.reset()
     setEditing(u)
   }
   const saveUser = async () => {
-    if (!draft.name.trim()) { onError('Enter the user\'s name'); return }
-    if (!draft.email.trim()) { onError('Enter an email address'); return }
-    if (editing === 'new' && draft.pwMode === 'set' && draft.password.length < 8) { onError('Password must be at least 8 characters'); return }
+    if (!fe.validate({
+      name:     !draft.name.trim() && 'Enter the user\'s name.',
+      email:    !draft.email.trim() ? 'Enter an email address.' : !EMAIL_RE.test(draft.email.trim()) && 'Enter a valid email address.',
+      password: editing === 'new' && draft.pwMode === 'set' && draft.password.length < 8 && 'Password must be at least 8 characters.',
+    })) return
     setBusy(true)
     try {
       if (editing === 'new') {
@@ -97,7 +104,11 @@ export default function TenantUsersPanel({ tenant, summary, onSummaryChange, onS
         after(`${u.name} updated`)
       }
       setEditing(null)
-    } catch (e) { onError(errText(e, 'Could not save the user')) } finally { setBusy(false) }
+    } catch (e) {
+      const msg = errText(e, 'Could not save the user')
+      if (/already/i.test(msg) && /email|user/i.test(msg)) fe.setErrors({ email: msg })
+      else onError(msg)
+    } finally { setBusy(false) }
   }
 
   // ── Row actions ────────────────────────────────────────────────────────────
@@ -110,7 +121,7 @@ export default function TenantUsersPanel({ tenant, summary, onSummaryChange, onS
   }
   const doReset = async () => {
     if (!resetFor) return
-    if (resetMode === 'set' && resetPw.length < 8) { onError('Password must be at least 8 characters'); return }
+    if (!resetFe.validate({ resetPw: resetMode === 'set' && resetPw.length < 8 && 'Password must be at least 8 characters.' })) return
     setBusy(true)
     try {
       const r = await api.post<{ user: TenantUser; email: string; tempPassword?: string }>(`${base}/${resetFor.id}/reset-password`,
@@ -138,6 +149,8 @@ export default function TenantUsersPanel({ tenant, summary, onSummaryChange, onS
 
   const atLimit = summary?.maxUsers != null && summary.maxUsers !== -1 && (summary.active ?? 0) >= summary.maxUsers
 
+  const { paged, pager } = usePagedRows(visible, 'user')
+
   return (
     <div className="cfg-tab-panel tu">
       <div className="tma-head">
@@ -161,7 +174,7 @@ export default function TenantUsersPanel({ tenant, summary, onSummaryChange, onS
       <div className="tma-toolbar">
         <div className="tu-search">
           <Search size={14}/>
-          <input type="search" placeholder="Search name or email…" value={query} onChange={e => setQuery(e.target.value)} aria-label="Search users"/>
+          <input maxLength={100} type="search" placeholder="Search name or email…" value={query} onChange={e => setQuery(e.target.value)} aria-label="Search users"/>
         </div>
         <select value={roleF} onChange={e => setRoleF(e.target.value)} aria-label="Role">
           <option value="">All roles</option>
@@ -182,13 +195,14 @@ export default function TenantUsersPanel({ tenant, summary, onSummaryChange, onS
             <button className="coa-btn-primary" onClick={openNew}><UserPlus size={14}/> Add user</button>
           </div>
         ) : visible.length === 0 ? <p className="tma-empty">No users match.</p> : (
+          <>
           <div className="tu-table-wrap">
             <table className="tu-table">
               <thead>
                 <tr><th>User</th><th>Role</th><th>Status</th><th>Last sign-in</th><th aria-label="Actions"/></tr>
               </thead>
               <tbody>
-                {visible.map(u => (
+                {paged.map(u => (
                   <tr key={u.id} className={u.status === 'Inactive' ? 'off' : ''}>
                     <td>
                       <div className="tu-user">
@@ -208,7 +222,7 @@ export default function TenantUsersPanel({ tenant, summary, onSummaryChange, onS
                     <td>
                       <div className="tu-actions">
                         <button onClick={() => openEdit(u)} title="Edit"><Pencil size={14}/></button>
-                        <button onClick={() => { setResetFor(u); setResetMode('generate'); setResetPw('') }} title="Reset password"><KeyRound size={14}/></button>
+                        <button onClick={() => { setResetFor(u); setResetMode('generate'); setResetPw(''); resetFe.reset() }} title="Reset password"><KeyRound size={14}/></button>
                         <button onClick={() => toggleStatus(u)} className={u.status === 'Active' ? 'warn' : 'ok'}
                           title={u.status === 'Active' ? 'Turn sign-in off' : 'Turn sign-in on'}><Power size={14}/></button>
                         <button onClick={() => setDeleteFor(u)} className="danger" title="Remove"><Trash2 size={14}/></button>
@@ -219,6 +233,8 @@ export default function TenantUsersPanel({ tenant, summary, onSummaryChange, onS
               </tbody>
             </table>
           </div>
+          {pager}
+          </>
         )}
 
       {/* ── Add / edit user ──────────────────────────────────────────────── */}
@@ -231,11 +247,11 @@ export default function TenantUsersPanel({ tenant, summary, onSummaryChange, onS
             </div>
             <div className="coa-modal-body tu-form">
               <label className="coa-label">Full name <span className="req">*</span>
-                <input className="coa-input" value={draft.name} autoFocus maxLength={120} onChange={e => setDraft(d => ({ ...d, name: e.target.value }))}/>
-              </label>
+                <input className={fe.cls('name', 'coa-input')} value={draft.name} autoFocus maxLength={120} onChange={e => setDraft(d => ({ ...d, name: e.target.value }))}/>
+              <FieldError msg={fe.errors.name}/></label>
               <label className="coa-label">Email (sign-in) <span className="req">*</span>
-                <input className="coa-input" type="email" value={draft.email} onChange={e => setDraft(d => ({ ...d, email: e.target.value }))}/>
-              </label>
+                <input maxLength={120} className={fe.cls('email', 'coa-input')} type="email" value={draft.email} onChange={e => setDraft(d => ({ ...d, email: e.target.value }))}/>
+              <FieldError msg={fe.errors.email}/></label>
               <div className="tu-form-row">
                 <label className="coa-label">Role
                   <select className="coa-input" value={draft.role} onChange={e => setDraft(d => ({ ...d, role: e.target.value }))}>
@@ -257,8 +273,11 @@ export default function TenantUsersPanel({ tenant, summary, onSummaryChange, onS
                   <label><input type="radio" checked={draft.pwMode === 'set'} onChange={() => setDraft(d => ({ ...d, pwMode: 'set' }))}/>
                     Set a password now</label>
                   {draft.pwMode === 'set' && (
-                    <input className="coa-input" type="password" autoComplete="new-password" placeholder="At least 8 characters"
-                      value={draft.password} onChange={e => setDraft(d => ({ ...d, password: e.target.value }))}/>
+                    <>
+                      <input maxLength={128} className={fe.cls('password', 'coa-input')} type="password" autoComplete="new-password" placeholder="At least 8 characters"
+                        value={draft.password} onChange={e => setDraft(d => ({ ...d, password: e.target.value }))}/>
+                      <FieldError msg={fe.errors.password}/>
+                    </>
                   )}
                 </fieldset>
               ) : (
@@ -291,8 +310,11 @@ export default function TenantUsersPanel({ tenant, summary, onSummaryChange, onS
                 <label><input type="radio" checked={resetMode === 'set'} onChange={() => setResetMode('set')}/>
                   Set a password myself</label>
                 {resetMode === 'set' && (
-                  <input className="coa-input" type="password" autoComplete="new-password" placeholder="At least 8 characters"
-                    value={resetPw} onChange={e => setResetPw(e.target.value)} autoFocus/>
+                  <>
+                    <input maxLength={128} className={resetFe.cls('resetPw', 'coa-input')} type="password" autoComplete="new-password" placeholder="At least 8 characters"
+                      value={resetPw} onChange={e => setResetPw(e.target.value)} autoFocus/>
+                    <FieldError msg={resetFe.errors.resetPw}/>
+                  </>
                 )}
               </fieldset>
               <p className="tu-hint">Either way, they'll be asked to choose their own password at next sign-in.</p>

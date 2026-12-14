@@ -5,6 +5,7 @@ import { api, downloadFile } from '../../services/api'
 import { Badge, INR, Modal, errMsg, fmtDate } from '../travel/travelUi'
 import { monthLabel, shiftMonth, thisMonth } from '../hrm/hrTypes'
 import { lineAmt, type Adjustments, type Payslip, type Run } from './payTypes'
+import { usePagedRows } from '../shared/tableUtils'
 
 type Props = { canWrite: boolean; onSuccess: (m: string) => void; onError: (m: string) => void }
 
@@ -16,6 +17,8 @@ export default function PayRuns({ canWrite, onSuccess, onError }: Props) {
   const load = () => api.get<Run[]>('/payroll/runs').then(setRuns).catch(e => onError(errMsg(e, 'Could not load pay runs'))).finally(() => setLoading(false))
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { void load() }, [])
+
+  const { paged, pager } = usePagedRows(runs, 'pay run')
 
   if (openId) return <RunDetail runId={openId} canWrite={canWrite} onBack={() => { setOpenId(null); void load() }} onSuccess={onSuccess} onError={onError}/>
 
@@ -29,7 +32,7 @@ export default function PayRuns({ canWrite, onSuccess, onError }: Props) {
         <thead><tr><th>Month</th><th style={{ textAlign: 'right' }}>Employees</th><th style={{ textAlign: 'right' }}>Gross</th><th style={{ textAlign: 'right' }}>Deductions</th><th style={{ textAlign: 'right' }}>Net Pay</th><th style={{ textAlign: 'right' }}>Employer Cost</th><th>Voucher</th><th style={{ textAlign: 'center' }}>Status</th></tr></thead>
         <tbody>
           {runs.length === 0 && <tr><td colSpan={8} className="coa-empty-row">{loading ? 'Loading…' : 'No pay runs yet — start with this month.'}</td></tr>}
-          {runs.map(r => (
+          {paged.map(r => (
             <tr key={r.id} style={{ cursor: 'pointer' }} onClick={() => setOpenId(r.id)}>
               <td><b>{monthLabel(r.month)}</b><div style={{ fontSize: '0.72rem', color: '#94a3b8' }}>{r.runNo}{r.payDate ? ` · paid ${fmtDate(r.payDate)}` : ''}</div></td>
               <td style={{ textAlign: 'right' }}>{r.employees ?? '—'}</td>
@@ -42,6 +45,7 @@ export default function PayRuns({ canWrite, onSuccess, onError }: Props) {
         </tbody>
       </table>
     </div>
+    {pager}
     {newRun && <NewRun runs={runs} onClose={() => setNewRun(false)} onCreated={async (id, msg) => { setNewRun(false); await load(); onSuccess(msg); setOpenId(id) }} onError={onError}/>}
   </>)
 }
@@ -82,6 +86,7 @@ function RunDetail({ runId, canWrite, onBack, onSuccess, onError }: { runId: num
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { void load() }, [runId])
   const list = useMemo(() => { const q = search.trim().toLowerCase(); return slips.filter(p => !q || p.employee.name.toLowerCase().includes(q) || p.employee.code.toLowerCase().includes(q)) }, [slips, search])
+  const { paged: pagedSlips, pager: pagerSlips } = usePagedRows(list, 'payslip')
 
   const doAction = async (key: string, fn: () => Promise<string | void>) => {
     setBusy(key)
@@ -130,7 +135,7 @@ function RunDetail({ runId, canWrite, onBack, onSuccess, onError }: { runId: num
     </div>
 
     <div className="coa-toolbar" style={{ flexWrap: 'wrap' }}>
-      <div className="coa-search-wrap" style={{ flex: '1 1 180px', minWidth: 140 }}><Search size={14} className="coa-search-icon"/><input className="coa-search" placeholder="Search employee…" value={search} onChange={e => setSearch(e.target.value)}/></div>
+      <div className="coa-search-wrap" style={{ flex: '1 1 180px', minWidth: 140 }}><Search size={14} className="coa-search-icon"/><input maxLength={100} className="coa-search" placeholder="Search employee…" value={search} onChange={e => setSearch(e.target.value)}/></div>
       {!draft && <>
         <button className="coa-btn-outline" disabled={!!busy} onClick={() => void bankFile()}><Download size={14}/> Bank File</button>
         {canWrite && <button className="coa-btn-outline" disabled={!!busy} onClick={() => void send('email')}><Mail size={14}/> {busy === 'email' ? 'Sending…' : 'Email Payslips'}</button>}
@@ -143,7 +148,7 @@ function RunDetail({ runId, canWrite, onBack, onSuccess, onError }: { runId: num
       <table className="coa-table pr-table">
         <thead><tr><th>Employee</th><th style={{ textAlign: 'right' }}>Days Paid</th><th style={{ textAlign: 'right' }}>Gross</th><th style={{ textAlign: 'right' }}>PF</th><th style={{ textAlign: 'right' }}>ESI</th><th style={{ textAlign: 'right' }}>PT</th><th style={{ textAlign: 'right' }}>TDS</th><th style={{ textAlign: 'right' }}>Other</th><th style={{ textAlign: 'right' }}>Net Pay</th><th style={{ textAlign: 'center' }}>Actions</th></tr></thead>
         <tbody>
-          {list.map(p => {
+          {pagedSlips.map(p => {
             const other = p.totalDeductions - ['PF', 'ESI', 'PT', 'TDS'].reduce((s, c) => s + lineAmt(p.deductions, c), 0)
             const adj = p.adjustments ?? {}
             return (
@@ -165,6 +170,7 @@ function RunDetail({ runId, canWrite, onBack, onSuccess, onError }: { runId: num
         </tbody>
       </table>
     </div>
+    {pagerSlips}
 
     {confirm && (
       <Modal title={confirm === 'finalise' ? 'Finalise Pay Run' : confirm === 'delete' ? 'Delete Draft Run' : run.status === 'Paid' ? 'Undo Payment' : 'Reopen Pay Run'} width={480} onClose={() => !busy && setConfirm(null)} footer={<>
@@ -233,12 +239,12 @@ function SlipWindow({ slip, month, editable, onClose, onSaved, onError }: { slip
         <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(4,1fr)' }}>
           <label>Bonus<input type="number" min={0} value={f.bonus} onChange={e => setF({ ...f, bonus: e.target.value })}/></label>
           <label>Other Earning<input type="number" min={0} value={f.otherEarning} onChange={e => setF({ ...f, otherEarning: e.target.value })}/></label>
-          <label className="span2">Earning Label<input value={f.otherEarningLabel} onChange={e => setF({ ...f, otherEarningLabel: e.target.value })} placeholder="e.g. Overtime, Arrears"/></label>
+          <label className="span2">Earning Label<input maxLength={255} value={f.otherEarningLabel} onChange={e => setF({ ...f, otherEarningLabel: e.target.value })} placeholder="e.g. Overtime, Arrears"/></label>
           <label>Advance Recovery<input type="number" min={0} value={f.advanceRecovery} onChange={e => setF({ ...f, advanceRecovery: e.target.value })}/></label>
           <label>Other Deduction<input type="number" min={0} value={f.otherDeduction} onChange={e => setF({ ...f, otherDeduction: e.target.value })}/></label>
-          <label className="span2">Deduction Label<input value={f.otherDeductionLabel} onChange={e => setF({ ...f, otherDeductionLabel: e.target.value })} placeholder="e.g. Canteen, Insurance"/></label>
+          <label className="span2">Deduction Label<input maxLength={255} value={f.otherDeductionLabel} onChange={e => setF({ ...f, otherDeductionLabel: e.target.value })} placeholder="e.g. Canteen, Insurance"/></label>
           <label>TDS Override<input type="number" min={0} value={f.tdsOverride} onChange={e => setF({ ...f, tdsOverride: e.target.value })} placeholder="auto"/></label>
-          <label style={{ gridColumn: 'span 3' }}>Note<input value={f.note} onChange={e => setF({ ...f, note: e.target.value })}/></label>
+          <label style={{ gridColumn: 'span 3' }}>Note<input maxLength={200} value={f.note} onChange={e => setF({ ...f, note: e.target.value })}/></label>
         </div>
         <p className="trv-help" style={{ marginTop: 6 }}>Advance recovery reduces Employee Advances in the accounts. Leave TDS Override empty to use the calculated amount.</p>
       </>)}

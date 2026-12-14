@@ -2,13 +2,16 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Search, Download, Upload, Trash2, IndianRupee, Link2 } from 'lucide-react'
 import { api } from '../../services/api'
-import { Badge, INR, Modal, Pagination, PAGE_SIZE, errMsg, fmtDateTime } from '../travel/travelUi'
+import { useFieldErrors, FieldError } from '../shared/fieldErrors'
+import { Badge, INR, Modal, Pagination, errMsg, fmtDateTime } from '../travel/travelUi'
 import { PlatformMark } from './Channels'
 import { PLATFORMS, type Channel, type Link, type Product } from './ecomTypes'
+import { usePageSize } from '../shared/tableUtils'
 
 type Props = { channels: Channel[]; channelId: number | null; setChannelId: (id: number | null) => void; canWrite: boolean; onSuccess: (m: string) => void; onError: (m: string) => void; onChanged: () => void }
 
 export default function ProductLinks({ channels, channelId, setChannelId, canWrite, onSuccess, onError, onChanged }: Props) {
+  const [pageSize, setPageSize] = usePageSize()
   const [rows, setRows] = useState<Link[]>([])
   const [products, setProducts] = useState<Product[]>([])
   const [loading, setLoading] = useState(true)
@@ -32,7 +35,7 @@ export default function ProductLinks({ channels, channelId, setChannelId, canWri
     return rows.filter(l => (filter === 'All' || (filter === 'Linked') === !!l.productId || (filter === 'Errors' && !!l.lastError))
       && (!q || [l.externalSku, l.externalName, l.productCode ?? '', l.productName ?? ''].some(s => s.toLowerCase().includes(q))))
   }, [rows, search, filter])
-  const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE))
+  const totalPages = Math.max(1, Math.ceil(list.length / pageSize))
   const unlinked = rows.filter(l => !l.productId).length
 
   const run = async (key: string, fn: () => Promise<string>) => {
@@ -53,6 +56,7 @@ export default function ProductLinks({ channels, channelId, setChannelId, canWri
   })
 
   const [addSku, setAddSku] = useState<{ sku: string; productId: string } | null>(null)
+  const skuFe = useFieldErrors(addSku)
   const [publish, setPublish] = useState<string | null>(null)
   const [del, setDel] = useState<Link | null>(null)
   const canPublish = ch && (ch.platform === 'shopify' || ch.platform === 'woocommerce')
@@ -65,7 +69,7 @@ export default function ProductLinks({ channels, channelId, setChannelId, canWri
       </select>
       <div className="coa-search-wrap" style={{ flex: '1 1 180px', minWidth: 140 }}>
         <Search size={14} className="coa-search-icon"/>
-        <input className="coa-search" placeholder="Search SKU or product…" value={search} onChange={e => setSearch(e.target.value)}/>
+        <input maxLength={100} className="coa-search" placeholder="Search SKU or product…" value={search} onChange={e => setSearch(e.target.value)}/>
       </div>
       <select className="coa-filter-select" value={filter} onChange={e => setFilter(e.target.value)}>
         <option value="All">All Listings</option><option value="Linked">Linked</option><option value="Not linked">Not linked</option><option value="Errors">With errors</option>
@@ -86,7 +90,7 @@ export default function ProductLinks({ channels, channelId, setChannelId, canWri
         <thead><tr><th>Store Listing</th><th>ERP Product</th><th style={{ textAlign: 'right' }}>Stock: ERP → Store</th><th style={{ textAlign: 'right' }}>Price: ERP / Store</th><th style={{ textAlign: 'center' }}>Stock Sync</th>{canWrite && <th style={{ textAlign: 'center' }}>Actions</th>}</tr></thead>
         <tbody>
           {list.length === 0 && <tr><td colSpan={6} className="coa-empty-row">{loading ? 'Loading…' : rows.length ? 'No listings match.' : ch ? `No listings yet — ${ch.platform === 'flipkart' ? 'press "Find my SKUs"' : 'press "Import catalogue"'}${canPublish ? ' or publish a product' : ''}.` : 'Choose a channel and import its catalogue.'}</td></tr>}
-          {list.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map(l => (
+          {list.slice((page - 1) * pageSize, page * pageSize).map(l => (
             <tr key={l.id}>
               <td><div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><PlatformMark p={l.platform} size={22}/>
                 <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}><span className="coa-code">{l.externalSku || 'no SKU'}</span><span style={{ fontSize: '0.78rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 260 }}>{l.externalName}</span>
@@ -113,12 +117,15 @@ export default function ProductLinks({ channels, channelId, setChannelId, canWri
         </tbody>
       </table>
     </div>
-    <Pagination page={page} total={totalPages} count={list.length} noun="listing" onPage={setPage}/>
+    <Pagination pageSize={pageSize} onPageSize={setPageSize} page={page} total={totalPages} count={list.length} noun="listing" onPage={setPage}/>
 
     {addSku && ch && (
       <Modal title={`Link a ${PLATFORMS[ch.platform].label} SKU`} width={480} onClose={() => !busy && setAddSku(null)} footer={<>
         <button className="coa-btn-outline" onClick={() => setAddSku(null)} disabled={!!busy}>Cancel</button>
-        <button className="coa-btn-primary" disabled={!!busy || !addSku.sku.trim() || !addSku.productId} onClick={() => void run('add', async () => {
+        <button className="coa-btn-primary" disabled={!!busy} onClick={() => skuFe.validate({
+          sku:       !addSku.sku.trim() && 'Enter the store SKU.',
+          productId: !addSku.productId && 'Choose the ERP product.',
+        }) && void run('add', async () => {
           const r = await api.post<{ foundOnStore: boolean }>(`/ecommerce/channels/${ch.id}/links`, { sku: addSku.sku.trim(), productId: Number(addSku.productId) })
           setAddSku(null)
           return r.foundOnStore || !['amazon', 'flipkart'].includes(ch.platform) ? `SKU ${addSku.sku} linked` : `SKU ${addSku.sku} linked — not found on ${ch.name} yet, check the SKU`
@@ -126,8 +133,8 @@ export default function ProductLinks({ channels, channelId, setChannelId, canWri
       </>}>
         <p className="trv-help" style={{ marginTop: 0 }}>Use this when the store SKU differs from the ERP product code.</p>
         <div className="coa-form-grid" style={{ gridTemplateColumns: '1fr' }}>
-          <label>Store SKU<input value={addSku.sku} onChange={e => setAddSku({ ...addSku, sku: e.target.value })} placeholder="SKU exactly as on the store"/></label>
-          <label>ERP Product<select value={addSku.productId} onChange={e => setAddSku({ ...addSku, productId: e.target.value })}><option value="">Choose…</option>{products.map(p => <option key={p.id} value={p.id}>{p.code} · {p.name}</option>)}</select></label>
+          <label>Store SKU <span className="req">*</span><input maxLength={120} className={skuFe.cls('sku')} value={addSku.sku} onChange={e => setAddSku({ ...addSku, sku: e.target.value })} placeholder="SKU exactly as on the store"/><FieldError msg={skuFe.errors.sku}/></label>
+          <label>ERP Product <span className="req">*</span><select className={skuFe.cls('productId')} value={addSku.productId} onChange={e => setAddSku({ ...addSku, productId: e.target.value })}><option value="">Choose…</option>{products.map(p => <option key={p.id} value={p.id}>{p.code} · {p.name}</option>)}</select><FieldError msg={skuFe.errors.productId}/></label>
         </div>
       </Modal>
     )}

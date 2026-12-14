@@ -23,6 +23,14 @@ const wrap = (fn: unknown) => {
   }
 }
 
+// router.use(asyncMiddleware) — e.g. a module's "installed?" or permission check that queries
+// the database. Routers passed to use() are functions too; wrapping them is harmless.
+const routerProto = Object.getPrototypeOf(express.Router()) as { use: (...a: unknown[]) => unknown }
+const originalUse = routerProto.use
+routerProto.use = function (this: unknown, ...args: unknown[]) {
+  return originalUse.apply(this, args.map(a => (Array.isArray(a) ? a.flat(Infinity).map(wrap) : wrap(a))))
+}
+
 const METHODS = ['get', 'post', 'put', 'patch', 'delete', 'all'] as const
 const proto = (express as unknown as { Route: { prototype: Record<string, (...h: unknown[]) => unknown> } }).Route.prototype
 for (const m of METHODS) {

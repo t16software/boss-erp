@@ -285,7 +285,7 @@ export default function PlanUpgradePage({ currentRole, tenantId, tenants, onSucc
 
           <div className="pup-confirm-notes">
             <label htmlFor="pup-notes">Notes (optional)</label>
-            <textarea
+            <textarea maxLength={2000}
               id="pup-notes"
               rows={3}
               placeholder="e.g. Upgraded due to business growth"

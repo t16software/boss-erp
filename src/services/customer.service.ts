@@ -1,12 +1,12 @@
 // ─── Customer Service ─────────────────────────────────────────────────────────
 import type { Customer, CustomerContact, CustomerGroupDef, ServiceResult } from '../types'
+import { isPhone } from './phone'
 
 const PAYMENT_TERMS = ['Immediate', '7 days', '15 days', '30 days', '45 days', '60 days', '90 days']
 export { PAYMENT_TERMS }
 
 const GST_RE   = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-const PHONE_RE = /^[+]?[\d\s\-().]{7,20}$/
 
 export type CustomerFormErrors = {
   code?: string; name?: string; group?: string; email?: string; phone?: string; gstNo?: string
@@ -49,9 +49,8 @@ export function validateCustomer(data: Omit<Customer, 'id'>, requireCode = true)
   const errs: CustomerFormErrors = {}
   if (requireCode && !data.code.trim())  errs.code  = 'Code is required.'
   if (!data.name.trim())  errs.name  = 'Name is required.'
-  if (!data.group?.trim()) errs.group = 'Select a customer group.'
   if (!data.phone.trim()) errs.phone = 'Phone is required.'
-  else if (!PHONE_RE.test(data.phone.trim())) errs.phone = 'Enter a valid phone number.'
+  else if (!isPhone(data.phone)) errs.phone = 'Enter a 10-digit phone number.'
   if (data.email.trim() && !EMAIL_RE.test(data.email.trim()))
     errs.email = 'Enter a valid email address.'
   if (data.gstNo.trim() && !GST_RE.test(data.gstNo.trim().toUpperCase()))
@@ -63,7 +62,7 @@ export function validateCustomer(data: Omit<Customer, 'id'>, requireCode = true)
     const e: { name?: string; email?: string; phone?: string } = {}
     if (!k.name.trim()) e.name = 'Name is required.'
     if (k.email.trim() && !EMAIL_RE.test(k.email.trim())) e.email = 'Invalid email.'
-    if (k.phone.trim() && !PHONE_RE.test(k.phone.trim())) e.phone = 'Invalid phone.'
+    if (k.phone.trim() && !isPhone(k.phone)) e.phone = 'Enter 10 digits.'
     if (Object.keys(e).length) contactErrs[i] = e
   })
   if (Object.keys(contactErrs).length) errs.contacts = contactErrs

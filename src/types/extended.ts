@@ -60,14 +60,6 @@ export type Trip = {
   from: string; to: string; date: string; km: number; purpose: string; tenantId: number
 }
 
-// ─── Assets ───────────────────────────────────────────────────────────────────
-export type AssetStatus = 'Active' | 'In Maintenance' | 'Disposed' | 'Transferred'
-export type Asset = {
-  id: number; name: string; category: string; location: string
-  purchaseDate: string; purchaseValue: number; bookValue: number
-  status: AssetStatus; serialNo: string; tenantId: number
-}
-
 // ─── Projects ─────────────────────────────────────────────────────────────────
 export type ProjectStatus = 'Planning' | 'Active' | 'On Hold' | 'Completed' | 'Cancelled'
 export type TaskStatus    = 'Todo' | 'In Progress' | 'Review' | 'Done'

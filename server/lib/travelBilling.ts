@@ -9,6 +9,7 @@
  */
 import type { PoolClient } from 'pg'
 import { RuleError } from './sales-rules.js'
+import { nextCustomerCode } from './codes.js'
 import { insertSalesInvoice } from '../routes/sales-flow.js'
 import { postVoucher, accountFor, round2 } from './sales-effects.js'
 import type { Discount } from './travelFare.js'
@@ -55,12 +56,10 @@ export async function customerFor(db: Q, tenantId: number, name: string, phone: 
   }
   const { rows: byName } = await db.query('SELECT id FROM customers WHERE tenant_id = $1 AND deleted_at IS NULL AND LOWER(name) = LOWER($2) ORDER BY id LIMIT 1', [tenantId, name.trim()])
   if (byName[0]) return byName[0].id
-  await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`customers:${tenantId}`])
-  const { rows: [{ n }] } = await db.query(
-    `SELECT COALESCE(MAX(SUBSTRING(code FROM 2)::int), 0) + 1 AS n FROM customers WHERE tenant_id = $1 AND code ~ '^C[0-9]+$'`, [tenantId])
+  const code = await nextCustomerCode(db, tenantId)
   const { rows } = await db.query(
     `INSERT INTO customers (tenant_id, code, name, cust_group, email, phone, address) VALUES ($1,$2,$3,$6,$4,$5,$7) RETURNING id`,
-    [tenantId, 'C' + String(n).padStart(3, '0'), name.trim().slice(0, 120), email.slice(0, 120), phone.slice(0, 30), group, address.slice(0, 1000)])
+    [tenantId, code, name.trim().slice(0, 120), email.slice(0, 120), phone.slice(0, 30), group, address.slice(0, 1000)])
   return rows[0].id
 }
 

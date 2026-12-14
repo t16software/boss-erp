@@ -112,9 +112,9 @@ export default function SearchCombo({
 
   return (
     <div ref={wrapRef} style={{ position: 'relative', ...wrapperStyle }}>
-      <input
+      <input maxLength={120}
         ref={inputRef}
-        className={inputClassName}
+        className={[inputClassName, hasError ? 'input-error' : ''].filter(Boolean).join(' ') || undefined}
         type="text"
         placeholder={placeholder}
         value={value}

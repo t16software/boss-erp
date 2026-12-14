@@ -2,9 +2,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Search, FileText, Ban, Undo2, AlertTriangle, CalendarDays, X } from 'lucide-react'
 import { api } from '../../services/api'
-import { Badge, INR, Modal, Pagination, PAGE_SIZE, errMsg, fmtDateTime } from '../travel/travelUi'
+import { useFieldErrors, FieldError } from '../shared/fieldErrors'
+import { Badge, INR, Modal, Pagination, errMsg, fmtDateTime } from '../travel/travelUi'
 import { PlatformMark } from './Channels'
 import type { Channel, Order } from './ecomTypes'
+import { fromMax, clampFrom, clampTo, localToday } from '../../services/dates'
+import { usePageSize } from '../shared/tableUtils'
 
 const STATUSES = ['New', 'Needs Mapping', 'Error', 'Invoiced', 'Part Refunded', 'Refunded', 'Cancelled', 'Skipped']
 const ACTIONABLE = ['New', 'Needs Mapping', 'Error', 'Skipped']
@@ -12,6 +15,7 @@ const ACTIONABLE = ['New', 'Needs Mapping', 'Error', 'Skipped']
 type Props = { channels: Channel[]; channelId: number | null; setChannelId: (id: number | null) => void; canWrite: boolean; onSuccess: (m: string) => void; onError: (m: string) => void; onChanged: () => void }
 
 export default function OnlineOrders({ channels, channelId, setChannelId, canWrite, onSuccess, onError, onChanged }: Props) {
+  const [pageSize, setPageSize] = usePageSize()
   const [rows, setRows] = useState<Order[]>([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
@@ -30,13 +34,14 @@ export default function OnlineOrders({ channels, channelId, setChannelId, canWri
       && (!from || o.orderDate.slice(0, 10) >= from) && (!to || o.orderDate.slice(0, 10) <= to)
       && (!q || [o.orderNo, o.customerName, o.customerEmail, o.customerPhone, o.invoiceNo, ...o.lines.map(l => l.sku)].some(s => (s ?? '').toLowerCase().includes(q))))
   }, [rows, search, status, from, to])
-  const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE))
+  const totalPages = Math.max(1, Math.ceil(list.length / pageSize))
   const attention = rows.filter(o => ['Needs Mapping', 'Error'].includes(o.status)).length
   const sales = rows.filter(o => o.invoiceId && o.status !== 'Cancelled').reduce((s, o) => s + Number(o.total) - Number(o.refundedAmount), 0)
 
   const [busy, setBusy] = useState(false)
   const [detail, setDetail] = useState<Order | null>(null)
   const [refund, setRefund] = useState<{ o: Order; amount: string; qty: Record<string, string>; restock: boolean; note: string } | null>(null)
+  const refundFe = useFieldErrors(refund)
   const act = async (fn: () => Promise<unknown>, done: (r: unknown) => string) => {
     setBusy(true)
     try { const r = await fn(); onSuccess(done(r)); setDetail(null); setRefund(null); await load(); onChanged() } catch (e) { onError(errMsg(e, 'Could not update the order')) } finally { setBusy(false) }
@@ -53,13 +58,13 @@ export default function OnlineOrders({ channels, channelId, setChannelId, canWri
     <div className="coa-toolbar">
       <div className="coa-search-wrap" style={{ flex: '1 1 180px', minWidth: 140 }}>
         <Search size={14} className="coa-search-icon"/>
-        <input className="coa-search" placeholder="Search order no, customer, SKU, invoice…" value={search} onChange={e => setSearch(e.target.value)}/>
+        <input maxLength={100} className="coa-search" placeholder="Search order no, customer, SKU, invoice…" value={search} onChange={e => setSearch(e.target.value)}/>
       </div>
       <div className="coa-date-range">
         <CalendarDays size={13} style={{ color: '#94a3b8', flexShrink: 0 }}/>
-        <input type="date" className="coa-date-range-input" value={from} onChange={e => setFrom(e.target.value)}/>
+        <input max={fromMax(to)} type="date" className="coa-date-range-input" value={from} onChange={e => setFrom(clampFrom(e.target.value, to))}/>
         <span className="coa-date-range-sep">–</span>
-        <input type="date" className="coa-date-range-input" value={to} onChange={e => setTo(e.target.value)}/>
+        <input min={from || undefined} max={localToday()} type="date" className="coa-date-range-input" value={to} onChange={e => setTo(clampTo(e.target.value, from))}/>
         {(from || to) && <button className="coa-date-range-clear" onClick={() => { setFrom(''); setTo('') }}><X size={11}/></button>}
       </div>
       <select className="coa-filter-select" value={channelId ?? ''} onChange={e => setChannelId(Number(e.target.value) || null)}>
@@ -81,7 +86,7 @@ export default function OnlineOrders({ channels, channelId, setChannelId, canWri
         <thead><tr><th>Order · Channel</th><th>Date</th><th>Customer</th><th>Items</th><th style={{ textAlign: 'right' }}>Total</th><th>ERP Document</th><th style={{ textAlign: 'center' }}>Status</th>{canWrite && <th style={{ textAlign: 'center' }}>Actions</th>}</tr></thead>
         <tbody>
           {list.length === 0 && <tr><td colSpan={8} className="coa-empty-row">{loading ? 'Loading…' : rows.length ? 'No orders match.' : channels.length ? 'No online orders yet — they appear here as they are synced.' : 'Connect a store first (Channels).'}</td></tr>}
-          {list.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map(o => (
+          {list.slice((page - 1) * pageSize, page * pageSize).map(o => (
             <tr key={o.id} style={{ cursor: 'pointer', ...(['Cancelled', 'Skipped'].includes(o.status) ? { opacity: 0.65 } : {}) }} onClick={() => setDetail(o)}>
               <td><div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><PlatformMark p={o.platform} size={22}/><div style={{ display: 'flex', flexDirection: 'column' }}><span className="coa-code">{o.orderNo}</span><small style={{ color: '#94a3b8' }}>{o.channelName}</small></div></div></td>
               <td style={{ fontSize: '0.8rem', color: '#475569', whiteSpace: 'nowrap' }}>{fmtDateTime(o.orderDate)}</td>
@@ -102,7 +107,7 @@ export default function OnlineOrders({ channels, channelId, setChannelId, canWri
         </tbody>
       </table>
     </div>
-    <Pagination page={page} total={totalPages} count={list.length} noun="order" onPage={setPage}/>
+    <Pagination pageSize={pageSize} onPageSize={setPageSize} page={page} total={totalPages} count={list.length} noun="order" onPage={setPage}/>
 
     {detail && (
       <Modal title={`${detail.channelName} · Order ${detail.orderNo}`} width={760} onClose={() => setDetail(null)} footer={<>
@@ -146,15 +151,18 @@ export default function OnlineOrders({ channels, channelId, setChannelId, canWri
     {refund && (
       <Modal title={`Refund / Return · ${refund.o.orderNo}`} width={560} zIndex={1050} onClose={() => !busy && setRefund(null)} footer={<>
         <button className="coa-btn-outline" onClick={() => setRefund(null)} disabled={busy}>Cancel</button>
-        <button className="coa-btn-danger" disabled={busy || !(Number(refund.amount) > 0)} onClick={() => void act(() => api.post<{ result: string }>(`/ecommerce/orders/${refund.o.id}/refund`, {
+        <button className="coa-btn-danger" disabled={busy} onClick={() => refundFe.validate({
+          amount: !(Number(refund.amount) > 0) ? 'Enter the refund amount.'
+            : Number(refund.amount) > refundLeft(refund.o) + 0.005 && `Only ${INR(refundLeft(refund.o))} is left to refund on this order.`,
+        }) && void act(() => api.post<{ result: string }>(`/ecommerce/orders/${refund.o.id}/refund`, {
           amount: Number(refund.amount), restock: refund.restock, note: refund.note,
           lines: Object.entries(refund.qty).map(([sku, qty]) => ({ sku, qty: Number(qty) || 0 })).filter(l => l.qty > 0),
         }), r => `${refund.o.orderNo}: ${(r as { result: string }).result}`)}>{busy ? 'Saving…' : 'Create Credit Note'}</button>
       </>}>
         <p className="trv-help" style={{ marginTop: 0 }}>For refunds the store didn't report (Flipkart returns, partial refunds made by hand). A credit note is raised against {refund.o.invoiceNo}; up to {INR(refundLeft(refund.o))} can still be refunded.</p>
         <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
-          <label>Refund Amount (₹, incl. GST)<input type="number" min={0} max={refundLeft(refund.o)} value={refund.amount} onChange={e => setRefund({ ...refund, amount: e.target.value })}/></label>
-          <label>Reason<input value={refund.note} onChange={e => setRefund({ ...refund, note: e.target.value })} placeholder="e.g. Returned — size issue"/></label>
+          <label>Refund Amount (₹, incl. GST) <span className="req">*</span><input className={refundFe.cls('amount')} type="number" min={0} max={refundLeft(refund.o)} value={refund.amount} onChange={e => setRefund({ ...refund, amount: e.target.value })}/><FieldError msg={refundFe.errors.amount}/></label>
+          <label>Reason<input maxLength={300} value={refund.note} onChange={e => setRefund({ ...refund, note: e.target.value })} placeholder="e.g. Returned — size issue"/></label>
           <div className="coa-form-full">
             <b style={{ fontSize: '0.78rem', color: '#334155' }}>Items returned</b>
             {refund.o.lines.filter(l => !l.shipping && l.sku).map(l => (

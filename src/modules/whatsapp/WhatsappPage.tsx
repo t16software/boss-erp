@@ -7,20 +7,18 @@
  *   Settings       connect the business number
  * Documents are sent from their own screens (Email dialog → WhatsApp tab).
  */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  MessageCircle, Megaphone, FileText, BellRing, Settings2, Search, Send, Paperclip, Bot, UserRound, CheckCircle2, Plus, Pencil, Trash2,
+  MessageCircle, FileText, BellRing, Settings2, Search, Send, Paperclip, Bot, UserRound, CheckCircle2, Plus, Pencil, Trash2,
   RefreshCw, Copy, AlertTriangle, Check, CheckCheck, Clock, XCircle, Upload, Sparkles, Ban, Info,
 } from 'lucide-react'
 import { api } from '../../services/api'
-import { Badge, Modal, Pagination, PAGE_SIZE, errMsg, fmtDateTime } from '../travel/travelUi'
+import { useFieldErrors, FieldError, isPhone } from '../shared/fieldErrors'
+import { Badge, Modal, Pagination, errMsg, fmtDateTime } from '../travel/travelUi'
+import PhoneInput from '../shared/PhoneInput'
+import { usePageSize, usePagedRows } from '../shared/tableUtils'
 
 export type WaTab = 'inbox' | 'campaigns' | 'templates' | 'notifications' | 'settings'
-const SECTIONS: { tab: WaTab; label: string; icon: ReactNode }[] = [
-  { tab: 'inbox', label: 'Inbox', icon: <MessageCircle size={13}/> }, { tab: 'campaigns', label: 'Campaigns', icon: <Megaphone size={13}/> },
-  { tab: 'templates', label: 'Templates', icon: <FileText size={13}/> }, { tab: 'notifications', label: 'Notifications', icon: <BellRing size={13}/> },
-  { tab: 'settings', label: 'Settings', icon: <Settings2 size={13}/> },
-]
 
 type Rule = { on: boolean; templateId: number | null; afterDays?: number; everyDays?: number; max?: number }
 type Settings = {
@@ -41,15 +39,10 @@ export default function WhatsappPage({ canWrite, canAdmin, activeTab, onTabChang
   const setTab = (t: WaTab) => { setOwnTab(t); onTabChange?.(t) }
   const [s, setS] = useState<Settings | null>(null)
   const [templates, setTemplates] = useState<Template[]>([])
-  const [waiting, setWaiting] = useState(0)
   const load = () => Promise.all([api.get<Settings>('/whatsapp/settings'), api.get<Template[]>('/whatsapp/templates')])
     .then(([x, t]) => { setS(x); setTemplates(t) }).catch(e => onError(errMsg(e, 'Could not load WhatsApp')))
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { void load() }, [])
-  useEffect(() => {
-    const f = () => api.get<{ waiting: number }>('/whatsapp/summary').then(r => setWaiting(r.waiting)).catch(() => {})
-    void f(); const id = setInterval(f, 30000); return () => clearInterval(id)
-  }, [])
   const ok = s?.status === 'Connected'
   // Not connected yet: start on Settings
   useEffect(() => { if (s && !ok && !activeTab && ownTab === 'inbox') setOwnTab('settings') }, [s]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -57,16 +50,7 @@ export default function WhatsappPage({ canWrite, canAdmin, activeTab, onTabChang
 
   return (
     <div className="coa-page">
-      <div className="coa-tab-nav" style={{ alignItems: 'center' }}>
-        {SECTIONS.map(x => (
-          <button key={x.tab} className={`coa-tab-btn${tab === x.tab ? ' active' : ''}`} onClick={() => setTab(x.tab)} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            {x.icon} {x.label}
-            {x.tab === 'inbox' && waiting > 0 && <span className="tab-count-badge tab-count-amber">{waiting}</span>}
-            {x.tab === 'templates' && templates.length > 0 && <span className="tab-count-badge tab-count-blue">{approved.length}/{templates.length}</span>}
-          </button>
-        ))}
-        {s && <span className={`wa-conn ${ok ? 'on' : ''}`}>{ok ? <><span className="wa-dot"/> {s.verifiedName || 'Connected'} · {s.displayPhone}</> : 'Not connected'}</span>}
-      </div>
+      <div className="wa-conn-row">{s && <span className={`wa-conn ${ok ? 'on' : ''}`}>{ok ? <><span className="wa-dot"/> {s.verifiedName || 'Connected'} · {s.displayPhone}</> : 'Not connected'}</span>}</div>
       {!s ? <p className="coa-empty-row">Loading…</p> : <>
         {!ok && tab !== 'settings' && <div className="ec-alert"><AlertTriangle size={15}/><span><b>WhatsApp is not connected.</b> {canAdmin ? 'Connect your business number in Settings.' : 'Ask an admin to connect it in Settings.'}</span>{canAdmin && <button className="coa-btn-outline" onClick={() => setTab('settings')}>Settings</button>}</div>}
         {tab === 'inbox' && <Inbox s={s} canWrite={canWrite} approved={approved} onError={onError} onSuccess={onSuccess}/>}
@@ -93,6 +77,7 @@ function Inbox({ s, canWrite, approved, onError, onSuccess }: { s: Settings; can
   const [tpl, setTpl] = useState<{ id: string; vars: string[] } | null>(null)
   const [busy, setBusy] = useState(false)
   const [newChat, setNewChat] = useState<{ phone: string; name: string; id: string; vars: string[] } | null>(null)
+  const tplFe = useFieldErrors(tpl), chatFe = useFieldErrors(newChat)
   const box = useRef<HTMLDivElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const loadList = () => api.get<Contact[]>(`/whatsapp/contacts?q=${encodeURIComponent(q)}&status=${status}`).then(setList).catch(e => onError(errMsg(e, 'Could not load chats')))
@@ -105,7 +90,10 @@ function Inbox({ s, canWrite, approved, onError, onSuccess }: { s: Settings; can
   const c = thread?.contact
   const act = async (fn: () => Promise<unknown>, msg = '') => { setBusy(true); try { await fn(); if (msg) onSuccess(msg); await loadList(); if (sel) await loadThread(sel) } catch (e) { onError(errMsg(e, 'Could not send')) } finally { setBusy(false) } }
   const t = approved.find(x => String(x.id) === tpl?.id)
-  const send = () => c && void act(async () => {
+  const send = () => c && ((!tpl && c.open) || tplFe.validate({
+    id:   !t && 'Choose a template.',
+    vars: !!t && !!tpl && tpl.vars.some(v => !v.trim()) && 'Fill in every template variable.',
+  })) && void act(async () => {
     if (tpl) { await api.post(`/whatsapp/contacts/${c.id}/send`, { templateId: Number(tpl.id), vars: tpl.vars }); setTpl(null) }
     else { await api.post(`/whatsapp/contacts/${c.id}/send`, { text }); setText('') }
   })
@@ -122,7 +110,7 @@ function Inbox({ s, canWrite, approved, onError, onSuccess }: { s: Settings; can
     <div className="cb-inbox wa-inbox">
       <div className="cb-list">
         <div className="cb-list-tools">
-          <div className="coa-search-wrap" style={{ flex: 1 }}><Search size={13} className="coa-search-icon"/><input className="coa-search" placeholder="Name or number…" value={q} onChange={e => setQ(e.target.value)}/></div>
+          <div className="coa-search-wrap" style={{ flex: 1 }}><Search size={13} className="coa-search-icon"/><input maxLength={100} className="coa-search" placeholder="Name or number…" value={q} onChange={e => setQ(e.target.value)}/></div>
           <select className="coa-filter-select" style={{ flex: '0 0 108px' }} value={status} onChange={e => setStatus(e.target.value)}><option value="">All</option><option value="Open">Open</option><option value="Bot">AI bot</option><option value="Closed">Closed</option></select>
           {canWrite && <button className="coa-btn-edit" title="New chat" onClick={() => setNewChat({ phone: '', name: '', id: '', vars: [] })}><Plus size={14}/></button>}
         </div>
@@ -172,17 +160,19 @@ function Inbox({ s, canWrite, approved, onError, onSuccess }: { s: Settings; can
                     {c.open && <button type="button" className="coa-btn-outline" onClick={() => setTpl(null)}>Free text</button>}
                   </div>
                   {t && <>
-                    <div className="wa-tpl-vars">{Array.from({ length: t.vars }, (_, i) => <input key={i} value={tpl!.vars[i] ?? ''} placeholder={`{{${i + 1}}}`} onChange={e => setTpl({ ...tpl!, vars: tpl!.vars.map((v, j) => j === i ? e.target.value : v) })}/>)}</div>
+                    <div className="wa-tpl-vars">{Array.from({ length: t.vars }, (_, i) => <input maxLength={255} key={i} value={tpl!.vars[i] ?? ''} placeholder={`{{${i + 1}}}`} onChange={e => setTpl({ ...tpl!, vars: tpl!.vars.map((v, j) => j === i ? e.target.value : v) })}/>)}</div>
+                    <FieldError msg={tplFe.errors.vars}/>
                     <div className="wa-tpl-preview">{preview(t.body, tpl!.vars)}</div>
                   </>}
-                  <div style={{ display: 'flex', justifyContent: 'flex-end' }}><button className="coa-btn-primary" disabled={busy || !t || tpl!.vars.some(v => !v.trim())} onClick={send}><Send size={13}/> Send Template</button></div>
+                  <FieldError msg={tplFe.errors.id}/>
+                  <div style={{ display: 'flex', justifyContent: 'flex-end' }}><button className="coa-btn-primary" disabled={busy} onClick={send}><Send size={13}/> Send Template</button></div>
                 </div>
               ) : (
                 <div className="cb-reply">
                   <button type="button" className="coa-btn-edit" title="Attach a file" onClick={() => fileRef.current?.click()}><Paperclip size={14}/></button>
                   <input ref={fileRef} type="file" hidden onChange={e => { const f = e.target.files?.[0]; if (f) pickFile(f); e.target.value = '' }}/>
                   <button type="button" className="coa-btn-edit" title="Use a template" onClick={() => setTpl({ id: '', vars: [] })}><FileText size={14}/></button>
-                  <textarea rows={2} value={text} onChange={e => setText(e.target.value)} placeholder="Type a message…" onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && text.trim()) { e.preventDefault(); send() } }}/>
+                  <textarea maxLength={4096} rows={2} value={text} onChange={e => setText(e.target.value)} placeholder="Type a message…" onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && text.trim()) { e.preventDefault(); send() } }}/>
                   <button className="coa-btn-primary" disabled={busy || !text.trim()} onClick={send}><Send size={14}/></button>
                 </div>
               )}
@@ -194,19 +184,24 @@ function Inbox({ s, canWrite, approved, onError, onSuccess }: { s: Settings; can
       {newChat && (
         <Modal title="New WhatsApp Chat" width={520} onClose={() => !busy && setNewChat(null)} footer={<>
           <button className="coa-btn-outline" onClick={() => setNewChat(null)} disabled={busy}>Cancel</button>
-          <button className="coa-btn-primary" disabled={busy || !newChat.phone || !newChat.id || newChat.vars.some(v => !v.trim())} onClick={() => void act(async () => {
+          <button className="coa-btn-primary" disabled={busy} onClick={() => chatFe.validate({
+            phone: !newChat.phone.trim() ? 'Enter the mobile number.' : !isPhone(newChat.phone.trim()) && 'Enter a 10-digit mobile number.',
+            id:    !newChat.id && 'Choose an approved template.',
+            vars:  newChat.vars.some(v => !v.trim()) && 'Fill in every template variable.',
+          }) && void act(async () => {
             const r = await api.post<{ id: number }>('/whatsapp/contacts', { phone: newChat.phone, name: newChat.name, templateId: Number(newChat.id), vars: newChat.vars })
             setNewChat(null); setSel(r.id)
           }, 'Message sent')}>{busy ? 'Sending…' : 'Send'}</button>
         </>}>
           <p className="trv-help" style={{ marginTop: 0 }}>WhatsApp only lets businesses start a conversation with an approved template. Once the customer replies you can chat freely for 24 hours.</p>
           <div className="coa-form-grid" style={{ gridTemplateColumns: '1fr 1fr' }}>
-            <label>Mobile number<input value={newChat.phone} onChange={e => setNewChat({ ...newChat, phone: e.target.value })} placeholder="98400 12345"/></label>
-            <label>Name<input value={newChat.name} onChange={e => setNewChat({ ...newChat, name: e.target.value, vars: newChat.vars.map((v, i) => i === 0 && (!v || v === newChat.name) ? e.target.value : v) })}/></label>
-            <label className="coa-form-full">Template<select value={newChat.id} onChange={e => { const x = approved.find(a => String(a.id) === e.target.value); setNewChat({ ...newChat, id: e.target.value, vars: x ? Array(x.vars).fill('').map((_, i) => i === 0 ? newChat.name : '') : [] }) }}>
-              <option value="">Choose…</option>{approved.filter(a => a.headerType !== 'DOCUMENT').map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
-            {newChat.vars.map((v, i) => <label key={i}>{`Variable {{${i + 1}}}`}<input value={v} onChange={e => setNewChat({ ...newChat, vars: newChat.vars.map((x, j) => j === i ? e.target.value : x) })}/></label>)}
+            <label>Mobile number <span className="req">*</span><PhoneInput className={chatFe.cls('phone')} value={newChat.phone} onChange={e => setNewChat({ ...newChat, phone: e.target.value })}/><FieldError msg={chatFe.errors.phone}/></label>
+            <label>Name<input maxLength={120} value={newChat.name} onChange={e => setNewChat({ ...newChat, name: e.target.value, vars: newChat.vars.map((v, i) => i === 0 && (!v || v === newChat.name) ? e.target.value : v) })}/></label>
+            <label className="coa-form-full">Template <span className="req">*</span><select className={chatFe.cls('id')} value={newChat.id} onChange={e => { const x = approved.find(a => String(a.id) === e.target.value); setNewChat({ ...newChat, id: e.target.value, vars: x ? Array(x.vars).fill('').map((_, i) => i === 0 ? newChat.name : '') : [] }) }}>
+              <option value="">Choose…</option>{approved.filter(a => a.headerType !== 'DOCUMENT').map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select><FieldError msg={chatFe.errors.id}/></label>
+            {newChat.vars.map((v, i) => <label key={i}>{`Variable {{${i + 1}}}`}<input maxLength={255} className={chatFe.errors.vars && !v.trim() ? 'input-error' : undefined} value={v} onChange={e => setNewChat({ ...newChat, vars: newChat.vars.map((x, j) => j === i ? e.target.value : x) })}/></label>)}
           </div>
+          <FieldError msg={chatFe.errors.vars}/>
           {(() => { const a = approved.find(x => String(x.id) === newChat.id); return a ? <div className="wa-tpl-preview" style={{ marginTop: 10 }}>{preview(a.body, newChat.vars)}</div> : null })()}
         </Modal>
       )}
@@ -217,6 +212,7 @@ function Inbox({ s, canWrite, approved, onError, onSuccess }: { s: Settings; can
 // ── Campaigns ─────────────────────────────────────────────────────────────────
 type VarMap = { kind: 'field' | 'text'; value: string }
 function Campaigns({ canWrite, approved, connected, onError, onSuccess }: { canWrite: boolean; approved: Template[]; connected: boolean; onError: (m: string) => void; onSuccess: (m: string) => void }) {
+  const [pageSize, setPageSize] = usePageSize()
   const [rows, setRows] = useState<Campaign[]>([])
   const [page, setPage] = useState(1)
   const load = () => api.get<Campaign[]>('/whatsapp/campaigns').then(setRows).catch(e => onError(errMsg(e, 'Could not load campaigns')))
@@ -226,6 +222,7 @@ function Campaigns({ canWrite, approved, connected, onError, onSuccess }: { canW
   const [groups, setGroups] = useState<{ name: string; n: number }[]>([])
   const [preview, setPreview] = useState<{ count: number; invalid: number; optedOut: number; sample: { waId: string; name: string; vars: string[] }[] } | null>(null)
   const [busy, setBusy] = useState(false)
+  const campFe = useFieldErrors(form)
   const [view, setView] = useState<Campaign | null>(null)
   const [recips, setRecips] = useState<{ waId: string; name: string; sendStatus: string; error: string; delivery: string | null; deliveryError: string | null }[]>([])
   useEffect(() => { if (form && !groups.length) api.get<{ name: string; n: number }[]>('/whatsapp/campaigns/groups').then(setGroups).catch(() => {}) }, [form]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -250,7 +247,7 @@ function Campaigns({ canWrite, approved, connected, onError, onSuccess }: { canW
         <thead><tr><th>Campaign</th><th>Template</th><th style={{ textAlign: 'right' }}>Recipients</th><th style={{ textAlign: 'right' }}>Delivered</th><th style={{ textAlign: 'right' }}>Read</th><th style={{ textAlign: 'right' }}>Failed</th><th style={{ textAlign: 'center' }}>Status</th>{canWrite && <th style={{ textAlign: 'center' }}>Actions</th>}</tr></thead>
         <tbody>
           {rows.length === 0 && <tr><td colSpan={8} className="coa-empty-row">No campaigns yet.</td></tr>}
-          {rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map(c => (
+          {rows.slice((page - 1) * pageSize, page * pageSize).map(c => (
             <tr key={c.id} style={{ cursor: 'pointer' }} onClick={() => { setView(c); setRecips([]); void api.get<typeof recips>(`/whatsapp/campaigns/${c.id}/recipients`).then(setRecips).catch(() => {}) }}>
               <td><b>{c.name}</b><div style={{ fontSize: '0.72rem', color: '#94a3b8' }}>{c.createdBy} · {fmtDateTime(c.createdAt)}{c.status === 'Scheduled' && c.scheduledAt ? ` · for ${fmtDateTime(c.scheduledAt)}` : ''}</div></td>
               <td style={{ fontSize: '0.8rem' }}>{c.templateName}</td>
@@ -269,41 +266,53 @@ function Campaigns({ canWrite, approved, connected, onError, onSuccess }: { canW
         </tbody>
       </table>
     </div>
-    <Pagination page={page} total={Math.max(1, Math.ceil(rows.length / PAGE_SIZE))} count={rows.length} noun="campaign" onPage={setPage}/>
+    <Pagination pageSize={pageSize} onPageSize={setPageSize} page={page} total={Math.max(1, Math.ceil(rows.length / pageSize))} count={rows.length} noun="campaign" onPage={setPage}/>
 
     {form && (
       <Modal title="New Campaign" width={760} expandable onClose={() => !busy && setForm(null)} footer={<>
         <button className="coa-btn-outline" onClick={() => setForm(null)} disabled={busy}>Cancel</button>
-        <button className="coa-btn-primary" disabled={busy || !form.name.trim() || !tp || !form.consent || !preview?.count || form.vars.length < (tp?.vars ?? 0) || form.vars.some(v => !v.value)}
-          onClick={() => void act(async () => {
+        <button className="coa-btn-primary" disabled={busy}
+          onClick={() => campFe.validate({
+            name:       !form.name.trim() && 'Campaign name is required.',
+            templateId: !tp && 'Choose an approved template.',
+            audience:   form.audience.type === 'group' && !form.audience.group ? 'Choose a customer group.'
+              : form.audience.type === 'list' && !form.audience.list.trim() ? 'Paste at least one contact.'
+              : !!tp && !preview?.count && 'No contacts will receive this — check who it is sent to.',
+            vars:       !!tp && (form.vars.length < tp.vars || form.vars.some(v => !v.value)) && 'Fill in every template variable.',
+            at:         form.when === 'later' && !form.at && 'Choose when to send.',
+            consent:    !form.consent && 'Confirm these contacts agreed to receive WhatsApp messages.',
+          }) && void act(async () => {
             await api.post('/whatsapp/campaigns', { name: form.name, templateId: Number(form.templateId), audience: form.audience, variables: form.vars, consent: form.consent, sendNow: form.when === 'now', scheduleAt: form.when === 'later' && form.at ? new Date(form.at).toISOString() : null })
             setForm(null)
           }, form.when === 'now' ? `Sending to ${preview?.count} contacts` : form.when === 'later' ? 'Campaign scheduled' : 'Saved as draft')}>
           {busy ? 'Saving…' : form.when === 'now' ? `Send to ${preview?.count ?? 0}` : form.when === 'later' ? 'Schedule' : 'Save Draft'}</button>
       </>}>
         <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
-          <label>Campaign Name<input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="Diwali offer 2026"/></label>
-          <label>Template<select value={form.templateId} onChange={e => { const x = approved.find(a => String(a.id) === e.target.value); setForm({ ...form, templateId: e.target.value, vars: x ? Array.from({ length: x.vars }, (_, i) => (i === 0 ? { kind: 'field', value: 'name' } : { kind: 'text', value: '' })) : [] }) }}>
-            <option value="">Choose an approved template…</option>{approved.filter(a => a.headerType !== 'DOCUMENT').map(a => <option key={a.id} value={a.id}>{a.name} · {a.category.toLowerCase()}</option>)}</select></label>
+          <label>Campaign Name <span className="req">*</span><input maxLength={120} className={campFe.cls('name')} value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="Diwali offer 2026"/><FieldError msg={campFe.errors.name}/></label>
+          <label>Template <span className="req">*</span><select className={campFe.cls('templateId')} value={form.templateId} onChange={e => { const x = approved.find(a => String(a.id) === e.target.value); setForm({ ...form, templateId: e.target.value, vars: x ? Array.from({ length: x.vars }, (_, i) => (i === 0 ? { kind: 'field', value: 'name' } : { kind: 'text', value: '' })) : [] }) }}>
+            <option value="">Choose an approved template…</option>{approved.filter(a => a.headerType !== 'DOCUMENT').map(a => <option key={a.id} value={a.id}>{a.name} · {a.category.toLowerCase()}</option>)}</select><FieldError msg={campFe.errors.templateId}/></label>
           <label>Send To<select value={form.audience.type} onChange={e => setForm({ ...form, audience: { ...form.audience, type: e.target.value as typeof form.audience.type } })}>
             <option value="customers">All customers with a phone</option><option value="group">A customer group</option><option value="leads">CRM leads (open)</option><option value="list">Paste a list</option></select></label>
           {form.audience.type === 'group' ? <label>Group<select value={form.audience.group} onChange={e => setForm({ ...form, audience: { ...form.audience, group: e.target.value } })}><option value="">Choose…</option>{groups.map(g => <option key={g.name} value={g.name}>{g.name} ({g.n})</option>)}</select></label> : <span/>}
-          {form.audience.type === 'list' && <label className="coa-form-full">Contacts — one per line: <i>phone, name, extra, extra</i><textarea rows={5} value={form.audience.list} onChange={e => setForm({ ...form, audience: { ...form.audience, list: e.target.value } })} placeholder={'9840012345, Ravi\n+971501234567, Fatima'}/></label>}
+          {form.audience.type === 'list' && <label className="coa-form-full">Contacts — one per line: <i>phone, name, extra, extra</i><textarea maxLength={2000} rows={5} value={form.audience.list} onChange={e => setForm({ ...form, audience: { ...form.audience, list: e.target.value } })} placeholder={'9840012345, Ravi\n+971501234567, Fatima'}/></label>}
           {tp && <div className="coa-form-full wa-camp-vars">
             <b>Template variables</b>
             {form.vars.map((v, i) => (
               <div key={i} className="wa-camp-var"><span>{`{{${i + 1}}}`}</span>
                 <select value={v.kind === 'text' ? '__text' : v.value} onChange={e => setForm({ ...form, vars: form.vars.map((x, j) => j === i ? (e.target.value === '__text' ? { kind: 'text', value: '' } : { kind: 'field', value: e.target.value }) : x) })}>
                   {FIELDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}<option value="__text">Same text for everyone…</option></select>
-                {v.kind === 'text' && <input value={v.value} placeholder="e.g. Diwali" onChange={e => setForm({ ...form, vars: form.vars.map((x, j) => j === i ? { kind: 'text', value: e.target.value } : x) })}/>}
+                {v.kind === 'text' && <input maxLength={15} value={v.value} placeholder="e.g. Diwali" onChange={e => setForm({ ...form, vars: form.vars.map((x, j) => j === i ? { kind: 'text', value: e.target.value } : x) })}/>}
               </div>
             ))}
+            <FieldError msg={campFe.errors.vars}/>
             {preview?.sample[0] && <div className="wa-tpl-preview">{tp.body.replace(/\{\{(\d+)\}\}/g, (_, k) => preview.sample[0].vars[Number(k) - 1] ?? '')}</div>}
           </div>}
           <div className="coa-form-full wa-audience">{preview ? <><b>{preview.count.toLocaleString('en-IN')}</b> contacts will receive it{preview.invalid ? ` · ${preview.invalid} invalid numbers skipped` : ''}{preview.optedOut ? ` · ${preview.optedOut} opted out` : ''}</> : 'Counting…'}</div>
+          {campFe.errors.audience && <span className="coa-form-full"><FieldError msg={campFe.errors.audience}/></span>}
           <label>When<select value={form.when} onChange={e => setForm({ ...form, when: e.target.value as typeof form.when })}><option value="now">Send now</option><option value="later">Schedule</option><option value="draft">Save as draft</option></select></label>
-          {form.when === 'later' ? <label>Send At<input type="datetime-local" value={form.at} onChange={e => setForm({ ...form, at: e.target.value })}/></label> : <span/>}
+          {form.when === 'later' ? <label>Send At <span className="req">*</span><input className={campFe.cls('at')} type="datetime-local" value={form.at} onChange={e => setForm({ ...form, at: e.target.value })}/><FieldError msg={campFe.errors.at}/></label> : <span/>}
           <label className="trv-check coa-form-full"><input type="checkbox" checked={form.consent} onChange={e => setForm({ ...form, consent: e.target.checked })}/> These contacts agreed to receive WhatsApp messages from us (Meta policy). Anyone who replies STOP is left out automatically.</label>
+          {campFe.errors.consent && <span className="coa-form-full"><FieldError msg={campFe.errors.consent}/></span>}
         </div>
       </Modal>
     )}
@@ -335,6 +344,8 @@ function Templates({ list, reload, canAdmin, connected, onError, onSuccess }: { 
   const run = async (k: string, fn: () => Promise<string>) => { setBusy(k); try { onSuccess(await fn()); await reload() } catch (e) { onError(errMsg(e, 'Something went wrong')) } finally { setBusy('') } }
   const vars = form ? Math.max(0, ...[...form.body.matchAll(/\{\{(\d+)\}\}/g)].map(m => Number(m[1]))) : 0
   const editable = (t: { status: string }) => ['DRAFT', 'REJECTED'].includes(t.status)
+  const { paged: pagedTpl, pager: pagerTpl } = usePagedRows(list, 'template')
+
   return (<>
     <div className="coa-toolbar">
       <p className="trv-help" style={{ flex: 1, margin: 0 }}>WhatsApp needs a Meta-approved template to message a customer who hasn't written in 24 hours — for notifications, documents and campaigns. Approval usually takes minutes, sometimes up to a day.</p>
@@ -349,7 +360,7 @@ function Templates({ list, reload, canAdmin, connected, onError, onSuccess }: { 
         <thead><tr><th>Template</th><th>Message</th><th>Used For</th><th style={{ textAlign: 'center' }}>Status</th>{canAdmin && <th style={{ textAlign: 'center' }}>Actions</th>}</tr></thead>
         <tbody>
           {list.length === 0 && <tr><td colSpan={5} className="coa-empty-row">No templates yet — click “Add Starter Templates” for invoice, reminder, receipt, dispatch, booking and document messages.</td></tr>}
-          {list.map(t => (
+          {pagedTpl.map(t => (
             <tr key={t.id}>
               <td><span className="coa-code">{t.name}</span><div style={{ fontSize: '0.72rem', color: '#94a3b8' }}>{t.language} · {t.category.toLowerCase()}{t.headerType === 'DOCUMENT' ? ' · with PDF' : ''}</div></td>
               <td style={{ fontSize: '0.78rem', color: '#334155', maxWidth: 420 }}><div className="cb-clip">{t.body}</div>{t.rejectedReason && <div style={{ color: '#b91c1c' }}>Rejected: {t.rejectedReason}</div>}</td>
@@ -365,6 +376,7 @@ function Templates({ list, reload, canAdmin, connected, onError, onSuccess }: { 
         </tbody>
       </table>
     </div>
+    {pagerTpl}
 
     {form && (
       <Modal title={form.id ? `Edit ${form.name}` : 'New Template'} width={760} expandable onClose={() => !busy && setForm(null)} footer={<>
@@ -377,7 +389,7 @@ function Templates({ list, reload, canAdmin, connected, onError, onSuccess }: { 
       </>}>
         <div className="wa-tform">
           <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
-            <label>Name <small style={{ fontWeight: 400, color: '#94a3b8' }}>lowercase_with_underscores</small><input value={form.name} disabled={form.status === 'REJECTED'} onChange={e => setForm({ ...form, name: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_') })} placeholder="invoice_ready"/></label>
+            <label>Name <small style={{ fontWeight: 400, color: '#94a3b8' }}>lowercase_with_underscores</small><input maxLength={120} value={form.name} disabled={form.status === 'REJECTED'} onChange={e => setForm({ ...form, name: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_') })} placeholder="invoice_ready"/></label>
             <label>Language<select value={form.language} onChange={e => setForm({ ...form, language: e.target.value })}>{[['en', 'English'], ['en_US', 'English (US)'], ['hi', 'Hindi'], ['ta', 'Tamil'], ['te', 'Telugu'], ['kn', 'Kannada'], ['ml', 'Malayalam'], ['mr', 'Marathi'], ['gu', 'Gujarati'], ['bn', 'Bengali'], ['ar', 'Arabic']].map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
             <label>Category<select value={form.category} onChange={e => setForm({ ...form, category: e.target.value })}><option value="UTILITY">Utility — invoices, receipts, updates</option><option value="MARKETING">Marketing — offers, campaigns</option></select></label>
             <label>Used For<select value={form.purpose} onChange={e => setForm({ ...form, purpose: e.target.value })}>{Object.entries(PURPOSE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
@@ -386,7 +398,7 @@ function Templates({ list, reload, canAdmin, connected, onError, onSuccess }: { 
             <label className="coa-form-full">Message <small style={{ fontWeight: 400, color: '#94a3b8' }}>use {'{{1}}'}, {'{{2}}'} … for values filled in when sending</small>
               <textarea rows={5} maxLength={1024} value={form.body} onChange={e => setForm({ ...form, body: e.target.value })} placeholder={'Hi {{1}}, your invoice {{2}} for ₹{{3}} is ready.'}/></label>
             {vars > 0 && <div className="coa-form-full wa-camp-vars"><b>Example values (Meta reviews these)</b>
-              {Array.from({ length: vars }, (_, i) => <div key={i} className="wa-camp-var"><span>{`{{${i + 1}}}`}</span><input value={form.examples[i] ?? ''} onChange={e => { const ex = [...form.examples]; ex[i] = e.target.value; setForm({ ...form, examples: ex }) }} placeholder={['Ravi', 'SINV-0012', '12,500.00', '10-12-2026'][i] ?? 'example'}/></div>)}
+              {Array.from({ length: vars }, (_, i) => <div key={i} className="wa-camp-var"><span>{`{{${i + 1}}}`}</span><input maxLength={255} value={form.examples[i] ?? ''} onChange={e => { const ex = [...form.examples]; ex[i] = e.target.value; setForm({ ...form, examples: ex }) }} placeholder={['Ravi', 'SINV-0012', '12,500.00', '10-12-2026'][i] ?? 'example'}/></div>)}
             </div>}
             <label className="coa-form-full">Footer <small style={{ fontWeight: 400, color: '#94a3b8' }}>optional, 60 characters</small><input maxLength={60} value={form.footer} onChange={e => setForm({ ...form, footer: e.target.value })}/></label>
           </div>
@@ -479,12 +491,12 @@ function Connect({ s, canAdmin, onSaved, onError, onSuccess }: { s: Settings; ca
           {s.status === 'Connected' && <div className="wa-ok"><CheckCircle2 size={16}/><div><b>{s.verifiedName}</b> · {s.displayPhone}<small>Quality: {s.quality || 'unknown'} · Cloud API</small></div></div>}
           {s.status === 'Error' && <div className="ec-err"><AlertTriangle size={13}/> {s.lastError}</div>}
           <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
-            <label>Phone number ID<input value={f.phoneNumberId} disabled={!canAdmin} onChange={e => setF({ ...f, phoneNumberId: e.target.value })} placeholder="1234567890123456"/></label>
-            <label>WhatsApp Business Account ID<input value={f.wabaId} disabled={!canAdmin} onChange={e => setF({ ...f, wabaId: e.target.value })} placeholder="1029384756473829"/></label>
-            <label>App ID<input value={f.appId} disabled={!canAdmin} onChange={e => setF({ ...f, appId: e.target.value })}/></label>
-            <label>Default country code<div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>+<input value={f.countryCode} disabled={!canAdmin} onChange={e => setF({ ...f, countryCode: e.target.value.replace(/\D/g, '') })} style={{ width: 70 }}/><small style={{ color: '#94a3b8' }}>for numbers saved without it</small></div></label>
-            <label className="coa-form-full">Permanent access token<input type="password" autoComplete="off" value={f.accessToken} disabled={!canAdmin} onChange={e => setF({ ...f, accessToken: e.target.value })} placeholder={s.accessTokenSet ? '•••••••• saved — leave blank to keep' : 'EAAG…'}/></label>
-            <label className="coa-form-full">App secret<input type="password" autoComplete="off" value={f.appSecret} disabled={!canAdmin} onChange={e => setF({ ...f, appSecret: e.target.value })} placeholder={s.appSecretSet ? '•••••••• saved — leave blank to keep' : 'verifies messages really come from Meta'}/></label>
+            <label>Phone number ID<input maxLength={40} value={f.phoneNumberId} disabled={!canAdmin} onChange={e => setF({ ...f, phoneNumberId: e.target.value })} placeholder="1234567890123456"/></label>
+            <label>WhatsApp Business Account ID<input maxLength={40} value={f.wabaId} disabled={!canAdmin} onChange={e => setF({ ...f, wabaId: e.target.value })} placeholder="1029384756473829"/></label>
+            <label>App ID<input maxLength={40} value={f.appId} disabled={!canAdmin} onChange={e => setF({ ...f, appId: e.target.value })}/></label>
+            <label>Default country code<div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>+<input maxLength={4} value={f.countryCode} disabled={!canAdmin} onChange={e => setF({ ...f, countryCode: e.target.value.replace(/\D/g, '') })} style={{ width: 70 }}/><small style={{ color: '#94a3b8' }}>for numbers saved without it</small></div></label>
+            <label className="coa-form-full">Permanent access token<input maxLength={2000} type="password" autoComplete="off" value={f.accessToken} disabled={!canAdmin} onChange={e => setF({ ...f, accessToken: e.target.value })} placeholder={s.accessTokenSet ? '•••••••• saved — leave blank to keep' : 'EAAG…'}/></label>
+            <label className="coa-form-full">App secret<input maxLength={200} type="password" autoComplete="off" value={f.appSecret} disabled={!canAdmin} onChange={e => setF({ ...f, appSecret: e.target.value })} placeholder={s.appSecretSet ? '•••••••• saved — leave blank to keep' : 'verifies messages really come from Meta'}/></label>
             {s.chatbotInstalled && <label className="trv-check coa-form-full"><input type="checkbox" checked={f.botOn} disabled={!canAdmin} onChange={e => setF({ ...f, botOn: e.target.checked })}/> <Bot size={13}/> Let the AI Chatbot answer new chats first (staff can take over any time)</label>}
           </div>
           {canAdmin && <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
@@ -507,7 +519,7 @@ function Connect({ s, canAdmin, onSaved, onError, onSuccess }: { s: Settings; ca
           <b className="cb-h">Send a test message</b>
           <p className="trv-help" style={{ margin: 0 }}>Uses Meta's built-in <i>hello_world</i> template (English US). A test number from Meta can only message numbers added under API Setup → To.</p>
           <div style={{ display: 'flex', gap: 6 }}>
-            <input className="coa-search" style={{ flex: 1 }} value={to} onChange={e => setTo(e.target.value)} placeholder="98400 12345"/>
+            <input maxLength={30} className="coa-search" style={{ flex: 1 }} value={to} onChange={e => setTo(e.target.value)} placeholder="98400 12345"/>
             <button className="coa-btn-outline" disabled={!canAdmin || !!busy || s.status !== 'Connected' || !to} onClick={() => { setBusy('test'); void api.post('/whatsapp/settings/test', { to }).then(() => onSuccess('Test message sent — check WhatsApp')).catch(e => onError(errMsg(e, 'Could not send'))).finally(() => setBusy('')) }}>{busy === 'test' ? 'Sending…' : 'Send'}</button>
           </div>
         </div>

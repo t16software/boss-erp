@@ -24,3 +24,4 @@ html, body {
 .err-boundary details { font-size: 0.8rem; color: #64748b; }
 .err-boundary pre { white-space: pre-wrap; word-break: break-word; background: #f8fafc; padding: 8px; border-radius: 6px; }
 
+.err-boundary.err-boundary--page { min-height: var(--list-table-min, 320px); background: transparent; padding: 16px 0; }

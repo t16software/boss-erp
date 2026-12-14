@@ -58,24 +58,3 @@ export function useBusinessControl() {
   const open = (i: BcItem) => { if (i.tab) onSettingsTabChange(i.tab); onModuleChange(i.module) }
   return { isActive, isEnabled, open, inBusinessControl: BC_MODULES.includes(effectiveModule) }
 }
-
-/** Tab bar at the top of every Business Control page (hidden in Workspace mode, where the sidebar lists them) */
-export function BusinessControlTabs() {
-  const { isActive, isEnabled, open } = useBusinessControl()
-  const groups = BC_GROUPS.map(g => ({ ...g, items: g.items.filter(isEnabled) })).filter(g => g.items.length)
-  return (
-    <div className="coa-tab-nav bc-tab-nav" role="tablist" aria-label="Business Control">
-      {groups.map((g, gi) => (
-        <div key={g.label} className="bc-tab-group" role="presentation">
-          {gi > 0 && <span className="bc-tab-sep" aria-hidden/>}
-          {g.items.map(i => (
-            <button key={i.id} type="button" role="tab" aria-selected={isActive(i)}
-              className={`coa-tab-btn${isActive(i) ? ' active' : ''}`} onClick={() => open(i)}>
-              {i.label}
-            </button>
-          ))}
-        </div>
-      ))}
-    </div>
-  )
-}
