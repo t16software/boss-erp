@@ -747,22 +747,30 @@ export default function POSPage({
                 const cat     = tenantCategories.find(c => c.id === p.categoryId)
                 const inCart  = cartItems.find(i => i.productId === p.id)
                 const noStock = p.type !== 'Service' && p.stockQty <= 0
+                const isService = p.type === 'Service'
+                const low = !noStock && !isService && p.stockQty <= p.reorderLevel
+                const initials = p.name.trim().split(/\s+/).slice(0, 2).map(w => w[0]?.toUpperCase() ?? '').join('') || '?'
                 return (
                   <button key={p.id}
                     className={`pos-product-card${noStock ? ' out-of-stock' : ''}${inCart ? ' in-cart' : ''}`}
+                    style={{ '--cat': cat?.color ?? 'var(--bp)' } as React.CSSProperties}
                     onClick={() => !noStock && addToCart(p)} disabled={noStock || !canWrite}
-                    title={noStock ? 'Out of stock' : p.name}
+                    title={noStock ? `${p.name} — out of stock` : `Add ${p.name}`}
+                    aria-label={`${p.name}, ${fmtCurrency(p.sellingPrice)}${inCart ? `, ${inCart.qty} in cart` : ''}${noStock ? ', out of stock' : ''}`}
                   >
-                    <div className="pos-product-name">
-                      {cat && <span className="pos-product-cat-dot" style={{ background: cat.color ?? 'var(--bp)' }}/>}
-                      <span className="pos-product-name-text">{p.name}</span>
+                    <div className="pos-pc-head">
+                      <span className="pos-pc-avatar" aria-hidden>{initials}</span>
+                      <span className="pos-pc-cat">{cat?.name ?? (isService ? 'Service' : 'Product')}</span>
+                      {inCart && <span className="pos-pc-qty" aria-hidden>×{inCart.qty}</span>}
                     </div>
-                    <div className="pos-product-code">{p.code}</div>
-                    <div className="pos-product-price"><Rs n={p.sellingPrice} size={13}/></div>
-                    <div className={`pos-product-stock${noStock ? ' zero' : p.type !== 'Service' && p.stockQty <= p.reorderLevel ? ' low' : ''}`}>
-                      {noStock ? 'Out of stock' : p.type === 'Service' ? 'Service' : `Stock: ${p.stockQty} ${p.unit}`}
+                    <div className="pos-pc-name">{p.name}</div>
+                    <div className="pos-pc-code">{p.code}{p.unit ? ` · ${p.unit}` : ''}</div>
+                    <div className="pos-pc-foot">
+                      <span className="pos-pc-price"><Rs n={p.sellingPrice}/></span>
+                      <span className={`pos-pc-stock${noStock ? ' zero' : low ? ' low' : isService ? ' service' : ''}`}>
+                        {noStock ? 'Out of stock' : isService ? 'Service' : low ? `Low · ${p.stockQty}` : `${p.stockQty} in stock`}
+                      </span>
                     </div>
-                    {inCart && <div className="pos-product-in-cart-badge">{inCart.qty}</div>}
                   </button>
                 )
               })}

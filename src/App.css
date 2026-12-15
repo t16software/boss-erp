@@ -5986,69 +5986,91 @@ input.input-error:focus, select.input-error:focus, textarea.input-error:focus {
 /* Product grid */
 .pos-product-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-  gap: 0.7rem; padding: 0.8rem 1rem;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 0.75rem; padding: 0.85rem 1rem;
   overflow-y: auto; flex: 1; align-content: start;
 }
 .pos-empty-products {
   grid-column: 1 / -1; text-align: center;
   color: #94a3b8; font-size: 0.85rem; margin-top: 2rem;
 }
+/* Product card: initials tile tinted by category, name (2 lines kept), code · unit, price + stock chip.
+   --cat is the product's category colour (set inline). */
 .pos-product-card {
-  position: relative; display: flex; flex-direction: column;
-  border: 1.5px solid #e2e8f0; border-radius: 10px; background: #fff;
-  cursor: pointer; text-align: left; overflow: hidden;
-  padding: 0.8rem 0 0.75rem; min-height: 90px;
-  transition: background 0.12s, border-color 0.12s;
+  --cat: var(--bp);
+  position: relative; display: flex; flex-direction: column; gap: 0.35rem;
+  min-width: 0; min-height: 148px; padding: 0.7rem 0.75rem 0.65rem;
+  border: 1.5px solid color-mix(in srgb, var(--cat) 22%, #e2e8f0); border-radius: 12px;
+  /* soft tint of the category colour, stronger at the top */
+  background: linear-gradient(180deg, color-mix(in srgb, var(--cat) 12%, #fff) 0%, color-mix(in srgb, var(--cat) 4%, #fff) 100%);
+  text-align: left; cursor: pointer; font: inherit; color: inherit;
+  align-items: stretch; justify-content: flex-start;   /* not the app-wide centred button layout */
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  transition: border-color 0.14s, box-shadow 0.14s, transform 0.14s, background 0.14s;
 }
 .pos-product-card:hover:not(:disabled) {
-  background: #f1f5f9;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--cat) 18%, #fff) 0%, color-mix(in srgb, var(--cat) 7%, #fff) 100%);
+  border-color: color-mix(in srgb, var(--cat) 55%, #e2e8f0);
+  box-shadow: 0 6px 16px -6px color-mix(in srgb, var(--cat) 35%, transparent);
+  transform: translateY(-2px);
 }
+.pos-product-card:active:not(:disabled) { transform: translateY(0) scale(0.98); }
+.pos-product-card:focus-visible { outline: 2px solid var(--bp); outline-offset: 2px; }
 .pos-product-card.in-cart {
   border-color: var(--bp);
-  background: #f0f7ff;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--bp) 14%, #fff) 0%, color-mix(in srgb, var(--bp) 5%, #fff) 100%);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--bp) 14%, transparent);
 }
-.pos-product-card.in-cart:hover:not(:disabled) {
-  background: #e0effe;
-}
-.pos-product-card.out-of-stock { opacity: 0.45; cursor: not-allowed; }
-.pos-product-card:disabled      { opacity: 0.45; cursor: not-allowed; }
+.pos-product-card:disabled { cursor: not-allowed; opacity: 1; }   /* readable; out-of-stock styling below */
+.pos-product-card.out-of-stock { background: #f1f5f9; border-color: #cbd5e1; border-style: dashed; }
+.pos-product-card.out-of-stock .pos-pc-avatar { filter: grayscale(1); opacity: 0.55; }
+.pos-product-card.out-of-stock .pos-pc-name,
+.pos-product-card.out-of-stock .pos-pc-price { color: #94a3b8; }
 
-/* text content */
-.pos-product-name {
-  font-size: 0.82rem; font-weight: 700; color: #1e293b;
-  padding: 0 0.65rem; line-height: 1.3;
-  display: flex; align-items: flex-start; gap: 5px;
+/* head: initials tile · category · quantity in cart */
+.pos-pc-head { display: flex; align-items: center; gap: 0.45rem; min-width: 0; }
+.pos-pc-avatar {
+  flex-shrink: 0; width: 34px; height: 34px; border-radius: 10px;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 0.78rem; font-weight: 800; letter-spacing: 0.02em;
+  color: #fff; background: var(--cat);
+  box-shadow: 0 3px 8px -3px color-mix(in srgb, var(--cat) 60%, transparent);
 }
-.pos-product-cat-dot {
-  flex-shrink: 0; width: 8px; height: 8px;
-  border-radius: 50%; margin-top: 3px;
-  display: inline-block;
+.pos-pc-cat {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 0.66rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em;
+  color: color-mix(in srgb, var(--cat) 75%, #475569);
 }
-.pos-product-name-text {
-  display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2;
-  -webkit-box-orient: vertical; overflow: hidden;
+.pos-pc-qty {
+  flex-shrink: 0; min-width: 26px; height: 22px; padding: 0 7px; border-radius: 999px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--bp); color: #fff; font-size: 0.72rem; font-weight: 800;
+  box-shadow: 0 2px 6px -2px color-mix(in srgb, var(--bp) 60%, transparent);
 }
-.pos-product-code  { font-size: 0.67rem; color: #b0bac7; padding: 0.12rem 0.65rem 0; letter-spacing:.02em; }
-.pos-product-price {
-  font-size: 1rem; font-weight: 800; color: #1e293b;
-  padding: 0.4rem 0.65rem 0; letter-spacing: -0.01em;
-}
-.pos-product-stock {
-  font-size: 0.66rem; color: #94a3b8; padding: 0.18rem 0.65rem 0;
-  display: flex; align-items: center; gap: 3px;
-}
-.pos-product-stock.low  { color: #f59e0b; font-weight: 600; }
-.pos-product-stock.zero { color: #ef4444; font-weight: 600; }
 
-/* in-cart qty badge */
-.pos-product-in-cart-badge {
-  position: absolute; top: 8px; right: 8px;
-  min-width: 20px; height: 20px; border-radius: 10px;
-  background: var(--bp); color: #fff;
-  font-size: 0.65rem; font-weight: 700; padding: 0 5px;
-  display: flex; align-items: center; justify-content: center;
+/* name always takes two lines' room, so prices line up across a row */
+.pos-pc-name {
+  font-size: 0.84rem; font-weight: 700; color: #1e293b; line-height: 1.3;
+  min-height: calc(0.84rem * 1.3 * 2);
+  display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  overflow-wrap: anywhere;
 }
+.pos-pc-code { font-size: 0.68rem; color: #94a3b8; letter-spacing: 0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* foot: price + stock chip, pinned to the bottom */
+.pos-pc-foot {
+  margin-top: auto; padding-top: 0.45rem; border-top: 1px dashed color-mix(in srgb, var(--cat) 25%, #e2e8f0);
+  display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; flex-wrap: wrap;
+}
+.pos-pc-price { font-size: 1rem; font-weight: 800; color: #0f172a; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pos-pc-price .pos-amt { font: inherit; color: inherit; }
+.pos-pc-stock {
+  font-size: 0.64rem; font-weight: 700; white-space: nowrap;
+  padding: 2px 7px; border-radius: 999px; background: #ecfdf5; color: #047857;
+}
+.pos-pc-stock.low     { background: #fffbeb; color: #b45309; }
+.pos-pc-stock.zero    { background: #fef2f2; color: #dc2626; }
+.pos-pc-stock.service { background: #eef2ff; color: #4f46e5; }
 
 /* ── Right panel ────────────────────────────────────────────────────────── */
 .pos-right {
@@ -7812,8 +7834,9 @@ kbd {
 
 
 /* Pipeline board */
-/* Every stage column has the same height (device-based, like list tables); deals scroll inside a column */
-.crm-board { --crm-col-h: var(--list-table-min, clamp(240px, calc(100dvh - 22rem), 720px)); display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 0.75rem; align-items: stretch; }
+/* Every stage column has the same height: room for 5 deal cards (a card with title, contact and value is
+   6rem / 96px; 0.5rem gaps; 0.55rem padding top and bottom). More deals scroll inside the column. */
+.crm-board { --crm-card-h: 6rem; --crm-col-h: calc(5 * var(--crm-card-h) + 4 * 0.5rem + 2 * 0.55rem); display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 0.75rem; align-items: stretch; }
 .crm-col { --stage: var(--bp); display: flex; flex-direction: column; min-width: 0; background: color-mix(in srgb, var(--stage) 4%, var(--bg, #f8fafc)); border: 1px solid color-mix(in srgb, var(--stage) 22%, var(--border)); border-radius: var(--radius-md); transition: background-color 0.15s, border-color 0.15s, box-shadow 0.15s; }
 .crm-board.is-dragging .crm-col.drop-ok { border-style: dashed; border-color: color-mix(in srgb, var(--stage) 45%, var(--border)); }
 .crm-col.drop-over { background: color-mix(in srgb, var(--stage) 10%, var(--surface)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--stage) 45%, transparent); }
@@ -8262,7 +8285,7 @@ kbd {
 @media (max-width: 900px) {
   .crm-board { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(230px, 78vw); overflow-x: auto; contain: inline-size; /* its scroll width must not widen the page */ padding-bottom: 0.4rem; scroll-snap-type: x proximity; }
   .crm-col { scroll-snap-align: start; }
-  .crm-board { --crm-col-h: clamp(260px, 60dvh, 560px); }
+  .crm-board { --crm-col-h: min(calc(5 * var(--crm-card-h) + 4 * 0.5rem + 2 * 0.55rem), 70dvh); }
 }
 @media (max-width: 560px) { .crm-kpis, .crm-details { grid-template-columns: 1fr; } .crm-path-step { font-size: 0.66rem; } }
 
