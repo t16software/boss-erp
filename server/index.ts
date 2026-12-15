@@ -66,6 +66,7 @@ import billingRouter      from './routes/billing.js'
 import { publicLeadsRouter } from './routes/crmCapture.js'
 import errorsRouter from './routes/errors.js'
 import { recordError, requestInfo, describe } from './lib/errorLog.js'
+import { BASE_DOMAIN } from './lib/subdomain.js'
 
 const app = express()
 const PORT = Number(process.env.PORT ?? 5000)
@@ -79,6 +80,9 @@ const allowedOrigins = process.env.CORS_ORIGIN
 const isSubdomainOfAllowed = (origin: string) => {
   try {
     const o = new URL(origin)
+    // Organisation addresses: <label>.<base domain> (https://www.bosserp.com allows https://acme.bosserp.com)
+    if (BASE_DOMAIN && o.hostname.endsWith(`.${BASE_DOMAIN}`) && /^[a-z0-9-]+$/i.test(o.hostname.slice(0, -(BASE_DOMAIN.length + 1)))
+        && (allowedOrigins ?? []).some(a => { try { return new URL(a).protocol === o.protocol } catch { return false } })) return true
     return (allowedOrigins ?? []).some(a => {
       try {
         const u = new URL(a)
@@ -247,6 +251,9 @@ app.use((err: Error & { status?: number; code?: string; detail?: string }, req: 
 
 app.listen(PORT, () => {
   console.log(`✓ BOSS ERP API running on http://localhost:${PORT}`)
+  console.log(BASE_DOMAIN
+    ? `✓ Organisation addresses: <subdomain>.${BASE_DOMAIN}${process.env.APP_BASE_DOMAIN ? '' : ' (from CORS_ORIGIN)'}`
+    : '! APP_BASE_DOMAIN is not set — organisation addresses use <subdomain>.localhost (development only)')
   startEcomJobs()
   startWhatsAppJobs()
 })

@@ -1,13 +1,27 @@
 /**
  * Organisation subdomains — acme.<APP_BASE_DOMAIN> opens Acme's own sign-in page.
  *
- *   APP_BASE_DOMAIN   e.g. bosserp.com (no scheme / port). Unset: only *.localhost works (development).
+ *   APP_BASE_DOMAIN   e.g. bosserp.com (no scheme / port). Unset: the domain of the first CORS_ORIGIN
+ *                     (https://www.bosserp.com → bosserp.com); with neither, only *.localhost works (development).
  *
  * The bare domain and reserved names (www, app, api, …) are the platform itself.
  */
 import { masterPool } from '../db.js'
 
-export const BASE_DOMAIN = (process.env.APP_BASE_DOMAIN ?? '').trim().toLowerCase().replace(/^\.+|\.+$/g, '')
+/** Domain of the first CORS_ORIGIN — the app's own address — unless it is localhost or an IP address */
+function domainFromCorsOrigin(): string {
+  const first = (process.env.CORS_ORIGIN ?? '').split(',')[0]?.trim()
+  if (!first) return ''
+  try {
+    const h = new URL(first).hostname.toLowerCase()
+    if (!h.includes('.') || h.endsWith('localhost') || /^[\d.]+$/.test(h) || h.startsWith('[')) return ''
+    return h.replace(/^www\./, '')
+  } catch { return '' }
+}
+
+export const BASE_DOMAIN = (process.env.APP_BASE_DOMAIN ?? '').trim().toLowerCase()
+  .replace(/^https?:\/\//, '').replace(/[/:].*$/, '').replace(/^\.+|\.+$/g, '')
+  || domainFromCorsOrigin()
 
 const RESERVED = new Set([
   'www', 'app', 'api', 'admin', 'platform', 'mail', 'smtp', 'static', 'cdn', 'assets',
