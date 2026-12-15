@@ -137,6 +137,7 @@ export default function CustomersPage({
   const [drawerId, setDrawerId]           = useState<number | null>(null)
   const [showForm, setShowForm]           = useState(false)
   const [formFullPage, setFormFullPage]   = useState(false)
+  const [viewFullPage, setViewFullPage]   = useState(false)
   const [editId, setEditId]               = useState<number | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<Customer | null>(null)
   const [logDoc, setLogDoc]               = useState<Customer | null>(null)
@@ -338,7 +339,7 @@ export default function CustomersPage({
       notes: buildSummary([['Name', c.name]]) })
     onSuccess(`"${c.name}" moved to deleted`)
     setConfirmDelete(null)
-    if (drawerId === c.id) setDrawerId(null)
+    if (drawerId === c.id) { setDrawerId(null); setViewFullPage(false) }
   }
 
   const handleRestore = async (c: Customer) => {
@@ -353,7 +354,7 @@ export default function CustomersPage({
   }
 
   const goToInvoice = (sinvId: number) => {
-    setDrawerId(null)
+    setDrawerId(null); setViewFullPage(false)
     navigate('/sales', { state: { tab: 'invoice', sinvId } })
   }
 
@@ -584,15 +585,8 @@ export default function CustomersPage({
         const c = drawerCustomer
         const l = ledgerOf(c.id)
         const color = groupColor.get(c.group)
-        return (
-          <div className="coa-modal-overlay" onClick={() => setDrawerId(null)}>
-            <div className="coa-modal" style={{ width: 'min(760px, 96vw)' }} onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={`${c.name} details`}>
-              <div className="coa-modal-header">
-                <h4 className="coa-form-title">{c.name}</h4>
-                <button className="coa-modal-close" onClick={() => setDrawerId(null)} aria-label="Close"><X size={16}/></button>
-              </div>
-
-              <div className="coa-modal-body cu-view-body">
+        const closeView = () => { setDrawerId(null); setViewFullPage(false) }
+        const body = (<>
                 <div className="cu-view-id">
                   <Avatar name={c.name} color={color} size={40}/>
                   <div className="cu-drawer-badges">
@@ -680,18 +674,44 @@ export default function CustomersPage({
                     ))}
                   </ul>
                 )}
-              </div>
-
-              <div className="coa-modal-footer">
-                <button className="coa-btn-outline" onClick={() => setDrawerId(null)}>Close</button>
+        </>)
+        const footer = (<>
+                <button className="coa-btn-outline" onClick={closeView}>Close</button>
                 <button className="coa-btn-outline" style={{ color: '#7c3aed', borderColor: '#7c3aed' }} onClick={() => setLogDoc(c)}>
                   <Clock size={13} style={{ verticalAlign: 'middle', marginRight: 4 }}/>View Logs
                 </button>
                 {canWrite && <>
-                  <button className="coa-btn-outline" style={{ color: '#dc2626', borderColor: '#fca5a5' }} onClick={() => { setDrawerId(null); setConfirmDelete(c) }}><Trash2 size={13}/> Delete</button>
-                  <button className="coa-btn-primary" onClick={() => { setDrawerId(null); openEdit(c) }}><Pencil size={13}/> Edit</button>
+                  <button className="coa-btn-outline" style={{ color: '#dc2626', borderColor: '#fca5a5' }} onClick={() => { closeView(); setConfirmDelete(c) }}><Trash2 size={13}/> Delete</button>
+                  <button className="coa-btn-primary" onClick={() => { closeView(); openEdit(c) }}><Pencil size={13}/> Edit</button>
                 </>}
+        </>)
+
+        // Expanded: the same view as a full page (like the customer form)
+        if (viewFullPage) {
+          return (
+            <div className="cu-fullpage" role="dialog" aria-modal="true" aria-label={`${c.name} details`}>
+              <div className="cu-fullpage-head">
+                <button className="cu-btn outline sm" onClick={closeView}><ArrowLeft size={14}/> Back</button>
+                <h4>{c.name}</h4>
+                <button className="cu-icon-btn" title="Back to dialog" onClick={() => setViewFullPage(false)}><Minimize2 size={14}/></button>
               </div>
+              <div className="cu-fullpage-body cu-view-body">{body}</div>
+              <div className="cu-fullpage-foot">{footer}</div>
+            </div>
+          )
+        }
+        return (
+          <div className="coa-modal-overlay" onClick={closeView}>
+            <div className="coa-modal" style={{ width: 'min(760px, 96vw)' }} onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={`${c.name} details`}>
+              <div className="coa-modal-header">
+                <h4 className="coa-form-title">{c.name}</h4>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+                  <button className="coa-modal-close" title="Open full page" onClick={() => setViewFullPage(true)}><Maximize2 size={14}/></button>
+                  <button className="coa-modal-close" onClick={closeView} aria-label="Close"><X size={16}/></button>
+                </div>
+              </div>
+              <div className="coa-modal-body cu-view-body">{body}</div>
+              <div className="coa-modal-footer">{footer}</div>
             </div>
           </div>
         )

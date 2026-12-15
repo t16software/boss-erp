@@ -12,6 +12,7 @@ import { loadTemplateData, templateFor, clearTemplateCache, peekTemplate, appPri
 import EmailDocumentDialog from '../shared/EmailDocumentDialog'
 import { documentHtml } from '../../services/mailDoc'
 import './QuickInvoicePage.css'
+import { Watermark } from '../shared/DocTemplateParts'
 
 export type InvoiceStyle = 'modern' | 'classic'
 export type TaxTreatment = 'intra' | 'inter' | 'lut'
@@ -334,7 +335,7 @@ export function InvoiceSheet({ data, branding }: { data: InvoiceSheetData; brand
           </div>
         </section>
       </div>
-      {branding.watermark && <div className="qi-watermark" aria-hidden><span>{branding.watermark}</span></div>}
+      <Watermark text={branding.watermark} color="var(--qi-primary)"/>
       <p className="qi-generated">This is a computer-generated {data.noun}.</p>
     </article>
   )

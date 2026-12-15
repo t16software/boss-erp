@@ -10,6 +10,7 @@ import InvoiceTab, { type InvoiceDoc, type InvoiceSeed } from './InvoiceTab'
 import CreditNoteTab, { type CNSeed } from './CreditNoteTab'
 import ProformaTab, { type ProformaDoc } from './ProformaTab'
 import { isPastDue } from './salesFlow'
+import { withSource } from './lineSource'
 import { localDay } from '../../services/sales-flow.service'
 import './SalesPage.css'
 
@@ -73,7 +74,8 @@ export default function SalesPage({ customers, branches, products, inventoryData
         branchCode: seed.branchCode || dv.branchCode,
         gstType:    seed.gstType,
         taxMode:    seed.taxMode,
-        items:      seed.items,
+        shipTo:     seed.shipTo || dv.deliveryAddress,
+        items:      withSource(seed.items, dv.dvNo),
       })
     } catch {
       // Fallback: create seed with zero prices
@@ -82,11 +84,12 @@ export default function SalesPage({ customers, branches, products, inventoryData
         fromRef:    dv.dvNo,
         dvId:       dv.id,
         branchCode: dv.branchCode,
-        items:      (dv.items ?? []).map((i, idx) => ({
+        shipTo:     dv.deliveryAddress,
+        items:      withSource((dv.items ?? []).map((i, idx) => ({
           id: idx + 1, productName: i.productName, qty: i.qty, unit: i.unit,
           unitPrice: 0, discountPct: 0, taxPct: 18,
           amount: 0, discountAmount: 0, taxAmount: 0, total: 0,
-        })),
+        })), dv.dvNo),
       })
     }
     onTabChange('invoice')
@@ -98,7 +101,7 @@ export default function SalesPage({ customers, branches, products, inventoryData
       sinvId:     inv.id,
       fromRef:    inv.docNo,
       branchCode: inv.branchCode,
-      items:      inv.items ?? [],
+      items:      withSource(inv.items ?? [], inv.docNo, inv.gstType ?? 'cgst_sgst'),
       gstType:    inv.gstType,
     })
     onTabChange('credit-note')
@@ -108,14 +111,33 @@ export default function SalesPage({ customers, branches, products, inventoryData
     setInvoiceSeed({
       partyId:    pi.partyId,
       fromRef:    pi.docNo,
+      branchCode: pi.branchCode,
       taxMode:    pi.taxMode ?? 'exclusive',
       gstType:    pi.gstType ?? 'cgst_sgst',
-      items:      (pi.items ?? []).map(i => ({
+      items:      withSource((pi.items ?? []).map(i => ({
         id: i.id, productName: i.productName, qty: i.qty, unit: i.unit,
         unitPrice: i.unitPrice, discountPct: i.discountPct, taxPct: i.taxPct,
         amount: i.amount, discountAmount: i.discountAmount, taxAmount: i.taxAmount,
         total: i.total,
-      })),
+      })), pi.docNo, pi.gstType ?? 'cgst_sgst'),
+    })
+    onTabChange('invoice')
+  }
+
+  /** Proposal → invoice: customer, branch and every line with its price, discount and tax */
+  const seedInvoiceFromProposal = (p: SalesProposal) => {
+    const items = Array.isArray(p.items) ? p.items : []
+    setInvoiceSeed({
+      partyId:    p.customerId,
+      fromRef:    p.proposalNo,
+      branchCode: p.branchCode,
+      taxMode:    'exclusive',            // proposals are priced tax-exclusive
+      items:      withSource(items.map((i, idx) => ({
+        id: idx + 1, productName: i.description, qty: Number(i.qty) || 0, unit: i.unit || 'Nos',
+        unitPrice: Number(i.unitPrice) || 0, discountPct: Number(i.discountPct) || 0, taxPct: Number(i.taxPct) || 0,
+        amount: Number(i.amount) || 0, discountAmount: Number(i.discountAmount) || 0,
+        taxAmount: Number(i.taxAmount) || 0, total: Number(i.total) || 0,
+      })), p.proposalNo),
     })
     onTabChange('invoice')
   }
@@ -172,6 +194,7 @@ export default function SalesPage({ customers, branches, products, inventoryData
             })
             onTabChange('packing-list')
           }}
+          onCreateInvoice={seedInvoiceFromProposal}
         />
       ) : activeTab === 'packing-list' ? (
         <PackingListTab

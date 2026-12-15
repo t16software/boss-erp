@@ -220,8 +220,10 @@ export function renderPayslip(d: PayslipDesign, p: PayslipInput) {
   .sig-line { border-top: 1px solid #94a3b8; padding-top: 5px; font-weight: 700; font-size: .9em; color: #0f172a } .sig-co { font-size: .8em; color: #64748b }
   .ft { display: flex; justify-content: space-between; gap: 16px; padding-top: 10px; border-top: 1px solid #e2e8f0; font-size: .78em; color: #94a3b8 }
   .ft span:last-child { text-align: right }
-  .wm { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none }
-  .wm span { transform: rotate(-30deg); font-size: 92px; font-weight: 900; letter-spacing: .08em; color: ${c}; opacity: .055 }
+  /* Watermark: same look as the app's documents — faint, over the content, sized to the page width, on every printed page */
+  .wm { position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; justify-content: center; overflow: hidden; pointer-events: none; container-type: size }
+  .wm span { transform: rotate(-30deg); white-space: nowrap; line-height: 1; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; color: ${c}; opacity: .08; font-size: 64px; font-size: clamp(18px, calc(118cqw / var(--wm-len, 8)), 96px); -webkit-print-color-adjust: exact; print-color-adjust: exact }
+  @media print { .wm { position: fixed } }
   </style></head><body><div class="page">
 
   ${classic ? `
@@ -275,7 +277,7 @@ export function renderPayslip(d: PayslipDesign, p: PayslipInput) {
     ${sign}
     <div class="ft"><span>${esc(d.footerNote || '')}</span><span>${esc([d.companyName, d.gstNumber && `GSTIN ${d.gstNumber}`].filter(Boolean).join('  ·  '))}</span></div>
   </div>
-  ${d.showWatermark && d.watermarkText ? `<div class="wm"><span>${esc(d.watermarkText)}</span></div>` : ''}
+  ${d.showWatermark && d.watermarkText.trim() ? `<div class="wm" style="--wm-len:${Math.max(d.watermarkText.trim().length, 5)}"><span>${esc(d.watermarkText.trim())}</span></div>` : ''}
   </div></body></html>`
 }
 

@@ -42,6 +42,9 @@ export async function checkPostable(tenantId: number, date: string, lines: Journ
 
 /** Write the lines under one voucher number (inside the caller's transaction) */
 export async function insertLines(client: PoolClient, tenantId: number, voucherNo: string, date: string, lines: JournalLine[]) {
+  // Last line of defence for every writer (payroll, assets, production, vouchers): never an unbalanced voucher
+  const dr = lines.reduce((s, l) => s + round2(l.debit), 0), cr = lines.reduce((s, l) => s + round2(l.credit), 0)
+  if (Math.abs(dr - cr) > 0.01) throw new Error(`Ledger imbalance on ${voucherNo}: DR ${dr.toFixed(2)} ≠ CR ${cr.toFixed(2)}`)
   const inserted = []
   for (const l of lines) {
     const { rows } = await client.query(

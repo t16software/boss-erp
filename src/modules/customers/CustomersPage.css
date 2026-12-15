@@ -396,4 +396,5 @@
 
 /* Customer view modal (replaces the side drawer — same layout as other modules' view modals) */
 .cu-view-body { display: flex; flex-direction: column; gap: 0.9rem; max-height: min(70vh, 640px); overflow-y: auto; }
+.cu-fullpage-body.cu-view-body { max-height: none; }
 .cu-view-id { display: flex; align-items: center; gap: 0.7rem; }

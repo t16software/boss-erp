@@ -174,22 +174,39 @@ export async function postPurchaseInvoiceLedger(
   ])
 }
 
-/** Vendor paid in full: DR Accounts Payable, CR Cash/Bank. Vouchers PAY-<doc>, PAY-<doc>-2, … */
+/**
+ * Vendor paid what is left on the invoice: DR Accounts Payable, CR Cash/Bank. Vouchers PAY-<doc>, PAY-<doc>-2, …
+ * Left = invoice total − debit notes still open (Issued) against it; those notes are marked as used
+ * by this payment (applied_voucher), so the vendor can't also be asked to refund them.
+ */
 export async function postVendorPayment(
-  client: PoolClient, tenantId: number, pinvNo: string, date: string, branchCode: string, amount: number,
+  client: PoolClient, tenantId: number, pinvNo: string, date: string, branchCode: string, grandTotal: number,
 ) {
-  if (amount <= 0) return
   const { open, next } = await openPaymentVoucher(client, tenantId, `PAY-${pinvNo}`)
   if (open) return
+  const { rows: notes } = await client.query<{ id: number; dn_no: string; grand_total: string }>(
+    `SELECT d.id, d.dn_no, d.grand_total FROM debit_notes d JOIN purchase_invoices p ON p.id = d.pinv_id AND p.tenant_id = d.tenant_id
+      WHERE d.tenant_id = $1 AND p.pinv_no = $2 AND d.deleted_at IS NULL AND d.status = 'Issued' AND d.applied_voucher IS NULL
+      ORDER BY d.id FOR UPDATE OF d`, [tenantId, pinvNo])
+  const credit = round2(notes.reduce((s, n) => s + Number(n.grand_total), 0))
+  const amount = round2(Math.max(0, grandTotal - credit))
+  if (notes.length) await client.query('UPDATE debit_notes SET applied_voucher = $2 WHERE id = ANY($1)', [notes.map(n => n.id), next])
+  if (amount <= 0) return
+  const narration = `Payment to vendor — ${pinvNo}${credit > 0 ? ` (less ${notes.map(n => n.dn_no).join(', ')} ₹${credit})` : ''}`
   await postVoucher(client, tenantId, next, date, branchCode, [
-    { coaCode: await accountFor(client, tenantId, 'payable'), debit: amount, credit: 0, narration: `Payment to vendor — ${pinvNo}` },
-    { coaCode: await accountFor(client, tenantId, 'cash'),    debit: 0, credit: amount, narration: `Payment to vendor — ${pinvNo}` },
+    { coaCode: await accountFor(client, tenantId, 'payable'), debit: amount, credit: 0, narration },
+    { coaCode: await accountFor(client, tenantId, 'cash'),    debit: 0, credit: amount, narration },
   ])
 }
 
+/** Undo the invoice's open payment (moved back from Paid); its debit notes are free again. */
 export async function reverseVendorPayment(client: PoolClient, tenantId: number, pinvNo: string, date: string, branchCode: string) {
   const { open } = await openPaymentVoucher(client, tenantId, `PAY-${pinvNo}`)
   if (open) await reverseVoucher(client, tenantId, open, date, branchCode)
+  await client.query(
+    `UPDATE debit_notes SET applied_voucher = NULL
+      WHERE tenant_id = $1 AND (applied_voucher = 'PAY-' || $2 OR applied_voucher LIKE 'PAY-' || $2 || '-%')`,
+    [tenantId, pinvNo])
 }
 
 /** Debit note issued: DR Accounts Payable, CR Inventory/Purchases + CR Input GST */

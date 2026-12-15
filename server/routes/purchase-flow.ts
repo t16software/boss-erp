@@ -256,6 +256,13 @@ function docRoutes(path: string, kind: Kind) {
       const newStatus = String(b.status ?? prevStatus)
       const docNo = String(prev[kind.noCol])
       assertTransition(kind.label, kind.transitions, prevStatus, newStatus)
+      // A debit note already deducted from the vendor payment is used up
+      if (kind === DN && prev.applied_voucher && newStatus !== prevStatus && (newStatus === 'Settled' || newStatus === 'Cancelled')) {
+        const { rows: [inv] } = await client.query('SELECT pinv_no FROM purchase_invoices WHERE id = $1', [prev.pinv_id])
+        throw new RuleError(newStatus === 'Settled'
+          ? `${docNo} was deducted when ${inv?.pinv_no ?? 'the invoice'} was paid — it can't also be refunded by the vendor.`
+          : `${docNo} was deducted when ${inv?.pinv_no ?? 'the invoice'} was paid. Move the invoice back to Posted first, then cancel the debit note.`)
+      }
 
       // Once out of Draft the document has moved stock / is in the ledger — keep its content
       const locked = prevStatus !== 'Draft' || newStatus === 'Cancelled'

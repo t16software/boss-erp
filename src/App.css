@@ -7812,7 +7812,8 @@ kbd {
 
 
 /* Pipeline board */
-.crm-board { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 0.75rem; align-items: start; }
+/* Every stage column has the same height (device-based, like list tables); deals scroll inside a column */
+.crm-board { --crm-col-h: var(--list-table-min, clamp(240px, calc(100dvh - 22rem), 720px)); display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 0.75rem; align-items: stretch; }
 .crm-col { --stage: var(--bp); display: flex; flex-direction: column; min-width: 0; background: color-mix(in srgb, var(--stage) 4%, var(--bg, #f8fafc)); border: 1px solid color-mix(in srgb, var(--stage) 22%, var(--border)); border-radius: var(--radius-md); transition: background-color 0.15s, border-color 0.15s, box-shadow 0.15s; }
 .crm-board.is-dragging .crm-col.drop-ok { border-style: dashed; border-color: color-mix(in srgb, var(--stage) 45%, var(--border)); }
 .crm-col.drop-over { background: color-mix(in srgb, var(--stage) 10%, var(--surface)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--stage) 45%, transparent); }
@@ -7822,8 +7823,10 @@ kbd {
 .crm-col-title { font-size: 0.84rem; font-weight: 750; color: color-mix(in srgb, var(--stage) 78%, #0f172a); white-space: nowrap; }
 .crm-col-total { margin-left: auto; font-size: 0.82rem; font-weight: 750; color: color-mix(in srgb, var(--stage) 70%, #0f172a); font-variant-numeric: tabular-nums; }
 .crm-col-sub { margin-top: 0.2rem; font-size: 0.7rem; font-weight: 500; color: color-mix(in srgb, var(--stage) 55%, #64748b); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.crm-col-body { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.55rem; min-height: 90px; max-height: max(320px, calc(100vh - 420px)); overflow-y: auto; scrollbar-width: thin; overscroll-behavior: contain; }
-.crm-col-empty { padding: 1.2rem 0; text-align: center; font-size: 0.76rem; color: color-mix(in srgb, var(--stage) 45%, #94a3b8); border: 1px dashed color-mix(in srgb, var(--stage) 30%, var(--border)); border-radius: var(--radius-md); }
+.crm-col-body { flex: 1 1 auto; display: flex; flex-direction: column; gap: 0.5rem; padding: 0.55rem; height: var(--crm-col-h); min-height: var(--crm-col-h); max-height: var(--crm-col-h); overflow-y: auto; scrollbar-width: thin; overscroll-behavior: contain; }
+/* Stage header: same height in every column, with or without the sub line */
+.crm-col-top { min-height: 3.45rem; box-sizing: border-box; }
+.crm-col-empty { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; padding: 1.2rem 0; text-align: center; font-size: 0.76rem; color: color-mix(in srgb, var(--stage) 45%, #94a3b8); border: 1px dashed color-mix(in srgb, var(--stage) 30%, var(--border)); border-radius: var(--radius-md); }
 .crm-drop-ghost { padding: 0.9rem 0.5rem; text-align: center; font-size: 0.76rem; font-weight: 600; color: var(--stage); border: 2px dashed color-mix(in srgb, var(--stage) 55%, transparent); border-radius: var(--radius-md); background: color-mix(in srgb, var(--stage) 6%, transparent); }
 
 .crm-card { --prio: #94a3b8; position: relative; display: flex; flex-direction: column; gap: 0.25rem; flex-shrink: 0; padding: 0.65rem 0.75rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow-sm); cursor: pointer; transition: box-shadow 0.15s, border-color 0.15s, transform 0.15s, opacity 0.15s; overflow: hidden; }
@@ -8183,12 +8186,24 @@ kbd {
 }
 
 .crm-path { display: flex; gap: 3px; }
-.crm-path-step { --stage: var(--bp); flex: 1; min-width: 0; min-height: 0; height: 32px; padding: 0 0.4rem; display: inline-flex; align-items: center; justify-content: center; gap: 0.25rem; border: 0; font-size: 0.72rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: #f1f5f9; color: #64748b; cursor: pointer; clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 50%, calc(100% - 8px) 100%, 0 100%, 8px 50%); }
+/* Deal view: second way to change the stage — next step + pick any stage */
+.crm-stage-bar { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem 1rem; flex-wrap: wrap; margin-top: -0.2rem; }
+.crm-stage-now { font-size: 0.8rem; color: var(--text-muted, #64748b); }
+.crm-stage-now b { font-weight: 750; margin-left: 0.25rem; }
+.crm-stage-tools { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.crm-stage-next { --stage: var(--bp); display: inline-flex; align-items: center; gap: 0.35rem; min-height: 32px; padding: 0 0.85rem; background: var(--stage); border-color: var(--stage); font-size: 0.8rem; }
+.crm-stage-next:hover:not(:disabled) { background: color-mix(in srgb, var(--stage) 85%, #000); border-color: color-mix(in srgb, var(--stage) 85%, #000); }
+.crm-stage-pick { display: inline-flex; align-items: center; gap: 0.4rem; margin: 0; font-size: 0.78rem; font-weight: 600; color: var(--text-secondary, #475569); }
+.crm-stage-pick .coa-select { min-height: 32px; height: 32px; padding: 0 2rem 0 0.6rem; width: auto; min-width: 140px; font-size: 0.8rem; }
+@media (max-width: 560px) {
+  .crm-stage-tools, .crm-stage-next, .crm-stage-pick { width: 100%; }
+  .crm-stage-next { justify-content: center; }
+  .crm-stage-pick .coa-select { flex: 1; }
+}
+.crm-path-step { --stage: var(--bp); flex: 1; min-width: 0; min-height: 0; height: 32px; padding: 0 0.4rem; display: inline-flex; align-items: center; justify-content: center; gap: 0.25rem; border: 0; font-size: 0.72rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: #f1f5f9; color: #64748b; cursor: default; user-select: none; box-sizing: border-box; clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 50%, calc(100% - 8px) 100%, 0 100%, 8px 50%); }
 .crm-path-step:first-child { clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 50%, calc(100% - 8px) 100%, 0 100%); border-radius: 6px 0 0 6px; }
-.crm-path-step:hover:not(:disabled) { background: color-mix(in srgb, var(--stage) 16%, #f1f5f9); color: var(--stage); }
 .crm-path-step.reached { background: color-mix(in srgb, var(--stage) 18%, #fff); color: var(--stage); }
 .crm-path-step.current { background: var(--stage); color: #fff; }
-.crm-path-step:disabled { cursor: default; opacity: 1; }
 .crm-path-step.won { --stage: #16a34a; flex: 0 0 auto; padding: 0 0.7rem 0 0.9rem; }
 .crm-path-step.lost { --stage: #dc2626; flex: 0 0 auto; padding: 0 0.7rem 0 0.9rem; clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 8px 50%); border-radius: 0 6px 6px 0; }
 
@@ -8247,7 +8262,7 @@ kbd {
 @media (max-width: 900px) {
   .crm-board { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(230px, 78vw); overflow-x: auto; contain: inline-size; /* its scroll width must not widen the page */ padding-bottom: 0.4rem; scroll-snap-type: x proximity; }
   .crm-col { scroll-snap-align: start; }
-  .crm-col-body { max-height: 60vh; }
+  .crm-board { --crm-col-h: clamp(260px, 60dvh, 560px); }
 }
 @media (max-width: 560px) { .crm-kpis, .crm-details { grid-template-columns: 1fr; } .crm-path-step { font-size: 0.66rem; } }
 
@@ -9334,12 +9349,6 @@ button.tpl-size:hover:not(:disabled) { background: var(--bp-tint, #f4f6ff); colo
   display: flex; flex-direction: column;
   box-shadow: 0 1px 3px rgba(0,0,0,0.06), 0 6px 24px rgba(0,0,0,0.12), 0 24px 56px rgba(0,0,0,0.10);
 }
-.tpl-watermark {
-  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) rotate(-30deg);
-  font-size: 80px; font-weight: 900; color: rgba(0,0,0,0.04);
-  pointer-events: none; z-index: 0; white-space: nowrap; letter-spacing: 6px;
-  user-select: none; text-transform: uppercase;
-}
 
 @media (max-width: 900px) {
   .tpl-editor { grid-template-columns: 360px 1fr; }
@@ -9601,6 +9610,30 @@ button.tpl-size:hover:not(:disabled) { background: var(--bp-tint, #f4f6ff); colo
 
 /* ── PDF Print Styles ─────────────────────────────────────────────────────────── */
 .pdf-print-root { position: relative; }   /* anchors the template watermark on screen */
+
+/* ── Document watermark (Templates → document → Show watermark) ──────────────────────────
+   One look on screen, in emailed / WhatsApp PDFs and in print (component: Watermark in
+   shared/DocTemplateParts.tsx):
+   - drawn over the content, faintly — tables and coloured rows can't hide it, text stays readable
+   - sized from the page width and the text length (--wm-len), so long texts are never cut off
+   - repeated, centred, on every printed page */
+.doc-watermark {
+  position: absolute; inset: 0; z-index: 3;
+  display: flex; align-items: center; justify-content: center;
+  overflow: hidden; pointer-events: none; user-select: none;
+  container-type: size;
+}
+.doc-watermark span {
+  transform: rotate(-30deg); white-space: nowrap; line-height: 1;
+  font-weight: 900; letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--wm-color, #1e1b6e); opacity: 0.08;
+  font-size: 64px;                                               /* browsers without container units */
+  font-size: clamp(18px, calc(118cqw / var(--wm-len, 8)), 96px);
+  -webkit-print-color-adjust: exact; print-color-adjust: exact;
+}
+@media print {
+  .doc-watermark { position: fixed; inset: 0; }
+}
 @media print {
   body { visibility: hidden; }
   .pdf-print-root { visibility: visible; position: fixed; inset: 0; overflow: visible; padding: 2cm 1.5cm; margin: 0; box-shadow: none !important; border-radius: 0 !important; }
@@ -11231,3 +11264,8 @@ button.coa-btn-edit:hover:not(:disabled) { background: #f1f5f9; border-color: #9
 /* Sign-up phone: "+91" sits where the field icon normally is */
 .lp-input-prefix { font-size: 0.9rem; font-weight: 600; color: #6b7280; }
 .lp-input.lp-input--phone { padding-left: 3.1rem; letter-spacing: 0.02em; }
+
+/* Sales: line fields carried from an earlier stage (see modules/sales/lineSource.ts) */
+.po-item-input.is-locked { background: #f1f5f9; color: #475569; border-color: #e2e8f0; cursor: not-allowed; }
+.po-item-input.is-locked:focus { box-shadow: none; border-color: #cbd5e1; }
+.sl-locked-hint { display: block; margin-top: 2px; font-size: 0.72rem; font-weight: 500; color: #64748b; }

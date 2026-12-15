@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect } from 'react'
-import { Plus, Search, Pencil, Trash2, ChevronLeft, ChevronRight, X, FileText, Send, CheckCircle, XCircle, Maximize2, Minimize2, ArrowLeft, Package, Printer, Clock, RotateCcw, CalendarDays } from 'lucide-react'
+import { Plus, Search, Pencil, Trash2, ChevronLeft, ChevronRight, X, FileText, Send, CheckCircle, XCircle, Maximize2, Minimize2, ArrowLeft, Package, Printer, Clock, RotateCcw, CalendarDays, Receipt } from 'lucide-react'
 import { statusOptions, formStatusOptions, isLocked, canDelete, lockedReason } from './salesFlow'
 import { SalesTable, SalesRow, DocCell, DateCell, ItemsCell, AmountCell, StatusCell, ActionsCell, RowAction, EmptyRow, TotalsRow } from './SalesTable'
 import { SortTh, useTableSort, applySortFilter, pageNums, PAGE_SIZES, type PageSize } from '../shared/tableUtils'
@@ -10,7 +10,7 @@ import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import SalesPdfViewer, { type PdfDocData } from '../shared/SalesPdfViewer'
 import ActivityLogViewer from '../shared/ActivityLogViewer'
 import { logActivity, buildDiff, buildSummary } from '../../services/activity-log'
-import { localToday } from '../../services/dates'
+import { localToday, fromMax, clampFrom, clampTo } from '../../services/dates'
 import { defaultBranch, canPickBranch, multiBranch } from '../../services/branchScope'
 
 const STATUSES: SalesProposalStatus[] = ['Draft', 'Sent', 'Accepted', 'Rejected', 'Cancelled']
@@ -71,10 +71,12 @@ type Props = {
   onError: (msg: string) => void
   onSuccess: (msg: string) => void
   onCreatePackingList?: (proposal: SalesProposal) => void
+  /** Bill the proposal straight away (services, or goods sent without a packing list / delivery) */
+  onCreateInvoice?: (proposal: SalesProposal) => void
   onCountsChange?: (counts: Record<string, number>) => void
 }
 
-export default function ProposalTab({ customers, branches, products, tenantId, canWrite, onError, onSuccess, onCreatePackingList, onCountsChange }: Props) {
+export default function ProposalTab({ customers, branches, products, tenantId, canWrite, onError, onSuccess, onCreatePackingList, onCreateInvoice, onCountsChange }: Props) {
   const [proposals, setProposals]     = useState<SalesProposal[]>([])
   const [loading, setLoading]         = useState(true)
   const [search, setSearch]           = useState('')
@@ -327,7 +329,8 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
             type="date"
             className="coa-date-range-input"
             value={dateFrom}
-            onChange={e => { setDateFrom(e.target.value); setPage(1) }}
+            max={fromMax(dateTo)}
+            onChange={e => { setDateFrom(clampFrom(e.target.value, dateTo)); setPage(1) }}
             title="From date"
           />
           <span className="coa-date-range-sep">–</span>
@@ -335,7 +338,9 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
             type="date"
             className="coa-date-range-input"
             value={dateTo}
-            onChange={e => { setDateTo(e.target.value); setPage(1) }}
+            min={dateFrom || undefined}
+            max={localToday()}
+            onChange={e => { setDateTo(clampTo(e.target.value, dateFrom)); setPage(1) }}
             title="To date"
           />
           {(dateFrom || dateTo) && (
@@ -396,6 +401,7 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
                     ) : (
                       <>
                         {onCreatePackingList && <RowAction icon={<Package size={13}/>} label="Create packing list" tone="accent" onClick={() => onCreatePackingList(p)}/>}
+                        {onCreateInvoice && <RowAction icon={<Receipt size={13}/>} label="Create invoice" tone="success" onClick={() => onCreateInvoice(p)}/>}
                         {!isLocked('proposal', p.status) && <RowAction icon={<Pencil size={13}/>} label="Edit" tone="primary" onClick={() => openEdit(p)}/>}
                         <RowAction icon={<Clock size={13}/>} label="Activity log" tone="log" onClick={() => setLogDoc(p)}/>
                         {canDelete('proposal', p.status) && <RowAction icon={<Trash2 size={13}/>} label="Delete" tone="danger" onClick={() => setConfirmDelete(p)}/>}
@@ -516,6 +522,11 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
             {canWrite && onCreatePackingList && (
               <button className="coa-btn-outline" style={{ color: '#0891b2', borderColor: '#0891b2' }} onClick={() => { onCreatePackingList(p); closeDetail() }}>
                 <Package size={13} style={{ marginRight: 4 }}/> Create Packing List
+              </button>
+            )}
+            {canWrite && onCreateInvoice && (
+              <button className="coa-btn-outline" style={{ color: '#16a34a', borderColor: '#16a34a' }} onClick={() => { onCreateInvoice(p); closeDetail() }}>
+                <Receipt size={13} style={{ marginRight: 4 }}/> Create Invoice
               </button>
             )}
             {canWrite && !p.deletedAt && canDelete('proposal', p.status) && <button className="coa-btn-danger" onClick={() => { setConfirmDelete(p); closeDetail() }}><Trash2 size={13} style={{ verticalAlign: 'middle', marginRight: 4 }}/>Delete</button>}

@@ -15,6 +15,7 @@ import { api, getToken } from '../../services/api'
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? '/api'
 import { InvoiceSheet, brandingFromTemplate, sheetVars, clearInvoiceBranding, type InvoiceSheetData, type BrandingKind } from '../print/InvoiceSheet'
 import '../print/CreateLetterPage.css'
+import { Watermark } from '../shared/DocTemplateParts'
 
 
 type Props = {
@@ -151,7 +152,7 @@ function LetterPreview({ cfg }: { cfg: TemplateConfig }) {
             </>
           )}
         </div>
-        {cfg.showWatermark && cfg.watermarkText && <div className="lt-watermark" aria-hidden><span>{cfg.watermarkText}</span></div>}
+        {cfg.showWatermark && <Watermark text={cfg.watermarkText} color="var(--lt-primary)"/>}
         <footer className="lt-foot">
           {cfg.footerNote && <div className="lt-foot-note">{cfg.footerNote}</div>}
           {[cfg.companyName, cfg.gstNumber && `GSTIN: ${cfg.gstNumber}`, cfg.phone, cfg.email].filter(Boolean).join('  ·  ')}

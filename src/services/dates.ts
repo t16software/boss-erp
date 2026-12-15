@@ -30,3 +30,23 @@ export function clampTo(value: string, from: string): string {
   if (value > today) return today
   return from && value < from ? from : value
 }
+
+// ── Month-range filters (<input type="month">, "YYYY-MM") — same rules by month ──
+export const thisMonth = (): string => localToday().slice(0, 7)
+/** Latest month the From field may take: the To month, else this month */
+export const fromMonthMax = (to: string): string => (to && to.slice(0, 7) < thisMonth() ? to.slice(0, 7) : thisMonth())
+export function clampMonthFrom(value: string, to: string): string {
+  if (!value) return value
+  const max = fromMonthMax(to)
+  return value > max ? max : value
+}
+export function clampMonthTo(value: string, from: string): string {
+  if (!value) return value
+  if (value > thisMonth()) return thisMonth()
+  const f = from.slice(0, 7)
+  return f && value < f ? f : value
+}
+
+// ── Ranges that may look ahead (e.g. upcoming pickups): only the order is enforced, From ≤ To ──
+export const orderFrom = (value: string, to: string): string => (value && to && value > to ? to : value)
+export const orderTo = (value: string, from: string): string => (value && from && value < from ? from : value)

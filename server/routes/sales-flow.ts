@@ -908,6 +908,13 @@ router.put('/credit-notes/:id', async (req: Request, res: Response, next) => {
     const cnNo       = prev.cn_no as string
     const newStatus  = String(b.status ?? prevStatus)
     assertTransition('credit note', CN_TRANSITIONS, prevStatus, newStatus)
+    // Already deducted from the customer's payment of the invoice: the credit is used up
+    if (prev.applied_voucher && newStatus !== prevStatus && (newStatus === 'Settled' || newStatus === 'Cancelled')) {
+      const { rows: [inv] } = await client.query('SELECT sinv_no FROM sales_invoices WHERE id = $1', [prev.sinv_id])
+      throw new RuleError(newStatus === 'Settled'
+        ? `${cnNo} was deducted when ${inv?.sinv_no ?? 'the invoice'} was paid — the credit is already used, so it can't also be refunded.`
+        : `${cnNo} was deducted when ${inv?.sinv_no ?? 'the invoice'} was paid. Move the invoice back to Posted first, then cancel the credit note.`)
+    }
 
     const locked = prevStatus !== 'Draft'
     const v = locked

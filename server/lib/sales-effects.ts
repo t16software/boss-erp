@@ -17,7 +17,7 @@
  */
 
 import type { PoolClient } from 'pg'
-import { RuleError, isVoucherOpen, reverseVoucher } from './sales-rules.js'
+import { RuleError, isVoucherOpen, reverseVoucher, sqlDate } from './sales-rules.js'
 
 // ── Chart of accounts ─────────────────────────────────────────────────────────
 
@@ -158,9 +158,23 @@ async function gstLines(
   return [line(await accountFor(client, tenantId, 'tax'), totalTax, 'GST')]
 }
 
+/**
+ * Books are closed up to the posting lock date (Settings): nothing may be posted on or before it —
+ * the same rule manual journals follow (lib/journal.ts checkPostable).
+ */
+export async function assertBooksOpen(client: Pick<PoolClient, 'query'>, tenantId: number, date: string, what: string) {
+  const { rows } = await client.query('SELECT posting_lock_date FROM system_config WHERE tenant_id = $1', [tenantId])
+  const lock = rows[0]?.posting_lock_date ? sqlDate(rows[0].posting_lock_date) : ''
+  if (lock && String(date).slice(0, 10) <= lock) {
+    what = what.replace(/^([A-Z]+)-\1-/, '$1-')   // voucher SINV-SINV-0019 → document SINV-0019
+    throw new RuleError(`Books are locked up to ${lock} — ${what} is dated ${String(date).slice(0, 10)}. Use a later date or change the lock date in Settings.`)
+  }
+}
+
 export async function postVoucher(
   client: PoolClient, tenantId: number, voucherNo: string, date: string, branchCode: string, lines: Line[],
 ) {
+  await assertBooksOpen(client, tenantId, date, voucherNo)
   const live = lines
     .map(l => ({ ...l, debit: round2(l.debit), credit: round2(l.credit) }))
     .filter(l => l.debit > 0 || l.credit > 0)
@@ -305,23 +319,52 @@ export async function openPaymentVoucher(client: PoolClient, tenantId: number, p
   return { open: null, next: rows.length ? `${prefix}-${rows.length + 1}` : prefix }
 }
 
-/** Customer paid the invoice in full: DR Cash, CR Receivable. */
+/** What was already received against the invoice before it is marked Paid: advances (ADV-<no>) still in the books */
+async function advancesOn(client: PoolClient, tenantId: number, invoiceNo: string): Promise<number> {
+  const { rows } = await client.query(
+    `SELECT COALESCE(SUM(e.credit - e.debit), 0)::float AS amt FROM ledger_entries e
+      WHERE e.tenant_id = $1 AND e.voucher_no = 'ADV-' || $2 AND e.coa_code = $3
+        AND NOT EXISTS (SELECT 1 FROM ledger_entries r WHERE r.tenant_id = e.tenant_id AND r.voucher_no = 'REV-' || e.voucher_no)`,
+    [tenantId, invoiceNo, await accountFor(client, tenantId, 'receivable')])
+  return round2(Math.max(0, Number(rows[0]?.amt ?? 0)))
+}
+
+/**
+ * Customer paid what is left on the invoice: DR Cash, CR Receivable.
+ * Left = invoice total − advances already booked − credit notes still open (Issued) against it.
+ * Those credit notes are marked as used by this receipt (applied_voucher), so the same credit
+ * can't later be refunded in cash as well.
+ */
 export async function postInvoiceReceipt(
-  client: PoolClient, tenantId: number, invoiceNo: string, date: string, branchCode: string, amount: number,
+  client: PoolClient, tenantId: number, invoiceNo: string, date: string, branchCode: string, grandTotal: number,
 ) {
-  if (amount <= 0) return
   const { open, next } = await openPaymentVoucher(client, tenantId, `RCPT-${invoiceNo}`)
   if (open) return
+  const advance = await advancesOn(client, tenantId, invoiceNo)
+  const { rows: notes } = await client.query<{ id: number; cn_no: string; amount: string }>(
+    `SELECT n.id, n.cn_no, n.amount FROM credit_notes n JOIN sales_invoices s ON s.id = n.sinv_id AND s.tenant_id = n.tenant_id
+      WHERE n.tenant_id = $1 AND s.sinv_no = $2 AND n.deleted_at IS NULL AND n.status = 'Issued' AND n.applied_voucher IS NULL
+      ORDER BY n.id FOR UPDATE OF n`, [tenantId, invoiceNo])
+  const credit = round2(notes.reduce((s, n) => s + Number(n.amount), 0))
+  const amount = round2(Math.max(0, grandTotal - advance - credit))
+  if (notes.length) await client.query('UPDATE credit_notes SET applied_voucher = $2 WHERE id = ANY($1)', [notes.map(n => n.id), next])
+  if (amount <= 0) return
+  const less = [credit > 0 && `less ${notes.map(n => n.cn_no).join(', ')} ₹${credit}`, advance > 0 && `less advance ₹${advance}`].filter(Boolean).join(', ')
+  const narration = `Payment received — ${invoiceNo}${less ? ` (${less})` : ''}`
   await postVoucher(client, tenantId, next, date, branchCode, [
-    { coaCode: await accountFor(client, tenantId, 'cash'),       debit: amount, credit: 0, narration: `Payment received — ${invoiceNo}` },
-    { coaCode: await accountFor(client, tenantId, 'receivable'), debit: 0, credit: amount, narration: `Payment received — ${invoiceNo}` },
+    { coaCode: await accountFor(client, tenantId, 'cash'),       debit: amount, credit: 0, narration },
+    { coaCode: await accountFor(client, tenantId, 'receivable'), debit: 0, credit: amount, narration },
   ])
 }
 
-/** Undo the invoice's open receipt (invoice moved back from Paid). */
+/** Undo the invoice's open receipt (invoice moved back from Paid); its credit notes are free again. */
 export async function reverseInvoiceReceipt(client: PoolClient, tenantId: number, invoiceNo: string, date: string, branchCode: string) {
   const { open } = await openPaymentVoucher(client, tenantId, `RCPT-${invoiceNo}`)
   if (open) await reverseVoucher(client, tenantId, open, date, branchCode)
+  await client.query(
+    `UPDATE credit_notes SET applied_voucher = NULL
+      WHERE tenant_id = $1 AND (applied_voucher = 'RCPT-' || $2 OR applied_voucher LIKE 'RCPT-' || $2 || '-%')`,
+    [tenantId, invoiceNo])
 }
 
 // ── Credit notes ──────────────────────────────────────────────────────────────

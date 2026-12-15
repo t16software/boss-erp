@@ -15,6 +15,7 @@ import EmailDocumentDialog from '../shared/EmailDocumentDialog'
 import { PLAN_LABEL, type Tariff } from './PricePlans'
 import PhoneInput from '../shared/PhoneInput'
 import { usePageSize } from '../shared/tableUtils'
+import { orderFrom, orderTo } from '../../services/dates'
 
 type FareLine = { label: string; amount: number }
 export type Fare = { lines: FareLine[]; gross?: number; discount?: number; discountLabel?: string; taxable: number; gstPct: number; gst: number; tolls: number; parking: number; total: number; days: number; nights: number; km: number; chargeableKm: number; hours: number }
@@ -190,9 +191,10 @@ export default function CabBookings({ tariffs, canWrite, fleetOn, companyName, o
       </div>
       <div className="coa-date-range">
         <CalendarDays size={13} style={{ color: '#94a3b8', flexShrink: 0 }}/>
-        <input type="date" className="coa-date-range-input" value={from} onChange={e => setFrom(e.target.value)}/>
+        {/* Pickups can be upcoming, so future dates are allowed here — only From ≤ To is enforced */}
+        <input type="date" className="coa-date-range-input" value={from} max={to || undefined} title="From pickup date" onChange={e => setFrom(orderFrom(e.target.value, to))}/>
         <span className="coa-date-range-sep">–</span>
-        <input type="date" className="coa-date-range-input" value={to} onChange={e => setTo(e.target.value)}/>
+        <input type="date" className="coa-date-range-input" value={to} min={from || undefined} title="To pickup date" onChange={e => setTo(orderTo(e.target.value, from))}/>
         {(from || to) && <button className="coa-date-range-clear" onClick={() => { setFrom(''); setTo('') }}><X size={11}/></button>}
       </div>
       <select className="coa-filter-select" value={status} onChange={e => setStatus(e.target.value)}>

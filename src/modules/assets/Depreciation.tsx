@@ -5,6 +5,7 @@ import { api } from '../../services/api'
 import { Badge, INR, Modal, errMsg, fmtDate, fmtDateTime } from '../travel/travelUi'
 import { n, type DepRun, type PreviewItem } from './assetTypes'
 import { usePagedRows } from '../shared/tableUtils'
+import { localToday } from '../../services/dates'
 
 type Props = { canWrite: boolean; onSuccess: (m: string) => void; onError: (m: string) => void }
 type RunLine = { id: number; assetCode: string; name: string; periodFrom: string; periodTo: string; openingValue: string; amount: string; closingValue: string }
@@ -56,7 +57,7 @@ export default function Depreciation({ canWrite, onSuccess, onError }: Props) {
   return (<>
     <div className="coa-toolbar" style={{ flexWrap: 'wrap', gap: 10 }}>
       <p className="trv-help" style={{ flex: 1, minWidth: 260 }}>Charges depreciation on every asset in use, from where it last stopped up to the date you pick — usually month or year end. Posts one voucher: Dr Depreciation, Cr Accumulated Depreciation.</p>
-      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.84rem' }}>Up to <input type="date" value={upto} onChange={e => setUpto(e.target.value)} className="coa-select"/></label>
+      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.84rem' }}>Up to <input type="date" value={upto} max={localToday()} onChange={e => setUpto(e.target.value > localToday() ? localToday() : e.target.value)} className="coa-select" title="Depreciation can't be charged for future dates"/></label>
       {canWrite && <button className="coa-btn-primary" disabled={busy || !ready || !pv.items.length} onClick={() => void post()}><Play size={14}/> Post {pv?.items.length ? INR(pv.total) : ''}</button>}
     </div>
 

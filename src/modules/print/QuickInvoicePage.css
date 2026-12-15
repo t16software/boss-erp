@@ -475,6 +475,3 @@ select.qi-field { cursor: pointer; appearance: none; -webkit-appearance: none; }
 /* Sheet embedded in another page (Templates editor / card previews) */
 .qi.qi-embed { min-height: 0; display: block; background: transparent; }
 .qi-embed .qi-sheet { margin: 0; box-shadow: none; }
-/* Template watermark (Business Control → Templates → this document → Watermark) */
-.qi-watermark { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; pointer-events: none; z-index: 2; }
-.qi-watermark span { transform: rotate(-30deg); font-size: calc(70px * var(--qi-fs, 1)); font-weight: 900; letter-spacing: 0.12em; color: var(--qi-primary); opacity: 0.07; white-space: nowrap; }

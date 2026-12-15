@@ -16,11 +16,12 @@ import { logActivity, buildDiff, buildSummary } from '../../services/activity-lo
 import { SortTh, useTableSort, applySortFilter, pageNums, PAGE_SIZES, type PageSize } from '../shared/tableUtils'
 import { localToday, fromMax, clampFrom, clampTo } from '../../services/dates'
 import { defaultBranch, canPickBranch, multiBranch } from '../../services/branchScope'
+import { fromSource, lockedTip, LOCKED_TAX_FIELDS, taxLocked, lockedGst, type SourcedLine } from './lineSource'
 
 type InvStatus = 'Draft' | 'Posted' | 'Paid' | 'Cancelled'
 const INV_STATUSES: InvStatus[] = ['Draft', 'Posted', 'Paid', 'Cancelled']
 
-export type InvItem = {
+export type InvItem = SourcedLine & {
   id: number
   productName: string
   qty: number
@@ -69,6 +70,8 @@ export type InvoiceSeed = {
   items: InvItem[]
   taxMode?: 'exclusive' | 'inclusive' | 'exempt'
   gstType?: 'cgst_sgst' | 'igst'
+  billTo?: string
+  shipTo?: string
 }
 
 const EMPTY_ITEM_BASE = {
@@ -238,8 +241,8 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
       notes:      `From ${seed.fromRef}`,
       taxMode:    seed.taxMode ?? 'exclusive',
       gstType:    seed.gstType ?? 'cgst_sgst',
-      billTo:     addr,
-      shipTo:     addr,
+      billTo:     seed.billTo || addr,
+      shipTo:     seed.shipTo || addr,
       items:      seed.items,
     })
     setFullPage(false)
@@ -355,6 +358,8 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
       ...p,
       items: p.items.map((it, i) => {
         if (i !== idx) return it
+        // Lines carried from an earlier stage keep their product, unit and tax %
+        if (fromSource(it) && LOCKED_TAX_FIELDS.has(field)) return it
         const updated = { ...it, [field]: value }
         return { ...updated, ...calcItem(updated, effectiveTaxMode(p.taxMode)) }
       }),
@@ -802,7 +807,7 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
               </label>
               <label>
                 Tax Treatment
-                <select value={gstEnabled ? form.taxMode : 'exempt'} disabled={!gstEnabled} onChange={e => {
+                <select value={gstEnabled ? form.taxMode : 'exempt'} disabled={!gstEnabled || taxLocked(form.items)} title={taxLocked(form.items) ? 'Carried from the source document — can\'t be changed' : undefined} onChange={e => {
                   const mode = e.target.value as FormDraft['taxMode']
                   setForm(p => ({
                     ...p,
@@ -815,11 +820,12 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
                   <option value="exempt">Tax Exempt (no tax)</option>
                 </select>
                 {!gstEnabled && <span style={{ fontSize: '0.72rem', color: '#94a3b8', marginTop: 2 }}>GST is disabled in Settings</span>}
+                {gstEnabled && taxLocked(form.items) && <span className="sl-locked-hint">Tax carried from the source document</span>}
               </label>
               {gstEnabled && form.taxMode !== 'exempt' && (
                 <label>
                   GST Type
-                  <select value={form.gstType} onChange={e => setForm(p => ({ ...p, gstType: e.target.value as FormDraft['gstType'] }))}>
+                  <select value={form.gstType} disabled={!!lockedGst(form.items)} title={lockedGst(form.items) ? 'Carried from the source document — can\'t be changed' : undefined} onChange={e => setForm(p => ({ ...p, gstType: e.target.value as FormDraft['gstType'] }))}>
                     <option value="cgst_sgst">CGST + SGST (Intra-state)</option>
                     <option value="igst">IGST (Inter-state)</option>
                   </select>
@@ -877,28 +883,32 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
               </div>
             {form.items.map((it, idx) => (
               <div key={it.id} className="po-item-row" style={{ flexWrap: 'nowrap', minWidth: 620 }}>
-                <SearchCombo
-                  options={tenantProducts.map(p => ({ id: p.id, primary: p.name, secondary: p.code }))}
-                  value={it.productName}
-                  onChange={v => { updateItem(idx, 'productName', v); if (fe.errors.items) fe.clear('items') }}
-                  onSelect={opt => {
-                    const match = tenantProducts.find(p => p.id === opt.id)
-                    if (!match) return
-                    updateItem(idx, 'productName', match.name)
-                    updateItem(idx, 'unit',        match.unit)
-                    updateItem(idx, 'unitPrice',   match.sellingPrice)
-                    updateItem(idx, 'taxPct',      match.taxPct)
-                    fe.clear('items')
-                  }}
-                  placeholder="Product name"
-                  inputClassName="po-item-input wide"
-                  wrapperStyle={{ flex: '2 1 160px', minWidth: 0 }}
-                />
+                {fromSource(it) ? (
+                  <input className="po-item-input wide is-locked" style={{ flex: '2 1 160px', minWidth: 0 }} value={it.productName} readOnly aria-readonly title={lockedTip(it)}/>
+                ) : (
+                  <SearchCombo
+                    options={tenantProducts.map(p => ({ id: p.id, primary: p.name, secondary: p.code }))}
+                    value={it.productName}
+                    onChange={v => { updateItem(idx, 'productName', v); if (fe.errors.items) fe.clear('items') }}
+                    onSelect={opt => {
+                      const match = tenantProducts.find(p => p.id === opt.id)
+                      if (!match) return
+                      updateItem(idx, 'productName', match.name)
+                      updateItem(idx, 'unit',        match.unit)
+                      updateItem(idx, 'unitPrice',   match.sellingPrice)
+                      updateItem(idx, 'taxPct',      match.taxPct)
+                      fe.clear('items')
+                    }}
+                    placeholder="Product name"
+                    inputClassName="po-item-input wide"
+                    wrapperStyle={{ flex: '2 1 160px', minWidth: 0 }}
+                  />
+                )}
                 <input className="po-item-input" style={{ flex: '0 0 58px' }} type="number" min={0.01} step={0.01} placeholder="Qty"   value={it.qty}         onChange={e => updateItem(idx, 'qty',         Number(e.target.value))}/>
-                <input maxLength={20} className="po-item-input" style={{ flex: '0 0 58px' }}                              placeholder="Unit"            value={it.unit}        onChange={e => updateItem(idx, 'unit',        e.target.value)}/>
+                <input readOnly={fromSource(it)} title={fromSource(it) ? lockedTip(it) : undefined} maxLength={20} className={`po-item-input${fromSource(it) ? ' is-locked' : ''}`} style={{ flex: '0 0 58px' }}                              placeholder="Unit"            value={it.unit}        onChange={e => updateItem(idx, 'unit',        e.target.value)}/>
                 <input className="po-item-input" style={{ flex: '1 0 80px' }} type="number" min={0}       step={0.01} placeholder="Price" value={it.unitPrice}   onChange={e => updateItem(idx, 'unitPrice',   Number(e.target.value))}/>
                 <input className="po-item-input" style={{ flex: '0 0 55px' }} type="number" min={0} max={100} placeholder="0"          value={it.discountPct} onChange={e => updateItem(idx, 'discountPct', Number(e.target.value))}/>
-                <input className="po-item-input" style={{ flex: '0 0 55px' }} type="number" min={0} max={100} placeholder="0"          value={it.taxPct}      onChange={e => updateItem(idx, 'taxPct',      Number(e.target.value))}/>
+                <input readOnly={fromSource(it)} title={fromSource(it) ? lockedTip(it) : undefined} className={`po-item-input${fromSource(it) ? ' is-locked' : ''}`} style={{ flex: '0 0 55px' }} type="number" min={0} max={100} placeholder="0"          value={it.taxPct}      onChange={e => updateItem(idx, 'taxPct',      Number(e.target.value))}/>
                 <span className="po-item-total" style={{ flex: '0 0 70px' }}>{INR(it.total)}</span>
                 <button className="coa-btn-edit" style={{ color: '#dc2626', flexShrink: 0 }} onClick={() => removeItem(idx)}><X size={12}/></button>
               </div>

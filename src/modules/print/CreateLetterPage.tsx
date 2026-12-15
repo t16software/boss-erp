@@ -15,6 +15,7 @@ import { BUILT_IN_TEMPLATES, LETTER_TOKENS, type LetterFormat, type LetterTempla
 import EmailDocumentDialog from '../shared/EmailDocumentDialog'
 import { documentHtml } from '../../services/mailDoc'
 import './CreateLetterPage.css'
+import { Watermark } from '../shared/DocTemplateParts'
 
 type Company = {
   name: string; address: string; phone: string; email: string; gstNo: string; tagline: string
@@ -562,7 +563,7 @@ export default function CreateLetterPage() {
               )}
             </div>
 
-            {pad?.showWatermark && pad.watermarkText && <div className="lt-watermark" aria-hidden><span>{pad.watermarkText}</span></div>}
+            {pad?.showWatermark && <Watermark text={pad.watermarkText} color="var(--lt-primary)"/>}
             <footer className="lt-foot">
               {pad?.footerNote && <div className="lt-foot-note">{pad.footerNote}</div>}
               {[company.name, company.gstNo && `GSTIN: ${company.gstNo}`, company.phone, company.email].filter(Boolean).join('  ·  ')}

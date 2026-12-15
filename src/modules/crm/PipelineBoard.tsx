@@ -227,6 +227,9 @@ export function DealPage({ deal, canWrite, contacts, customers, userName, onClos
   const lastMove = moves[moves.length - 1]
   const daysInStage = daysBetween(Date.parse(lastMove?.changedAt ?? deal.createdAt), now)
   const age = daysBetween(Date.parse(deal.createdAt), now)
+  // The usual next step: the following open stage, or Won once in Negotiation (closed deals use Reopen)
+  const openIdx = OPEN_STAGES.indexOf(deal.stage)
+  const nextStage: CrmDealStage | null = openIdx < 0 ? null : (OPEN_STAGES[openIdx + 1] ?? 'Closed Won')
   const lastAct = acts.reduce<Activity | null>((m, a) => (!m || a.createdAt > m.createdAt ? a : m), null)
   const followUps = acts.filter(a => !a.done && a.type !== 'Note').sort((a, b) => (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999'))
   const nextUp = followUps[0]
@@ -353,17 +356,42 @@ export function DealPage({ deal, canWrite, contacts, customers, userName, onClos
               </div>
             )}
           </div>
-          <div className="crm-path">
+          {/* Stage path: shows where the deal is (read-only) — the stage is changed with the bar below */}
+          <div className="crm-path" role="list" aria-label={`Stage: ${deal.stage}`}>
             {OPEN_STAGES.map((s, i) => {
               const reached = deal.stage === 'Closed Won' || (DEAL_STAGES.indexOf(deal.stage) >= i && deal.stage !== 'Closed Lost')
               return (
-                <button key={s} className={`crm-path-step${deal.stage === s ? ' current' : ''}${reached ? ' reached' : ''}`} disabled={!canWrite || deal.stage === s}
-                  style={{ '--stage': STAGE_COLORS[s] } as React.CSSProperties} onClick={() => onMove(deal, s)} title={`Move to ${s}`}>{s}</button>
+                <span key={s} role="listitem" aria-current={deal.stage === s ? 'step' : undefined}
+                  className={`crm-path-step${deal.stage === s ? ' current' : ''}${reached ? ' reached' : ''}`}
+                  style={{ '--stage': STAGE_COLORS[s] } as React.CSSProperties}>{s}</span>
               )
             })}
-            <button className={`crm-path-step won${deal.stage === 'Closed Won' ? ' current reached' : ''}`} disabled={!canWrite || deal.stage === 'Closed Won'} onClick={() => onMove(deal, 'Closed Won')}><Trophy size={12}/> Won</button>
-            <button className={`crm-path-step lost${deal.stage === 'Closed Lost' ? ' current reached' : ''}`} disabled={!canWrite || deal.stage === 'Closed Lost'} onClick={() => onMove(deal, 'Closed Lost')}><XCircle size={12}/> Lost</button>
+            <span role="listitem" aria-current={deal.stage === 'Closed Won' ? 'step' : undefined} className={`crm-path-step won${deal.stage === 'Closed Won' ? ' current reached' : ''}`}><Trophy size={12}/> Won</span>
+            <span role="listitem" aria-current={deal.stage === 'Closed Lost' ? 'step' : undefined} className={`crm-path-step lost${deal.stage === 'Closed Lost' ? ' current reached' : ''}`}><XCircle size={12}/> Lost</span>
           </div>
+          {/* Second way to change the stage (besides clicking the path): next step, or pick any stage */}
+          {canWrite && (
+            <div className="crm-stage-bar">
+              <span className="crm-stage-now">
+                Current stage <b style={{ color: STAGE_COLORS[deal.stage] }}>{deal.stage}</b>
+              </span>
+              <div className="crm-stage-tools">
+                {nextStage && (
+                  <button className={nextStage === 'Closed Won' ? 'coa-btn-primary crm-stage-next won' : 'coa-btn-primary crm-stage-next'}
+                    style={{ '--stage': STAGE_COLORS[nextStage] } as React.CSSProperties} onClick={() => onMove(deal, nextStage)}>
+                    {nextStage === 'Closed Won' ? <><Trophy size={13}/> Mark as Won</> : <>Next: {nextStage} <ArrowRight size={13}/></>}
+                  </button>
+                )}
+                <label className="crm-stage-pick">
+                  <span>Change stage</span>
+                  <select className="coa-select" value={deal.stage} aria-label="Change stage"
+                    onChange={e => onMove(deal, e.target.value as CrmDealStage)}>
+                    {DEAL_STAGES.map(s => <option key={s} value={s}>{s === 'Closed Won' ? 'Won' : s === 'Closed Lost' ? 'Lost' : s}</option>)}
+                  </select>
+                </label>
+              </div>
+            </div>
+          )}
           <div className="crm-pulse">
             <div><span className="crm-pulse-icon" style={tint('#2563eb')}><ActivityIcon size={15}/></span><div><small>Activities</small><b>{acts.length}</b><em>{lastAct ? `Last entry ${ago(lastAct.createdAt)}` : 'Nothing logged yet'}</em></div></div>
             <div><span className="crm-pulse-icon" style={tint(overdueCount ? '#dc2626' : '#d97706')}><CalendarClock size={15}/></span><div><small>Next follow-up</small><b className={nextUp?.dueDate && nextUp.dueDate.slice(0, 10) < today ? 'bad' : ''}>{nextUp ? (nextUp.dueDate ? dayShort(nextUp.dueDate) : 'No date') : '—'}</b><em>{nextUp ? nextUp.subject : 'None scheduled'}</em></div></div>

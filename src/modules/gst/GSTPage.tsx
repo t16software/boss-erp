@@ -12,7 +12,7 @@ import {
   validateEwayBill,
   type ApiInvoiceForGst, type EwayBillPayload,
 } from '../../services/gst.service'
-import { localToday, fromMax, clampFrom, clampTo } from '../../services/dates'
+import { localToday, fromMax, clampFrom, clampTo, thisMonth, fromMonthMax, clampMonthFrom, clampMonthTo } from '../../services/dates'
 import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import { usePageSize, RowsSelect, usePagedRows } from '../shared/tableUtils'
 import { csvCell } from '../../services/csv'
@@ -562,11 +562,11 @@ function GstReport({ gstEnabled }: { gstEnabled: boolean }) {
       <div className="coa-toolbar">
         <div className="coa-date-range">
           <CalendarDays size={13} style={{ color: '#94a3b8', flexShrink: 0 }} />
-          <input type="month" className="coa-date-range-input" value={dateFrom.slice(0, 7)}
-            onChange={e => setDateFrom(e.target.value)} />
+          <input type="month" className="coa-date-range-input" value={dateFrom.slice(0, 7)} max={fromMonthMax(dateTo)} title="From month"
+            onChange={e => setDateFrom(clampMonthFrom(e.target.value, dateTo))} />
           <span className="coa-date-range-sep">–</span>
-          <input type="month" className="coa-date-range-input" value={dateTo.slice(0, 7)}
-            onChange={e => setDateTo(e.target.value)} />
+          <input type="month" className="coa-date-range-input" value={dateTo.slice(0, 7)} min={dateFrom.slice(0, 7) || undefined} max={thisMonth()} title="To month"
+            onChange={e => setDateTo(clampMonthTo(e.target.value, dateFrom))} />
           {(dateFrom || dateTo) && (
             <button className="coa-date-range-clear" onClick={() => { setDateFrom(''); setDateTo('') }}>
               <X size={11} />

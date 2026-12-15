@@ -124,13 +124,7 @@ textarea.lt-input { resize: vertical; line-height: 1.55; }
   font-size: calc(11pt * var(--lt-fs, 1)); line-height: 1.6; color: var(--lt-ink);
   position: relative; font-family: var(--lt-font, inherit);
 }
-/* Letter Pad template extras: diagonal watermark + footer note */
-.lt-watermark {
-  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; overflow: hidden;
-  font-size: calc(64pt * var(--lt-fs, 1)); font-weight: 900; letter-spacing: 0.1em; color: var(--lt-primary); opacity: 0.06;
-}
-.lt-watermark span { transform: rotate(-30deg); white-space: nowrap;
-}
+/* Letter Pad template: footer note */
 .lt-foot-note { margin-bottom: 1mm; font-size: calc(8.5pt * var(--lt-fs, 1)); color: #64748b; font-style: italic; }
 
 /* Letterhead: logo · name/tagline · contact, with a colour rule underneath */

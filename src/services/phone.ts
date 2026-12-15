@@ -8,11 +8,20 @@ export const PHONE_DIGITS = 10
 /**
  * The 10-digit number inside any typed / pasted / stored form:
  * "+91 98765 43210", "+91-98400-00000", "098765 43210", "9876543210" → "9876543210".
+ *
+ * A written "+91" (or "0091") prefix is always removed first, whatever the length — the field
+ * stores a partly typed number as "+91 98", and those prefix digits must not be read back as
+ * part of the number. Without a written prefix, a leading 91 / 0 is only dropped when there are
+ * more than 10 digits (so a number that itself starts with 91, e.g. 9198765432, stays intact).
  */
 export function phoneDigits(value: string | null | undefined): string {
-  let d = String(value ?? '').replace(/\D/g, '')
-  if (d.length > PHONE_DIGITS && d.startsWith('91')) d = d.slice(2)
-  if (d.length > PHONE_DIGITS && d.startsWith('0')) d = d.slice(1)
+  const s = String(value ?? '').trim()
+  let d = s.replace(/\D/g, '')
+  if (/^(\+|00)[\s-]*91/.test(s)) d = d.replace(/^(00)?91/, '')
+  else {
+    if (d.length > PHONE_DIGITS && d.startsWith('91')) d = d.slice(2)
+    if (d.length > PHONE_DIGITS && d.startsWith('0')) d = d.slice(1)
+  }
   return d.slice(0, PHONE_DIGITS)
 }
 

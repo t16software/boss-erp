@@ -15,11 +15,12 @@ import ActivityLogViewer from '../shared/ActivityLogViewer'
 import { logActivity, buildDiff, buildSummary } from '../../services/activity-log'
 import { localToday, fromMax, clampFrom, clampTo } from '../../services/dates'
 import { defaultBranch, canPickBranch, multiBranch } from '../../services/branchScope'
+import { fromSource, lockedTip, LOCKED_TAX_FIELDS, lockedGst, type SourcedLine } from './lineSource'
 
 type CNStatus = 'Draft' | 'Issued' | 'Settled' | 'Cancelled'
 const CN_STATUSES: CNStatus[] = ['Draft', 'Issued', 'Settled', 'Cancelled']
 
-type CNItem = {
+type CNItem = SourcedLine & {
   id: number
   productName: string
   qty: number
@@ -279,6 +280,8 @@ export default function CreditNoteTab({ customers, branches, products, tenantId,
       ...p,
       items: p.items.map((it, i) => {
         if (i !== idx) return it
+        // Lines carried from the invoice keep their product, unit and tax %
+        if (fromSource(it) && LOCKED_TAX_FIELDS.has(field)) return it
         const updated = { ...it, [field]: value }
         return { ...updated, ...calcItem(updated) }
       }),
@@ -712,7 +715,7 @@ export default function CreditNoteTab({ customers, branches, products, tenantId,
               </label>
               <label>
                 GST Type
-                <select value={form.gstType} disabled={!gstEnabled} onChange={e => setForm(p => ({ ...p, gstType: e.target.value as FormDraft['gstType'] }))}>
+                <select value={form.gstType} disabled={!gstEnabled || !!lockedGst(form.items)} title={lockedGst(form.items) ? 'Carried from the invoice — can\'t be changed' : undefined} onChange={e => setForm(p => ({ ...p, gstType: e.target.value as FormDraft['gstType'] }))}>
                   <option value="cgst_sgst">CGST + SGST (Intra-state)</option>
                   <option value="igst">IGST (Inter-state)</option>
                 </select>
@@ -744,28 +747,32 @@ export default function CreditNoteTab({ customers, branches, products, tenantId,
               </div>
               {form.items.map((it, idx) => (
                 <div key={it.id} className="po-item-row" style={{ flexWrap: 'nowrap', minWidth: 620 }}>
-                  <SearchCombo
-                    options={tenantProducts.map(p => ({ id: p.id, primary: p.name, secondary: p.code }))}
-                    value={it.productName}
-                    onChange={v => { updateItem(idx, 'productName', v); if (fe.errors.items) fe.clear('items') }}
-                    onSelect={opt => {
-                      const match = tenantProducts.find(p => p.id === opt.id)
-                      if (!match) return
-                      updateItem(idx, 'productName', match.name)
-                      updateItem(idx, 'unit',        match.unit)
-                      updateItem(idx, 'unitPrice',   match.sellingPrice)
-                      updateItem(idx, 'taxPct',      match.taxPct)
-                      fe.clear('items')
-                    }}
-                    placeholder="Product name"
-                    inputClassName="po-item-input wide"
-                    wrapperStyle={{ flex: '2 1 160px', minWidth: 0 }}
-                  />
+                  {fromSource(it) ? (
+                    <input className="po-item-input wide is-locked" style={{ flex: '2 1 160px', minWidth: 0 }} value={it.productName} readOnly aria-readonly title={lockedTip(it)}/>
+                  ) : (
+                    <SearchCombo
+                      options={tenantProducts.map(p => ({ id: p.id, primary: p.name, secondary: p.code }))}
+                      value={it.productName}
+                      onChange={v => { updateItem(idx, 'productName', v); if (fe.errors.items) fe.clear('items') }}
+                      onSelect={opt => {
+                        const match = tenantProducts.find(p => p.id === opt.id)
+                        if (!match) return
+                        updateItem(idx, 'productName', match.name)
+                        updateItem(idx, 'unit',        match.unit)
+                        updateItem(idx, 'unitPrice',   match.sellingPrice)
+                        updateItem(idx, 'taxPct',      match.taxPct)
+                        fe.clear('items')
+                      }}
+                      placeholder="Product name"
+                      inputClassName="po-item-input wide"
+                      wrapperStyle={{ flex: '2 1 160px', minWidth: 0 }}
+                    />
+                  )}
                   <input className="po-item-input" style={{ flex: '0 0 58px' }} type="number" min={0.01} step={0.01} placeholder="Qty"   value={it.qty}         onChange={e => updateItem(idx, 'qty',         Number(e.target.value))}/>
-                  <input maxLength={255} className="po-item-input" style={{ flex: '0 0 58px' }}                              placeholder="Unit"            value={it.unit}        onChange={e => updateItem(idx, 'unit',        e.target.value)}/>
+                  <input readOnly={fromSource(it)} title={fromSource(it) ? lockedTip(it) : undefined} maxLength={255} className={`po-item-input${fromSource(it) ? ' is-locked' : ''}`} style={{ flex: '0 0 58px' }}                              placeholder="Unit"            value={it.unit}        onChange={e => updateItem(idx, 'unit',        e.target.value)}/>
                   <input className="po-item-input" style={{ flex: '1 0 80px' }} type="number" min={0}       step={0.01} placeholder="Price" value={it.unitPrice}   onChange={e => updateItem(idx, 'unitPrice',   Number(e.target.value))}/>
                   <input className="po-item-input" style={{ flex: '0 0 55px' }} type="number" min={0} max={100} placeholder="0"          value={it.discountPct} onChange={e => updateItem(idx, 'discountPct', Number(e.target.value))}/>
-                  <input className="po-item-input" style={{ flex: '0 0 55px' }} type="number" min={0} max={100} placeholder="0"          value={it.taxPct}      onChange={e => updateItem(idx, 'taxPct',      Number(e.target.value))}/>
+                  <input readOnly={fromSource(it)} title={fromSource(it) ? lockedTip(it) : undefined} className={`po-item-input${fromSource(it) ? ' is-locked' : ''}`} style={{ flex: '0 0 55px' }} type="number" min={0} max={100} placeholder="0"          value={it.taxPct}      onChange={e => updateItem(idx, 'taxPct',      Number(e.target.value))}/>
                   <span className="po-item-total" style={{ flex: '0 0 70px' }}>{INR(it.total)}</span>
                   <button className="coa-btn-edit" style={{ color: '#dc2626', flexShrink: 0 }} onClick={() => removeItem(idx)}><X size={12}/></button>
                 </div>

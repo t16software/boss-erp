@@ -129,6 +129,41 @@ const crud = crudRouter({
   columnMap: { account_group: 'group' },
 })
 
+// ── Guards: an account the books depend on keeps its identity ──────────────────
+// Postings point at an account by code and are reported by its type, so once an account has
+// entries its code and type are fixed and it can't be deleted (deactivate it instead).
+// A heading with sub-accounts can't be deleted either. The database also enforces the first
+// rule (FK ledger_entries → coa_accounts, migration 0082).
+async function accountUsage(tenantId: number, id: unknown) {
+  const { rows: [a] } = await pool.query('SELECT code, name, type FROM coa_accounts WHERE id = $1 AND tenant_id = $2', [id, tenantId])
+  if (!a) return null
+  const { rows: [u] } = await pool.query(
+    `SELECT (SELECT COUNT(*) FROM ledger_entries WHERE tenant_id = $1 AND coa_code = $2)::int AS postings,
+            (SELECT COUNT(*) FROM coa_accounts  WHERE tenant_id = $1 AND parent_code = $2)::int AS children`, [tenantId, a.code])
+  return { ...a, postings: u.postings as number, children: u.children as number }
+}
+
+extra.put('/:id', authenticate, async (req, res, next) => {
+  const a = await accountUsage(req.user!.tenantId, req.params.id)
+  if (a?.postings) {
+    const b = req.body as Record<string, unknown>
+    if (b.code !== undefined && String(b.code).trim() !== a.code) {
+      res.status(400).json({ error: `${a.code} · ${a.name} has ${a.postings} ledger posting(s) — its code can't be changed.` }); return
+    }
+    if (b.type !== undefined && String(b.type) !== a.type) {
+      res.status(400).json({ error: `${a.code} · ${a.name} has ${a.postings} ledger posting(s) — it can't move from ${a.type} to ${String(b.type)}. Create a new account and move the balance with a journal entry.` }); return
+    }
+  }
+  next()
+})
+
+extra.delete('/:id', authenticate, async (req, res, next) => {
+  const a = await accountUsage(req.user!.tenantId, req.params.id)
+  if (a?.postings) { res.status(400).json({ error: `${a.code} · ${a.name} has ${a.postings} ledger posting(s) and can't be deleted. Mark it Inactive instead.` }); return }
+  if (a?.children) { res.status(400).json({ error: `${a.code} · ${a.name} has ${a.children} sub-account(s). Move or delete them first.` }); return }
+  next()
+})
+
 // Mount extra before crud so /install-defaults is matched first
 extra.use('/', crud)
 export default extra

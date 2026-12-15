@@ -12,11 +12,12 @@ import ActivityLogViewer from '../shared/ActivityLogViewer'
 import { logActivity, buildDiff, buildSummary } from '../../services/activity-log'
 import { localToday, fromMax, clampFrom, clampTo } from '../../services/dates'
 import { defaultBranch, canPickBranch, multiBranch } from '../../services/branchScope'
+import { fromSource, lockedTip, LOCKED_FIELDS, type SourcedLine } from './lineSource'
 
 type DVStatus = 'Draft' | 'In Transit' | 'Delivered' | 'Cancelled'
 const DV_STATUSES: DVStatus[] = ['Draft', 'In Transit', 'Delivered', 'Cancelled']
 
-export type DVItem = {
+export type DVItem = SourcedLine & {
   id: number
   productName: string
   qty: number
@@ -229,7 +230,8 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
   }))
 
   const updateItem = (idx: number, field: keyof DVItem, value: string | number) =>
-    setForm(p => ({ ...p, items: p.items.map((it, i) => i !== idx ? it : { ...it, [field]: value }) }))
+    // Lines from the packing list keep their product and unit
+    setForm(p => ({ ...p, items: p.items.map((it, i) => i !== idx || (fromSource(it) && LOCKED_FIELDS.has(field)) ? it : { ...it, [field]: value }) }))
 
   const removeItem = (idx: number) => setForm(p => ({ ...p, items: p.items.filter((_, i) => i !== idx) }))
 
@@ -636,21 +638,25 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
                 </div>
                 {form.items.map((it, idx) => (
                   <div key={it.id} className="po-item-row">
-                    <SearchCombo
-                      options={tenantProducts.map(p => ({ id: p.id, primary: p.name, secondary: p.code }))}
-                      value={it.productName}
-                      onChange={v => updateItem(idx, 'productName', v)}
-                      onSelect={opt => {
-                        const match = tenantProducts.find(p => p.id === opt.id)
-                        updateItem(idx, 'productName', opt.primary)
-                        if (match) updateItem(idx, 'unit', match.unit)
-                      }}
-                      placeholder="Product name"
-                      inputClassName="po-item-input wide"
-                      wrapperStyle={{ flex: '2 1 160px', minWidth: 0 }}
-                    />
+                    {fromSource(it) ? (
+                      <input className="po-item-input wide is-locked" style={{ flex: '2 1 160px', minWidth: 0 }} value={it.productName} readOnly aria-readonly title={lockedTip(it)}/>
+                    ) : (
+                      <SearchCombo
+                        options={tenantProducts.map(p => ({ id: p.id, primary: p.name, secondary: p.code }))}
+                        value={it.productName}
+                        onChange={v => updateItem(idx, 'productName', v)}
+                        onSelect={opt => {
+                          const match = tenantProducts.find(p => p.id === opt.id)
+                          updateItem(idx, 'productName', opt.primary)
+                          if (match) updateItem(idx, 'unit', match.unit)
+                        }}
+                        placeholder="Product name"
+                        inputClassName="po-item-input wide"
+                        wrapperStyle={{ flex: '2 1 160px', minWidth: 0 }}
+                      />
+                    )}
                     <input className="po-item-input narrow" style={{ flex: '0 0 65px', textAlign: 'right' }} type="number" min={0} step={0.001} placeholder="Qty" value={it.qty} onChange={e => updateItem(idx, 'qty', Number(e.target.value))}/>
-                    <input maxLength={255} className="po-item-input narrow" style={{ flex: '0 0 58px' }} placeholder="Unit" value={it.unit} onChange={e => updateItem(idx, 'unit', e.target.value)}/>
+                    <input readOnly={fromSource(it)} title={fromSource(it) ? lockedTip(it) : undefined} maxLength={255} className={`po-item-input narrow${fromSource(it) ? ' is-locked' : ''}`} style={{ flex: '0 0 58px' }} placeholder="Unit" value={it.unit} onChange={e => updateItem(idx, 'unit', e.target.value)}/>
                     <input maxLength={2000} className="po-item-input wide" style={{ flex: '1 0 90px' }} placeholder="Remarks" value={it.remarks} onChange={e => updateItem(idx, 'remarks', e.target.value)}/>
                     <button className="coa-btn-edit" style={{ color: '#dc2626', flexShrink: 0 }} onClick={() => removeItem(idx)}><X size={12}/></button>
                   </div>

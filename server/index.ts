@@ -225,6 +225,8 @@ app.use((err: Error & { status?: number; code?: string; detail?: string }, req: 
   }
   if (err.code === '23514') { res.status(400).json({ error: 'Invalid value for this record (check constraint failed).' }); return }
   if (err.code === '23503') { res.status(400).json({ error: 'This record references something that no longer exists.' }); return }
+  // ON DELETE RESTRICT, e.g. an account that has ledger postings
+  if (err.code === '23001') { res.status(400).json({ error: 'This record is used by other records (e.g. ledger postings) and cannot be deleted.' }); return }
   // Text longer than its column, e.g. "value too long for type character varying(80)"
   if (err.code === '22001') {
     const max = /\((\d+)\)/.exec(err.message)?.[1]

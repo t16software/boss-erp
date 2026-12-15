@@ -3,6 +3,7 @@
  * letterhead, bank details / terms / signature block, footer and watermark.
  * Used by SalesPdfViewer and PurchasePdfViewer.
  */
+import type { CSSProperties } from 'react'
 import type { TemplateConfig } from '../../services/docTemplates'
 
 /** Logo + company name, tagline, address and contacts (left side of the document header) */
@@ -69,14 +70,24 @@ export function DocFooter({ cfg }: { cfg: TemplateConfig }) {
   )
 }
 
-/** Diagonal watermark behind the page content (the page root must be position: relative) */
-export function DocWatermark({ cfg }: { cfg: TemplateConfig }) {
-  if (!cfg.showWatermark || !cfg.watermarkText) return null
+/**
+ * Diagonal watermark — the one used by every document (sales / purchase PDFs, quick invoice,
+ * letters). Styled by `.doc-watermark` in App.css: drawn faintly over the content so tables
+ * can't hide it, sized to fit the page width whatever the text length, and repeated on every
+ * printed page. The page root must be position: relative.
+ */
+export function Watermark({ text, color }: { text: string | null | undefined; color: string }) {
+  const t = (text ?? '').trim()
+  if (!t) return null
   return (
-    <div aria-hidden style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none', overflow: 'hidden', zIndex: 0 }}>
-      <span style={{ transform: 'rotate(-30deg)', fontSize: '6rem', fontWeight: 900, letterSpacing: '0.1em', color: cfg.primaryColor, opacity: 0.06, whiteSpace: 'nowrap' }}>
-        {cfg.watermarkText}
-      </span>
+    <div className="doc-watermark" aria-hidden style={{ '--wm-color': color, '--wm-len': Math.max(t.length, 5) } as CSSProperties}>
+      <span>{t}</span>
     </div>
   )
+}
+
+/** The template's watermark (Templates → this document → Show watermark) */
+export function DocWatermark({ cfg }: { cfg: TemplateConfig }) {
+  if (!cfg.showWatermark) return null
+  return <Watermark text={cfg.watermarkText} color={cfg.primaryColor}/>
 }

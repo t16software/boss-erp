@@ -12,11 +12,12 @@ import ActivityLogViewer from '../shared/ActivityLogViewer'
 import { logActivity, buildDiff, buildSummary } from '../../services/activity-log'
 import { localToday, fromMax, clampFrom, clampTo } from '../../services/dates'
 import { defaultBranch, canPickBranch, multiBranch } from '../../services/branchScope'
+import { fromSource, withSource, lockedTip, LOCKED_FIELDS, type SourcedLine } from './lineSource'
 
 type PLStatus = 'Draft' | 'Packed' | 'Dispatched' | 'Cancelled'
 const STATUSES: PLStatus[] = ['Draft', 'Packed', 'Dispatched', 'Cancelled']
 
-type PLItem = {
+type PLItem = SourcedLine & {
   id: number
   productName: string
   orderedQty: number
@@ -163,6 +164,7 @@ export default function PackingListTab({ customers, branches, products, location
         productName: si.productName,
         orderedQty: si.orderedQty,
         unit: si.unit || 'Nos',
+        src: seed.soRef,      // from the proposal: product / unit stay as quoted
       })),
     })
     setFullPage(false)
@@ -247,7 +249,8 @@ export default function PackingListTab({ customers, branches, products, location
   const updateItem = (idx: number, field: keyof PLItem, value: string | number) => {
     setForm(p => ({
       ...p,
-      items: p.items.map((it, i) => i !== idx ? it : { ...it, [field]: value }),
+      // Lines from the proposal keep their product and unit
+      items: p.items.map((it, i) => i !== idx || (fromSource(it) && LOCKED_FIELDS.has(field)) ? it : { ...it, [field]: value }),
     }))
   }
 
@@ -314,7 +317,7 @@ export default function PackingListTab({ customers, branches, products, location
       branchCode:      pl.branchCode,
       deliveryAddress: pl.deliveryAddress,
       notes:           `From ${pl.plNo}${pl.soRef ? ` · ${pl.soRef}` : ''}`,
-      items:           pl.items.map((i, idx) => ({ id: idx + 1, productName: i.productName, qty: Number(i.packedQty) || Number(i.orderedQty), unit: i.unit, remarks: i.remarks })),
+      items:           withSource(pl.items.map((i, idx) => ({ id: idx + 1, productName: i.productName, qty: Number(i.packedQty) || Number(i.orderedQty), unit: i.unit, remarks: i.remarks })), pl.plNo),
     })
   }
 
@@ -700,22 +703,26 @@ export default function PackingListTab({ customers, branches, products, location
                 </div>
                 {form.items.map((it, idx) => (
                   <div key={it.id} className="po-item-row">
-                    <SearchCombo
-                      options={tenantProducts.map(p => ({ id: p.id, primary: p.name, secondary: p.code }))}
-                      value={it.productName}
-                      onChange={(v) => updateItem(idx, 'productName', v)}
-                      onSelect={(opt) => {
-                        const match = tenantProducts.find(p => p.id === opt.id)
-                        updateItem(idx, 'productName', opt.primary)
-                        if (match) updateItem(idx, 'unit', match.unit)
-                      }}
-                      placeholder="Product name"
-                      inputClassName="po-item-input wide"
-                      wrapperStyle={{ flex: '2 1 160px', minWidth: 0 }}
-                    />
+                    {fromSource(it) ? (
+                      <input className="po-item-input wide is-locked" style={{ flex: '2 1 160px', minWidth: 0 }} value={it.productName} readOnly aria-readonly title={lockedTip(it)}/>
+                    ) : (
+                      <SearchCombo
+                        options={tenantProducts.map(p => ({ id: p.id, primary: p.name, secondary: p.code }))}
+                        value={it.productName}
+                        onChange={(v) => updateItem(idx, 'productName', v)}
+                        onSelect={(opt) => {
+                          const match = tenantProducts.find(p => p.id === opt.id)
+                          updateItem(idx, 'productName', opt.primary)
+                          if (match) updateItem(idx, 'unit', match.unit)
+                        }}
+                        placeholder="Product name"
+                        inputClassName="po-item-input wide"
+                        wrapperStyle={{ flex: '2 1 160px', minWidth: 0 }}
+                      />
+                    )}
                     <input className="po-item-input narrow" style={{ flex: '1 0 60px', textAlign: 'right' }} type="number" min={0} placeholder="Ord." value={it.orderedQty} onChange={e => updateItem(idx, 'orderedQty', Number(e.target.value))}/>
                     <input className="po-item-input narrow" style={{ flex: '1 0 60px', textAlign: 'right' }} type="number" min={0} placeholder="Packed" value={it.packedQty} onChange={e => updateItem(idx, 'packedQty', Number(e.target.value))}/>
-                    <input maxLength={20} className="po-item-input narrow" style={{ flex: '0 0 58px' }} placeholder="Unit" value={it.unit} onChange={e => updateItem(idx, 'unit', e.target.value)}/>
+                    <input readOnly={fromSource(it)} title={fromSource(it) ? lockedTip(it) : undefined} maxLength={20} className={`po-item-input narrow${fromSource(it) ? ' is-locked' : ''}`} style={{ flex: '0 0 58px' }} placeholder="Unit" value={it.unit} onChange={e => updateItem(idx, 'unit', e.target.value)}/>
                     <input className="po-item-input narrow" style={{ flex: '0 0 58px', textAlign: 'right' }} type="number" min={0} step="0.01" placeholder="kg" value={it.weightKg} onChange={e => updateItem(idx, 'weightKg', Number(e.target.value))}/>
                     <input maxLength={2000} className="po-item-input wide" style={{ flex: '1 0 80px' }} placeholder="Remarks" value={it.remarks} onChange={e => updateItem(idx, 'remarks', e.target.value)}/>
                     <button className="coa-btn-edit" style={{ color: '#dc2626', flexShrink: 0 }} onClick={() => removeItem(idx)}><X size={12}/></button>
