@@ -37,6 +37,8 @@ async function tick() {
 
 export function startWhatsAppJobs() {
   if (process.env.WHATSAPP_JOBS === 'off' || process.env.NODE_ENV === 'test') return
-  setTimeout(() => { void tick() }, 30_000)
-  setInterval(() => { void tick() }, 60_000).unref()
+  // A run that fails as a whole (e.g. the database briefly unreachable) is retried next minute
+  const run = () => { tick().catch(e => console.error('[wa] jobs:', (e as Error).message)) }
+  setTimeout(run, 30_000)
+  setInterval(run, 60_000).unref()
 }

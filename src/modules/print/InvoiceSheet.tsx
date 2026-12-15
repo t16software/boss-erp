@@ -345,14 +345,16 @@ export function InvoiceSheet({ data, branding }: { data: InvoiceSheetData; brand
  * Full-screen viewer: toolbar (Back / Print) + the sheet on the grey desk.
  * Printing uses a copy of the sheet portalled to <body>, so only the A4 page prints.
  */
-export function InvoiceSheetViewer({ data, onClose, toolbarTitle, kind = 'sales', docType, docNo }: {
+export function InvoiceSheetViewer({ data, onClose, toolbarTitle, kind = 'sales', docType, docNo, autoEmail, onEmailed }: {
   data: InvoiceSheetData; onClose: () => void; toolbarTitle: string; kind?: BrandingKind
   /** For "Email": the kind of document (e.g. 'sales-invoice') and its number */
   docType?: string; docNo?: string
+  /** Open with the Email form showing; onEmailed runs once the document has been sent */
+  autoEmail?: boolean; onEmailed?: () => void
 }) {
   const branding = useInvoiceBranding(kind)
   const deskRef = useRef<HTMLElement>(null)
-  const [emailing, setEmailing] = useState(false)
+  const [emailing, setEmailing] = useState(!!autoEmail)
   const number = docNo ?? data.details[0]?.[1] ?? ''
   const date = data.details[1]?.[1]
   const summary = [date && `dated ${date}`, data.grandTotal ? `for ₹ ${money(data.grandTotal)}` : ''].filter(Boolean).join(' ')
@@ -390,6 +392,7 @@ export function InvoiceSheetViewer({ data, onClose, toolbarTitle, kind = 'sales'
             const sheet = deskRef.current?.querySelector<HTMLElement>('.qi-sheet')
             return sheet ? documentHtml(sheet, `${data.title} ${number}`.trim()) : null
           }}
+          onSent={() => onEmailed?.()}
           onClose={() => setEmailing(false)}
         />
       )}

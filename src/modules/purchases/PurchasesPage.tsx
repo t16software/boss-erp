@@ -11,6 +11,7 @@ import SearchCombo from '../shared/SearchCombo'
 import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import ActivityLogViewer from '../shared/ActivityLogViewer'
 import PurchasePdfViewer, { type PurchasePdfDoc } from '../shared/PurchasePdfViewer'
+import { useSentMailCheck } from '../shared/SentMailCheck'
 import { logActivity, buildDiff, buildSummary, type DocType } from '../../services/activity-log'
 import { useTableSort, applySortFilter, SortTh, usePageSize, RowsSelect } from '../shared/tableUtils'
 import { localToday, fromMax, clampFrom, clampTo } from '../../services/dates'
@@ -243,6 +244,9 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
   const [confirmDelete, setConfirmDelete] = useState<PurchaseDoc | null>(null)
   const [logDoc, setLogDoc]               = useState<PurchaseDoc | null>(null)
   const [pdfDoc, setPdfDoc]               = useState<PurchasePdfDoc | null>(null)
+  // "Sent" only after the RFQ / PO has gone out: no email in its history → ask (email now / mark anyway)
+  const sentCheck = useSentMailCheck()
+  const [markOnEmail, setMarkOnEmail] = useState<PurchaseDoc | null>(null)
 
   const buildPdf = (d: PurchaseDoc): PurchasePdfDoc => ({
     type: DOC_TYPE_MAP[tab.key] as PurchasePdfDoc['type'],
@@ -441,6 +445,14 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
       dueDate:  tab.hasDueDate && !!form.dueDate && !!form.date && form.dueDate < form.date && 'Due date cannot be before the date.',
       items:    filledItems.length === 0 && 'Add at least one line item.',
     })) return
+    const before = editId !== null ? docs.find(d => d.id === editId) : undefined
+    let status = form.status, emailAfter = false
+    if (form.status === 'Sent' && before?.status !== 'Sent') {
+      const choice = await sentCheck.check(DOC_TYPE_MAP[tab.key], before?.docNo, before ? `${tab.label} ${before.docNo}` : `this new ${tab.label.toLowerCase()}`, 'vendor')
+      if (choice === 'cancel') return
+      // Saved with its current status; it becomes Sent once the email goes
+      if (choice === 'email') { status = before?.status ?? tab.defaultStatus; emailAfter = true }
+    }
     setSaving(true)
     try {
       const payload = {
@@ -448,7 +460,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
         date:       form.date,
         ...(tab.hasDueDate ? { dueDate: form.dueDate || form.date } : {}),
         branchCode: form.branchCode,
-        status:     form.status,
+        status,
         requester:  form.requester,
         department: form.department,
         ...(tab.key === 'grn' ? { receiver: form.receiver } : {}),
@@ -466,6 +478,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
         const orig = docs.find(d => d.id === editId)
         const updated = await api.put<PurchaseDoc>(`${tab.endpoint}/${editId}`, payload)
         setDocs(prev => prev.map(d => d.id === editId ? updated : d))
+        if (emailAfter) emailThenMark(updated)
         void logActivity({ tenantId, docType: DOC_TYPE_MAP[tab.key], docId: updated.id, docNo: updated.docNo, action: 'updated',
           notes: buildDiff([
             ...(tab.hasVendor ? [['Vendor', vendorName(orig?.vendorId ?? 0), vendorName(form.vendorId)] as [string, unknown, unknown]] : []),
@@ -481,6 +494,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
         const docNo   = nextDocNo(fresh, tab.prefix)
         const created = await api.post<PurchaseDoc>(tab.endpoint, { ...payload, docNo })
         setDocs(prev => [...prev, created])
+        if (emailAfter) emailThenMark(created)
         void logActivity({ tenantId, docType: DOC_TYPE_MAP[tab.key], docId: created.id, docNo: created.docNo, action: 'created',
           notes: buildSummary([
             ...(tab.hasVendor ? [['Vendor', vendorName(form.vendorId)] as [string, unknown]] : []),
@@ -516,6 +530,17 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
   }
 
   const handleStatusChange = async (d: PurchaseDoc, status: string) => {
+    if (status === 'Sent' && d.status !== 'Sent') {
+      const choice = await sentCheck.check(DOC_TYPE_MAP[tab.key], d.docNo, `${tab.label} ${d.docNo}`, 'vendor')
+      if (choice === 'cancel') return
+      if (choice === 'email') { emailThenMark(d); return }
+    }
+    await applyStatus(d, status)
+  }
+  /** Open the document with the Email form; it is marked Sent once the email goes */
+  const emailThenMark = (d: PurchaseDoc) => { setMarkOnEmail(d); setPdfDoc(buildPdf(d)) }
+
+  const applyStatus = async (d: PurchaseDoc, status: string) => {
     try {
       const updated = await api.put<PurchaseDoc>(`${tab.endpoint}/${d.id}`, { ...d, status })
       void logActivity({ tenantId, docType: DOC_TYPE_MAP[tab.key], docId: d.id, docNo: d.docNo, action: 'status_changed', notes: `${d.status} → ${status}` })
@@ -1110,9 +1135,12 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
       {pdfDoc && (
         <PurchasePdfViewer
           doc={pdfDoc}
-          onClose={() => setPdfDoc(null)}
+          autoEmail={!!markOnEmail}
+          onEmailed={markOnEmail ? () => { setMarkOnEmail(null); void applyStatus(markOnEmail, 'Sent') } : undefined}
+          onClose={() => { setPdfDoc(null); setMarkOnEmail(null) }}
         />
       )}
+      {sentCheck.prompt}
     </div>
   )
 }

@@ -7,6 +7,7 @@ import { useState, useEffect, useMemo, type CSSProperties } from 'react'
 import { Plus, Printer, X, RotateCcw, Mail } from 'lucide-react'
 import type { Product } from '../../types'
 import { amountInWords, loadInvoiceBranding, peekInvoiceBranding, sheetVars, type InvoiceBranding } from './InvoiceSheet'
+import { Watermark } from '../shared/DocTemplateParts'
 import EmailDocumentDialog from '../shared/EmailDocumentDialog'
 import { documentHtml } from '../../services/mailDoc'
 import './QuickInvoicePage.css'
@@ -15,9 +16,6 @@ import PhoneInput from '../shared/PhoneInput'
 type InvoiceType = 'sales' | 'purchase' | 'quotation'
 /** intra = CGST + SGST · inter = IGST · lut = SEZ / export under LUT, zero-rated */
 type TaxTreatment = 'intra' | 'inter' | 'lut'
-/** modern = clean band layout · classic = ruled boxes like a printed invoice book */
-type InvoiceStyle = 'modern' | 'classic'
-
 type LineItem = {
   id: number
   name: string
@@ -68,6 +66,8 @@ const QUOTE_TERMS = [
   '3. Delivery: within 7–10 working days from the date of your purchase order.',
   '4. Payment: 50% advance with the order, balance before dispatch.',
 ].join('\n')
+/** Terms from the Sales template; the quotation wording only when the template has none */
+const startTerms = (b: InvoiceBranding, quote: boolean) => b.terms.trim() || (quote ? QUOTE_TERMS : '')
 /** Fields a quotation does not need — hidden by default, can be added back */
 const QUOTE_HIDDEN: DetailKey[] = ['dc', 'dcDate', 'vendorCode']
 const COPY_LABELS = [
@@ -126,9 +126,11 @@ export default function QuickInvoicePage() {
     : { title: type === 'purchase' ? 'Purchase Invoice' : 'Tax Invoice', noun: 'invoice', party: type === 'purchase' ? 'Supplier (Billed From)' : 'Billed To',
         no: 'Invoice No', date: 'Invoice Date', due: 'Due Date', po: 'PO No', poDate: 'PO Date', delivery: 'Delivery', words: 'Amount Chargeable (in words)' }
 
-  // Layout, seal, signature, bank details and terms (Business Control → Templates): the organisation's
-  // remembered design at once, refreshed from the server below — never the default design first
-  const [initialBrand] = useState<InvoiceBranding>(() => peekInvoiceBranding(type === 'purchase' ? 'purchase' : 'sales'))
+  // The whole look follows Business Control → Templates (Sales template; Purchase template for a bill):
+  // layout, colour, font, logo, seal, signature, bank details, terms and watermark. The organisation's
+  // remembered design shows at once and is refreshed from the server below — never the default design first.
+  const brandKind = type === 'purchase' ? 'purchase' : 'sales'
+  const [initialBrand] = useState<InvoiceBranding>(() => peekInvoiceBranding(brandKind))
   const [company, setCompany] = useState<Company>(initialBrand.company)
   const [products, setProducts] = useState<Product[]>([])
   const [parties, setParties]   = useState<Party[]>([])
@@ -151,7 +153,6 @@ export default function QuickInvoicePage() {
   const [lutNo, setLutNo]             = useState('')
   const [placeOfSupply, setPlace]     = useState('')
   const [treatment, setTreatment]     = useState<TaxTreatment>('intra')
-  const [style, setStyle]             = useState<InvoiceStyle>(initialBrand.style)
   const [showSeal, setShowSeal]       = useState(true)
   const [billTo, setBillTo]           = useState<PartyInfo>({ name: '', gstin: '', address: '', phone: '' })
   const [shipSame, setShipSame]       = useState(true)
@@ -160,7 +161,7 @@ export default function QuickInvoicePage() {
   const [shipParties, setShipParties] = useState<TaggedParty[]>([])
   const [shipSearch, setShipSearch]   = useState(false)
   const [lines, setLines]             = useState<LineItem[]>([blankLine()])
-  const [terms, setTerms]             = useState(isQuote ? QUOTE_TERMS : initialBrand.terms)
+  const [terms, setTerms]             = useState(startTerms(initialBrand, isQuote))
   const [notes, setNotes]             = useState('')
   const [bank, setBank]               = useState(type === 'purchase' ? '' : initialBrand.bank)
 
@@ -170,8 +171,8 @@ export default function QuickInvoicePage() {
     const date = today()
     setInvoiceNo(number); setInvoiceDate(date); setDueDate(addDays(date, isQuote ? QUOTE_VALID_DAYS : d.dueDays))
     setPoNo(''); setPoDate(''); setDcNo(''); setDcDate(''); setDelivery(''); setVendorCode('')
-    setLutNo(d.lutNo); setPlace(d.placeOfSupply); setTreatment(d.gstType); setStyle(b.style)
-    setTerms(isQuote ? QUOTE_TERMS : b.terms); setNotes(d.notes); setBank(type === 'purchase' ? '' : b.bank)
+    setLutNo(d.lutNo); setPlace(d.placeOfSupply); setTreatment(d.gstType)
+    setTerms(startTerms(b, isQuote)); setNotes(d.notes); setBank(type === 'purchase' ? '' : b.bank)
     setBillTo({ name: '', gstin: '', address: '', phone: '' }); setShipTo({ name: '', gstin: '', address: '', phone: '' }); setShipSame(true)
     setHiddenFields(new Set(isQuote ? QUOTE_HIDDEN : []))
     setLines([blankLine(d)])
@@ -185,7 +186,7 @@ export default function QuickInvoicePage() {
       get('/api/config/invoice-defaults'),
       get(type === 'purchase' ? '/api/vendors' : '/api/customers'),
       type === 'sales' ? get('/api/sales-flow/invoices') : isQuote ? get('/api/sales-flow/proposals') : Promise.resolve(null),
-      loadInvoiceBranding(type === 'purchase' ? 'purchase' : 'sales'),
+      loadInvoiceBranding(brandKind),
     ]).then(([defs, partyList, docs, b]) => {
       const d: InvoiceDefaults = { ...FALLBACK_DEFAULTS, ...(defs ?? {}) }
       // Suggest the next number in the tenant's series, e.g. INV-0006 / QT-0004
@@ -207,6 +208,20 @@ export default function QuickInvoicePage() {
     })
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // A template saved in another tab (Business Control → Templates) restyles this page at once;
+  // what was typed — including the terms — is kept
+  useEffect(() => {
+    const onSaved = (e: StorageEvent) => {
+      if (e.key !== 'boss_tpl_saved') return
+      loadInvoiceBranding(brandKind).then(b => {
+        setBrand(b); setCompany(b.company)
+        if (type !== 'purchase') setBank(b.bank)
+      })
+    }
+    window.addEventListener('storage', onSaved)
+    return () => window.removeEventListener('storage', onSaved)
+  }, [brandKind, type])
 
   // ── Party (customer / vendor) picker ─────────────────────────────────────
   const partyMatches = useMemo(() => {
@@ -339,14 +354,9 @@ export default function QuickInvoicePage() {
       <header className="qi-toolbar">
         <div className="qi-toolbar-title">
           <strong>Quick {title}</strong>
-          <span>Fill in the page and print — A4 portrait</span>
+          <span>A4 portrait · design from Business Control → Templates</span>
         </div>
         <div className="qi-toolbar-actions">
-          <div className="qi-seg" role="radiogroup" aria-label="Layout">
-            {(['modern', 'classic'] as const).map(k => (
-              <button key={k} type="button" role="radio" aria-checked={style === k} className={style === k ? 'on' : ''} onClick={() => setStyle(k)}>{k === 'modern' ? 'Modern' : 'Classic'}</button>
-            ))}
-          </div>
           {!isQuote && (
             <select className="qi-select" value={copyLabel} onChange={e => setCopyLabel(e.target.value)} aria-label="Copy">
               {COPY_LABELS.map(c => <option key={c} value={c}>{c}</option>)}
@@ -372,7 +382,7 @@ export default function QuickInvoicePage() {
 
       {/* ── A4 sheet ───────────────────────────────────────────────────── */}
       <main className="qi-desk">
-        <article className={`qi-sheet is-${style}`} aria-label={title}>
+        <article className={`qi-sheet is-${brand.style}`} aria-label={title}>
           <div className="qi-frame">
             {/* Title strip */}
             <div className="qi-strip">
@@ -622,7 +632,7 @@ export default function QuickInvoicePage() {
                     <tr key={rate}><th>IGST @ {rate}%</th><td>{money(tax)}</td></tr>
                   )) : <tr><th>IGST</th><td>{money(0)}</td></tr>)}
                   {treatment === 'lut' && <tr><th>IGST (under LUT)</th><td>{money(0)}</td></tr>}
-                  <tr><th>Round Off</th><td>{totals.roundOff >= 0 ? '' : '−'}{money(Math.abs(totals.roundOff))}</td></tr>
+                  {Math.abs(totals.roundOff) >= 0.005 && <tr><th>Round Off</th><td>{totals.roundOff >= 0 ? '' : '−'}{money(Math.abs(totals.roundOff))}</td></tr>}
                   <tr className="qi-grand"><th>Total Amount</th><td>₹ {money(totals.grand)}</td></tr>
                 </tbody>
               </table>
@@ -652,6 +662,7 @@ export default function QuickInvoicePage() {
               </div>
             </section>
           </div>
+          <Watermark text={brand.watermark} color="var(--qi-primary)"/>
           <p className="qi-generated">This is a computer-generated {doc.noun}.</p>
         </article>
       </main>

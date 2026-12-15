@@ -56,6 +56,7 @@ import posRouter          from './routes/pos.js'
 import documentsRouter    from './routes/documents.js'
 import notificationsRouter from './routes/notifications.js'
 import configRouter       from './routes/config.js'
+import dataFileRouter     from './routes/dataFile.js'
 import rolesRouter        from './routes/roles.js'
 import plansRouter        from './routes/plans.js'
 import extensionsRouter   from './routes/extensions.js'
@@ -122,7 +123,7 @@ app.use((req, res, next) => {
   if (req.path.startsWith(PUBLIC_LEADS)) return jsonLeads(req, res, err => (err ? next(err) : formLeads(req, res, next)))
   if (req.path.startsWith(PUBLIC_ECOM) || req.path.startsWith(PUBLIC_AI) || req.path.startsWith(PUBLIC_WA)) return jsonEcom(req, res, err => (err ? next(err) : formLeads(req, res, next)))
   // Printed documents and files sent by email or WhatsApp are larger than ordinary requests
-  return (req.path === '/api/mail/send' || req.path === '/api/whatsapp/send-document' || /^\/api\/whatsapp\/contacts\/\d+\/file$/.test(req.path) || /^\/api\/hrm\/employees\/\d+\/documents$/.test(req.path) || req.path === '/api/documents' ? jsonMail : jsonSmall)(req, res, next)
+  return (req.path === '/api/mail/send' || req.path === '/api/whatsapp/send-document' || /^\/api\/whatsapp\/contacts\/\d+\/file$/.test(req.path) || /^\/api\/hrm\/employees\/\d+\/documents$/.test(req.path) || req.path === '/api/documents' || /^\/api\/tenants\/\d+\/config$/.test(req.path) || req.path === '/api/data-file' ? jsonMail : jsonSmall)(req, res, next)
 })
 // API bodies are JSON objects; a bare list / value would break the handlers' field reads (500).
 // The public lead webhook is the one caller allowed to post a list of leads.
@@ -190,6 +191,7 @@ app.use('/api/pos',           posRouter)
 app.use('/api/documents',     documentsRouter)
 app.use('/api/notifications', notificationsRouter)
 app.use('/api/config',        configRouter)
+app.use('/api/data-file',     dataFileRouter)
 app.use('/api/roles',         rolesRouter)
 app.use('/api/plans',         plansRouter)
 app.use('/api/extensions',    extensionsRouter)

@@ -115,6 +115,9 @@ type Props = {
   /** @deprecated the company name now comes from the organisation profile */
   brandName?: string
   onClose: () => void
+  /** Open with the Email form showing; onEmailed runs once the document has been sent */
+  autoEmail?: boolean
+  onEmailed?: () => void
 }
 
 // ── Title helper ──────────────────────────────────────────────────────────────
@@ -310,14 +313,14 @@ function toInvoiceSheet(doc: PdfDocData): InvoiceSheetData | null {
 }
 
 // ── Main component ────────────────────────────────────────────────────────────
-export default function SalesPdfViewer({ doc, onClose }: Props) {
+export default function SalesPdfViewer({ doc, onClose, autoEmail, onEmailed }: Props) {
   const title = docTitle(doc.type)
   const tpl = useDocTemplate('sales')
   const priced = doc.type === 'invoice' || doc.type === 'proforma' || doc.type === 'proposal' || doc.type === 'credit-note'
   const sheet = toInvoiceSheet(doc)
   const pageRef = useRef<HTMLDivElement>(null)
-  const [emailing, setEmailing] = useState(false)
-  if (sheet) return <InvoiceSheetViewer data={sheet} onClose={onClose} toolbarTitle={`${title} — ${doc.docNo}`} docType={doc.type} docNo={doc.docNo}/>
+  const [emailing, setEmailing] = useState(!!autoEmail)
+  if (sheet) return <InvoiceSheetViewer data={sheet} onClose={onClose} toolbarTitle={`${title} — ${doc.docNo}`} docType={doc.type} docNo={doc.docNo} autoEmail={autoEmail} onEmailed={onEmailed}/>
 
   const headerSection = (
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem', marginBottom: '1.25rem', paddingBottom: '1rem', borderBottom: `2px solid ${tpl.primaryColor}` }}>
@@ -651,6 +654,7 @@ export default function SalesPdfViewer({ doc, onClose }: Props) {
           title={docTitle(doc.type).replace(/\b\w+/g, w => w[0] + w.slice(1).toLowerCase())} docType={doc.type} docNo={doc.docNo}
           party={{ kind: 'customer', name: doc.customerName }} companyName={tpl.companyName} summary={`dated ${fmtDate(doc.date)}`}
           getAttachmentHtml={() => pageRef.current ? documentHtml(pageRef.current, `${title} ${doc.docNo}`) : null}
+          onSent={() => onEmailed?.()}
           onClose={() => setEmailing(false)}
         />
       )}

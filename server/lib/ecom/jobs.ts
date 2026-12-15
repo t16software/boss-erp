@@ -41,6 +41,8 @@ async function tick() {
 
 export function startEcomJobs() {
   if (process.env.ECOM_SYNC === 'off' || process.env.NODE_ENV === 'test') return
-  setTimeout(() => { void tick() }, 20_000)
-  setInterval(() => { void tick() }, 60_000).unref()
+  // A run that fails as a whole (e.g. the database briefly unreachable) is retried next minute
+  const run = () => { tick().catch(e => console.error('[ecom] jobs:', (e as Error).message)) }
+  setTimeout(run, 20_000)
+  setInterval(run, 60_000).unref()
 }

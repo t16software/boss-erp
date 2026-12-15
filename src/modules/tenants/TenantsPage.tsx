@@ -1,12 +1,13 @@
 import { useState, useMemo, useEffect } from 'react'
-import { Plus, Search, ChevronLeft, ChevronRight, X, Building2, Settings2, PauseCircle, Maximize2, Minimize2, ArrowLeft, Pencil, Check, Globe } from 'lucide-react'
+import { Plus, Search, ChevronLeft, ChevronRight, X, Building2, Settings2, PauseCircle, Maximize2, Minimize2, ArrowLeft, Pencil, Check, Globe, Copy, UserCog } from 'lucide-react'
 import type { ModuleKey, Tenant } from '../../types'
 import * as TenantService from '../../services/tenant.service'
 import TenantConfigPage, { type ModuleItem } from './TenantConfigPage'
 import { loadHostBranding } from '../../services/branding'
 import { api } from '../../services/api'
-import { useFieldErrors, FieldError, GST_RE } from '../shared/fieldErrors'
+import { useFieldErrors, FieldError, GST_RE, EMAIL_RE } from '../shared/fieldErrors'
 import { usePageSize, RowsSelect } from '../shared/tableUtils'
+import { ConfigFilePicker, importConfig, summaryText, NewPasswords, type ConfigFile, type NewUserPassword } from './TenantConfigFile'
 
 const TIMEZONES = ['Asia/Kolkata', 'America/New_York', 'Europe/London', 'Asia/Dubai', 'Asia/Singapore', 'America/Los_Angeles', 'Europe/Berlin', 'Asia/Tokyo']
 const CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'AED', 'SGD', 'JPY', 'CAD', 'AUD']
@@ -21,7 +22,10 @@ const SUB_RE = /^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/
 
 type Props = {
   tenants: Tenant[]
-  onUpdate: (tenants: Tenant[]) => void
+  /** onCreated: called with the saved row when a tenant was added */
+  onUpdate: (tenants: Tenant[], onCreated?: (saved: Tenant) => void) => void
+  /** Load the tenant list again from the server (e.g. after a config import changed a company profile) */
+  onReload?: () => void
   canWrite: boolean
   onError: (msg: string) => void
   onSuccess: (msg: string) => void
@@ -32,17 +36,33 @@ type Props = {
   lockedModules: readonly ModuleKey[]
 }
 
-export default function TenantsPage({ tenants, onUpdate, canWrite, onError, onSuccess, allModules, defaultModules, globalModules, lockedModules }: Props) {
+export default function TenantsPage({ tenants, onUpdate, onReload, canWrite, onError, onSuccess, allModules, defaultModules, globalModules, lockedModules }: Props) {
   const [pageSize, setPageSize] = usePageSize()
   const [search, setSearch]       = useState('')
   const [statusFilter, setStatus] = useState<Tenant['status'] | 'All'>('All')
   const [page, setPage]           = useState(1)
   const [showForm, setShowForm]   = useState(false)
   const [form, setForm]           = useState<FormDraft>({ ...EMPTY_FORM })
-  const fe = useFieldErrors(form)
+  /** The organisation's first Admin — created with the tenant (temporary password emailed and shown once) */
+  const [admin, setAdmin]         = useState({ name: '', email: '' })
+  const [adminShown, setAdminShown] = useState<{ tenant: string; email: string; password?: string; more?: NewUserPassword[] } | null>(null)
+  const [pwCopied, setPwCopied]   = useState(false)
+  const fe = useFieldErrors({ ...form, adminName: admin.name, adminEmail: admin.email })
   const [configTenant, setConfigTenant] = useState<Tenant | null>(null)
   const [suspendTarget, setSuspendTarget] = useState<Tenant | null>(null)
   const [formFullPage, setFormFullPage] = useState(false)
+  /** Optional config file (company, products, customers, templates) imported once the tenant exists */
+  const [configFile, setConfigFile] = useState<ConfigFile | null>(null)
+  const pickConfig = (f: ConfigFile | null) => {
+    setConfigFile(f)
+    // Company name / GSTIN from the file fill the form fields that are still empty
+    const c = f?.data.company as { name?: unknown; gstNo?: unknown } | undefined
+    if (c) setForm(p => ({
+      ...p,
+      name: p.name.trim() || (typeof c.name === 'string' ? c.name.slice(0, 120) : ''),
+      gstNo: p.gstNo.trim() || (typeof c.gstNo === 'string' ? c.gstNo.toUpperCase().slice(0, 15) : ''),
+    }))
+  }
 
   useEffect(() => { setPage(1) }, [search, statusFilter])
   // Base domain for showing sign-in addresses (acme.<base>); localhost until APP_BASE_DOMAIN is set
@@ -86,6 +106,8 @@ export default function TenantsPage({ tenants, onUpdate, canWrite, onError, onSu
 
   const openAdd = () => {
     setForm({ ...EMPTY_FORM })
+    setAdmin({ name: '', email: '' })
+    setConfigFile(null)
     fe.reset()
     setFormFullPage(false)
     setShowForm(true)
@@ -102,14 +124,36 @@ export default function TenantsPage({ tenants, onUpdate, canWrite, onError, onSu
       subdomain: !!sub && (!SUB_RE.test(sub) ? 'Subdomain must be 3–40 letters, numbers or hyphens, and cannot start or end with a hyphen.'
         : tenants.some(t => (t.subdomain ?? '').toLowerCase() === sub) && `Subdomain "${sub}" is already used by another organisation.`),
       gstNo:     !!form.gstNo.trim() && !GST_RE.test(form.gstNo.trim().toUpperCase()) && 'GST must be 15-char format (e.g. 33AABCS0001N1Z2).',
+      adminName:  !admin.name.trim() && 'Admin name is required.',
+      adminEmail: !admin.email.trim() ? 'Admin email is required — they sign in with it.' : !EMAIL_RE.test(admin.email.trim()) && 'Enter a valid email address.',
     })) return
-    const result = TenantService.addTenant(tenants, { ...form, subdomain: sub || null })
+    // The server creates the tenant, its database (with the main branch) and this Admin together
+    const draft = { ...form, subdomain: sub || null, admin: { name: admin.name.trim(), email: admin.email.trim().toLowerCase() } } as Omit<Tenant, 'id' | 'createdAt'>
+    const result = TenantService.addTenant(tenants, draft)
     if (!result.ok) {
       if (/already exists/i.test(result.error)) fe.setErrors({ code: result.error })
       else onError(result.error)
       return
     }
-    onUpdate(result.data)
+    const file = configFile
+    onUpdate(result.data, saved => {
+      const made = (saved as Tenant & { adminUser?: { email: string; tempPassword?: string } }).adminUser
+      if (made) setAdminShown({ tenant: saved.name, email: made.email, password: made.tempPassword })
+      if (!file) { onReload?.(); return }
+      importConfig(saved.id, file.data)
+        .then(r => {
+          onSuccess(`"${saved.name}" set up from ${file.name}${r.summary ? ` — ${summaryText(r.summary)}` : ''}`)
+          // Users created by the file: their temporary passwords join the admin's in the dialog
+          const more = r.summary?.users?.passwords ?? []
+          if (more.length) setAdminShown(s => s ? { ...s, more } : { tenant: saved.name, email: '', more })
+        })
+        .catch((err: unknown) => {
+          const details = (err as { details?: string[] }).details
+          onError(`Tenant "${saved.name}" was added, but ${file.name} was not imported: ${err instanceof Error ? err.message : 'import failed'}`
+            + (details?.length ? ` ${details.slice(0, 3).join(' ')}` : '') + ' Fix the file and import it from Configure → Config file.')
+        })
+        .finally(() => onReload?.())   // fresh rows from the server (profile from the file, no admin details kept)
+    })
     onSuccess(`Tenant "${form.name}" added`)
     closeForm()
   }
@@ -144,6 +188,7 @@ export default function TenantsPage({ tenants, onUpdate, canWrite, onError, onSu
         globalModules={globalModules}
         lockedModules={lockedModules}
         onUpdate={onUpdate}
+        onReload={onReload}
         onSuccess={onSuccess}
         onError={onError}
         onBack={() => setConfigTenant(null)}
@@ -357,6 +402,23 @@ export default function TenantsPage({ tenants, onUpdate, canWrite, onError, onSu
                 </select>
               </label>
             </div>
+            <div className="tn-admin">
+              <div className="tn-admin-head"><UserCog size={14}/> First admin user</div>
+              <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
+                <label className="coa-label">
+                  Name <span className="req">*</span>
+                  <input maxLength={120} className={fe.cls('adminName', 'coa-input')} value={admin.name} placeholder="e.g. Ravi Kumar"
+                    onChange={e => setAdmin(a => ({ ...a, name: e.target.value }))}/>
+                <FieldError msg={fe.errors.adminName}/></label>
+                <label className="coa-label">
+                  Email (sign-in) <span className="req">*</span>
+                  <input maxLength={200} type="email" className={fe.cls('adminEmail', 'coa-input')} value={admin.email} placeholder="admin@company.com"
+                    onChange={e => setAdmin(a => ({ ...a, email: e.target.value }))}/>
+                <FieldError msg={fe.errors.adminEmail}/></label>
+              </div>
+              <small className="tn-admin-hint">A temporary password is emailed to them and shown once after saving; they set their own at first sign-in.</small>
+            </div>
+            <ConfigFilePicker value={configFile} onChange={pickConfig}/>
           </div>
         )
 
@@ -397,6 +459,32 @@ export default function TenantsPage({ tenants, onUpdate, canWrite, onError, onSu
           </div>
         )
       })()}
+      {/* ── New tenant's admin: temporary password, shown once ─────── */}
+      {adminShown && (
+        <div className="coa-modal-backdrop">
+          <div className="coa-modal" style={{ width: 'min(440px,95vw)' }} role="dialog" aria-modal="true" aria-label="Admin account created">
+            <div className="coa-modal-header"><span className="coa-form-title">Admin account created</span></div>
+            <div className="coa-modal-body tu-form">
+              {adminShown.email && <p style={{ margin: 0 }}>
+                <b>{adminShown.email}</b> is the Admin of <b>{adminShown.tenant}</b>.
+                {adminShown.password ? ' The temporary password has been emailed to them. If email isn\'t set up, share it yourself — it is shown only once.' : ''}
+              </p>}
+              {adminShown.password && (
+                <div className="tu-pw">
+                  <code>{adminShown.password}</code>
+                  <button className="coa-btn-outline" onClick={() => { navigator.clipboard?.writeText(adminShown.password!).then(() => { setPwCopied(true); setTimeout(() => setPwCopied(false), 1500) }).catch(() => {}) }}>
+                    {pwCopied ? <><Check size={13}/> Copied</> : <><Copy size={13}/> Copy</>}
+                  </button>
+                </div>
+              )}
+              {adminShown.more && <NewPasswords list={adminShown.more}/>}
+            </div>
+            <div className="coa-modal-footer">
+              <button className="coa-btn-primary" onClick={() => { setAdminShown(null); setPwCopied(false) }}>Done</button>
+            </div>
+          </div>
+        </div>
+      )}
       {/* ── Suspend Confirm Modal ──────────────────────────────────── */}
       {suspendTarget && (
         <div className="coa-modal-backdrop" onClick={() => setSuspendTarget(null)}>

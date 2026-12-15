@@ -129,7 +129,12 @@ export default function CreateLetterPage() {
   const [parties, setParties] = useState<Party[]>([])
   const [saved, setSaved]     = useState<LetterTemplate[]>([])
   const [tplId, setTplId]     = useState(startTpl.id)
-  const [d, setD]             = useState<LetterData>(() => fromTemplate(startTpl, {}))
+  /** No ?format / ?template / ?letter in the link: a new letter starts in the Letter Pad template's format */
+  const padFormat = !params.has('format') && !params.has('template') && !params.has('letter')
+  const [d, setD]             = useState<LetterData>(() => {
+    const start = fromTemplate(startTpl, {})
+    return padFormat ? { ...start, format: startPad.letterFormat } : start
+  })
   const [pristine, setPristine] = useState(true)
   const [toSearch, setToSearch] = useState(false)
   const [saveName, setSaveName] = useState<string | null>(null)
@@ -155,6 +160,8 @@ export default function CreateLetterPage() {
       setPad(tpl)
       setSeal(padSeal(tpl))
       setCompany(padCompany(tpl))
+      // The saved format may differ from the remembered one — move an untouched letter over to it
+      if (padFormat) setD(p => (p.body.trim() || p.subject.trim() ? p : { ...p, format: tpl.letterFormat }))
     })
     get<LetterTemplate[]>('/config/letter-templates').then(x => Array.isArray(x) && setSaved(x))
     Promise.all([get<Party[]>('/customers'), get<Party[]>('/vendors')]).then(([c, v]) => {
@@ -162,7 +169,7 @@ export default function CreateLetterPage() {
         (list ?? []).filter(p => !p.deletedAt && p.status !== 'Inactive').map(p => ({ ...p, kind }))
       setParties([...live(c, 'customer'), ...live(v, 'vendor')])
     })
-  }, [])
+  }, [padFormat])   // fixed for the page's life — runs once
 
   useEffect(() => { if (!notice) return; const id = setTimeout(() => setNotice(null), 3500); return () => clearTimeout(id) }, [notice])
 
@@ -328,7 +335,9 @@ export default function CreateLetterPage() {
   const newLetter = () => {
     if (dirty && !window.confirm('Start a new letter? Unsaved changes to this one will be lost.')) return
     const tpl = currentTpl ?? BUILT_IN_TEMPLATES[0]
-    setD(fromTemplate(tpl, {})); setPristine(true)
+    const fresh = fromTemplate(tpl, {})
+    // A blank letter takes the Letter Pad template's format
+    setD(tpl.id === 'blank' && pad ? { ...fresh, format: pad.letterFormat } : fresh); setPristine(true)
     setLetterId(null); setSavedSnap(null); setUrlLetter(null)
   }
   const print = async () => {
@@ -340,6 +349,10 @@ export default function CreateLetterPage() {
   }
 
   const isMemo = d.format === 'memo', isCert = d.format === 'certificate'
+  // Parts of a letter the Letter Pad template leaves off the page (letter / formal formats)
+  const padHides = isMemo || isCert || !pad ? [] : [
+    !pad.showLetterDate && 'the date', !pad.showToBlock && 'the "To" block', !pad.showSubjectLine && 'the subject line',
+  ].filter((x): x is string => !!x)
   const initials = (company.logoText || company.name || 'CO').slice(0, 2).toUpperCase()
   const sealArt = showSeal && (seal.sealUrl || seal.signatureUrl)
   const signBlock = (
@@ -372,13 +385,10 @@ export default function CreateLetterPage() {
             ))}
           </div>
           {(seal.sealUrl || seal.signatureUrl) && (
-            <label className="lt-check" title="Seal and signature from Settings → Invoice">
+            <label className="lt-check" title="Seal and signature from Business Control → Templates (Brand Kit)">
               <input type="checkbox" checked={showSeal} onChange={e => setShowSeal(e.target.checked)}/> Seal &amp; signature
             </label>
           )}
-          <label className="lt-check" title="Letterhead colour">
-            Colour <input type="color" value={company.primary} onChange={e => setCompany(c => ({ ...c, primary: e.target.value }))}/>
-          </label>
           <button type="button" className="lt-btn" onClick={() => { setShowList(true); loadLetters() }}><FolderOpen size={14}/> Saved letters</button>
           <button type="button" className="lt-btn" onClick={newLetter}><FilePlus size={14}/> New</button>
           <button type="button" className="lt-btn" onClick={() => void saveLetter()} disabled={saving || !hasContent || (!!letterId && !dirty)}
@@ -419,6 +429,9 @@ export default function CreateLetterPage() {
             </>)}
           </Section>
 
+          {padHides.length > 0 && (
+            <p className="lt-pad-note">The Letter Pad template (Business Control → Templates) leaves {padHides.join(', ').replace(/, ([^,]*)$/, ' and $1')} off the printed letter.</p>
+          )}
           <Section title={isCert ? 'Certificate' : 'Date & reference'}>
             <div className="lt-row">
               <Field label="Date"><input className="lt-input" type="date" value={d.date} onChange={e => upd('date', e.target.value)}/></Field>
@@ -541,9 +554,9 @@ export default function CreateLetterPage() {
                     <>
                       <div className="lt-meta">
                         <span>{d.refNo && <>Ref: <b>{fill(d.refNo)}</b></>}</span>
-                        <span>Date: <b>{longDate(d.date)}</b></span>
+                        {pad?.showLetterDate !== false && <span>Date: <b>{longDate(d.date)}</b></span>}
                       </div>
-                      {(d.toName || d.toDesignation || d.toAddress) && (
+                      {pad?.showToBlock !== false && (d.toName || d.toDesignation || d.toAddress) && (
                         <div className="lt-to">
                           <div className="lt-to-label">To</div>
                           {d.toName && <b>{d.toName}</b>}
@@ -551,7 +564,7 @@ export default function CreateLetterPage() {
                           {d.toAddress && <span className="lt-pre">{d.toAddress}</span>}
                         </div>
                       )}
-                      {d.subject && <div className="lt-subject">Sub: {fill(d.subject)}</div>}
+                      {pad?.showSubjectLine !== false && d.subject && <div className="lt-subject">Sub: {fill(d.subject)}</div>}
                       {d.salutation && <div className="lt-salutation">{fill(d.salutation)}</div>}
                     </>
                   )}

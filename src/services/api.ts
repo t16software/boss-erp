@@ -79,8 +79,10 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   }
 
   if (!res.ok) {
-    const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }))
-    throw new Error((err as { error?: string }).error ?? `Request failed (${res.status})`)
+    const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` })) as { error?: string; details?: unknown }
+    // details: a list of problems (e.g. every bad row of an uploaded file), kept on the error
+    throw Object.assign(new Error(err.error ?? `Request failed (${res.status})`),
+      Array.isArray(err.details) ? { details: err.details.map(String) } : {})
   }
 
   if (res.status === 204 || res.headers.get('content-length') === '0') {

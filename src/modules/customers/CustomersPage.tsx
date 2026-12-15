@@ -13,6 +13,7 @@ import { api } from '../../services/api'
 import { logActivity, buildSummary, buildDiff } from '../../services/activity-log'
 import ActivityLogViewer from '../shared/ActivityLogViewer'
 import { useTableSort, applySortFilter, SortTh, pageNums, usePageSize, RowsSelect, usePagedRows } from '../shared/tableUtils'
+import DataFileButton from '../shared/DataFileDialog'
 import type { SortState } from '../shared/tableUtils'
 import './CustomersPage.css'
 import { localToday, fromMax, clampFrom, clampTo } from '../../services/dates'
@@ -57,6 +58,8 @@ type Props = {
   onReload?: () => void
   onReloadGroups?: () => void
   canWrite: boolean
+  /** Admins can import the JSON file (everyone can export) */
+  canImport?: boolean
   tenantId: number
   onError: (msg: string) => void
   onSuccess: (msg: string) => void
@@ -110,7 +113,7 @@ function CreditMeter({ used, limit }: { used: number; limit: number }) {
 
 // ─── Page ──────────────────────────────────────────────────────────────────────
 export default function CustomersPage({
-  customers, onUpdate, groups, onGroupsUpdate, onReload, onReloadGroups, canWrite, tenantId, onError, onSuccess,
+  customers, onUpdate, groups, onGroupsUpdate, onReload, onReloadGroups, canWrite, canImport = false, tenantId, onError, onSuccess,
   activeTab: activeTabProp, onTabChange, salesInvoices = [],
 }: Props) {
   const [pageSize, setPageSize] = usePageSize()
@@ -421,6 +424,8 @@ export default function CustomersPage({
           </div>
           <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', justifyContent: 'center' }}>
             {canWrite && <button className="coa-btn-primary" onClick={openAdd} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}><Plus size={14}/> Add First Customer</button>}
+            <DataFileButton title="Customers" sections={['customerGroups', 'customers']} canImport={canImport && canWrite}
+              onImported={() => { onReload?.(); onReloadGroups?.() }} onSuccess={onSuccess} onError={onError}/>
             {/* The list toolbar (with its Show Deleted toggle) is hidden while there are no active customers */}
             <button className="coa-btn-outline" onClick={() => setShowDeleted(true)} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}><Trash2 size={14}/> Show Deleted Customers</button>
           </div>
@@ -462,6 +467,8 @@ export default function CustomersPage({
           >
             <Trash2 size={13}/> {showDeleted ? 'Hide Deleted' : 'Show Deleted'}
           </button>
+          {!showDeleted && <DataFileButton title="Customers" sections={['customerGroups', 'customers']} canImport={canImport && canWrite}
+            onImported={() => { onReload?.(); onReloadGroups?.() }} onSuccess={onSuccess} onError={onError}/>}
           {canWrite && !showDeleted && <button className="coa-btn-primary" style={{ flexShrink: 0 }} onClick={openAdd}><Plus size={14}/> Add Customer</button>}
         </div>
 

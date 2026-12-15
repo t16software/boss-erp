@@ -7,6 +7,7 @@ import { api } from '../../services/api'
 import { logActivity, buildSummary, buildDiff } from '../../services/activity-log'
 import ActivityLogViewer from '../shared/ActivityLogViewer'
 import { useTableSort, applySortFilter, SortTh, usePageSize, RowsSelect } from '../shared/tableUtils'
+import DataFileButton from '../shared/DataFileDialog'
 import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import DeletedRecords, { ShowDeletedToggle } from '../shared/DeletedRecords'
 import { fromMax, clampFrom, clampTo, localToday } from '../../services/dates'
@@ -46,6 +47,8 @@ type Props = {
   onReload?: () => void
   onReloadCategories?: () => void
   canWrite: boolean
+  /** Admins can import the JSON file (everyone can export) */
+  canImport?: boolean
   tenantId: number
   onError: (msg: string) => void
   onSuccess: (msg: string) => void
@@ -56,7 +59,7 @@ type Props = {
 
 export default function ProductsPage({
   products, categories, onUpdate, onUpdateCategories, onReload, onReloadCategories,
-  canWrite, tenantId, onError, onSuccess, activeTab: activeTabProp, onTabChange, gstRates,
+  canWrite, canImport = false, tenantId, onError, onSuccess, activeTab: activeTabProp, onTabChange, gstRates,
 }: Props) {
   const [pageSize, setPageSize] = usePageSize()
   const [activeTab, setActiveTabInternal] = useState<'products' | 'category'>(activeTabProp ?? 'products')
@@ -327,6 +330,8 @@ export default function ProductsPage({
               <button className="coa-btn-primary" onClick={openAdd} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}><Plus size={14}/> Add First Product</button>
               <button className="coa-btn-secondary" onClick={() => importRef.current?.click()} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}><Upload size={14}/> Import CSV</button>
               <button className="coa-btn-secondary" onClick={handleDownloadTemplate} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}><Download size={14}/> Download Template</button>
+              <DataFileButton title="Products" sections={['productCategories', 'products']} canImport={canImport && canWrite}
+                onImported={() => { onReload?.(); onReloadCategories?.() }} onSuccess={onSuccess} onError={onError}/>
               <input ref={importRef} type="file" accept=".csv,text/csv" style={{ display: 'none' }} onChange={handleImportFile}/>
             </div>
           )}
@@ -404,6 +409,8 @@ export default function ProductsPage({
             <Trash2 size={13}/> {showDeleted ? 'Hide Deleted' : 'Show Deleted'}
           </button>
           <button className="coa-btn-outline" style={{ flexShrink: 0 }} onClick={() => window.open('/sticker-print', '_blank', 'noopener,noreferrer')}>🏷 Print Stickers</button>
+          {!showDeleted && <DataFileButton title="Products" sections={['productCategories', 'products']} canImport={canImport && canWrite}
+            onImported={() => { onReload?.(); onReloadCategories?.() }} onSuccess={onSuccess} onError={onError}/>}
           {canWrite && !showDeleted && <button className="coa-btn-primary" style={{ flexShrink: 0 }} onClick={openAdd}><Plus size={14}/> Add Product</button>}
         </div>
 

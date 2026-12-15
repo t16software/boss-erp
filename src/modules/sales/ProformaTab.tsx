@@ -11,6 +11,7 @@ import { api } from '../../services/api'
 import SearchCombo from '../shared/SearchCombo'
 import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import SalesPdfViewer, { type PdfDocData } from '../shared/SalesPdfViewer'
+import { useSentMailCheck } from '../shared/SentMailCheck'
 import ActivityLogViewer from '../shared/ActivityLogViewer'
 import { logActivity, buildDiff, buildSummary } from '../../services/activity-log'
 import { localToday, fromMax, clampFrom, clampTo } from '../../services/dates'
@@ -139,6 +140,9 @@ export default function ProformaTab({ customers, branches, products, tenantId, c
   const [custQuery, setCustQuery]       = useState('')
   const fe = useFieldErrors(form)
   const [pdfDoc, setPdfDoc]             = useState<PdfDocData | null>(null)
+  // "Sent" only after the proforma has gone out: no email in its history → ask (email now / mark anyway)
+  const sentCheck = useSentMailCheck()
+  const [markOnEmail, setMarkOnEmail] = useState<ProformaDoc | null>(null)
   const [logDoc, setLogDoc]             = useState<ProformaDoc | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<ProformaDoc | null>(null)
   const [showDeleted, setShowDeleted]   = useState(false)
@@ -251,11 +255,19 @@ export default function ProformaTab({ customers, branches, products, tenantId, c
       date: !form.date && 'Date is required.',
       items: filledItems.length === 0 && 'Add at least one line item.',
     })) return
+    const before = editId !== null ? docs.find(d => d.id === editId) : undefined
+    let status: PIStatus = form.status, emailAfter = false
+    if (form.status === 'Sent' && before?.status !== 'Sent') {
+      const choice = await sentCheck.check('proforma', before?.docNo, before ? `Proforma ${before.docNo}` : 'this new proforma', 'customer')
+      if (choice === 'cancel') return
+      // Saved with its current status; it becomes Sent once the email goes
+      if (choice === 'email') { status = before?.status ?? 'Draft'; emailAfter = true }
+    }
     const payload = {
       partyId:       form.partyId,
       date:          form.date,
       branchCode:    form.branchCode,
-      status:        form.status,
+      status,
       notes:         form.notes,
       taxMode:       form.taxMode,
       gstType:       form.gstType,
@@ -272,6 +284,7 @@ export default function ProformaTab({ customers, branches, products, tenantId, c
         const orig = docs.find(d => d.id === editId)
         const updated = await api.put<ProformaDoc>(`/sales-flow/proforma/${editId}`, payload)
         setDocs(prev => prev.map(d => d.id === editId ? updated : d))
+        if (emailAfter) emailThenMark(updated)
         onSuccess('Proforma updated')
         void logActivity({ tenantId, docType: 'proforma', docId: updated.id, docNo: updated.docNo, action: 'updated',
           notes: buildDiff([
@@ -287,6 +300,7 @@ export default function ProformaTab({ customers, branches, products, tenantId, c
         const docNo     = nextPINo(freshDocs)
         const created   = await api.post<ProformaDoc>('/sales-flow/proforma', { ...payload, docNo })
         setDocs(prev => [...prev, created])
+        if (emailAfter) emailThenMark(created)
         onSuccess(`${created.docNo} created`)
         void logActivity({ tenantId, docType: 'proforma', docId: created.id, docNo: created.docNo, action: 'created',
           notes: buildSummary([
@@ -320,6 +334,17 @@ export default function ProformaTab({ customers, branches, products, tenantId, c
   }
 
   const handleStatusChange = async (d: ProformaDoc, status: PIStatus) => {
+    if (status === 'Sent' && d.status !== 'Sent') {
+      const choice = await sentCheck.check('proforma', d.docNo, `Proforma ${d.docNo}`, 'customer')
+      if (choice === 'cancel') return
+      if (choice === 'email') { emailThenMark(d); return }
+    }
+    await applyStatus(d, status)
+  }
+  /** Open the proforma with the Email form; it is marked Sent once the email goes */
+  const emailThenMark = (d: ProformaDoc) => { setMarkOnEmail(d); setPdfDoc(buildPdf(d)) }
+
+  const applyStatus = async (d: ProformaDoc, status: PIStatus) => {
     try {
       const updated = await api.patch<ProformaDoc>(`/sales-flow/proforma/${d.id}/status`, { status })
       setDocs(prev => prev.map(x => x.id === d.id ? updated : x))
@@ -780,7 +805,10 @@ export default function ProformaTab({ customers, branches, products, tenantId, c
         )
       })()}
 
-      {pdfDoc && <SalesPdfViewer doc={pdfDoc} onClose={() => setPdfDoc(null)} />}
+      {pdfDoc && <SalesPdfViewer doc={pdfDoc} autoEmail={!!markOnEmail}
+        onEmailed={markOnEmail ? () => { setMarkOnEmail(null); void applyStatus(markOnEmail, 'Sent') } : undefined}
+        onClose={() => { setPdfDoc(null); setMarkOnEmail(null) }} />}
+      {sentCheck.prompt}
       {logDoc && <ActivityLogViewer docType="proforma" docId={logDoc.id} docNo={logDoc.docNo} onClose={() => setLogDoc(null)} />}
 
       {confirmDelete && (

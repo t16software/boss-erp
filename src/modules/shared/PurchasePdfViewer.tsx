@@ -73,6 +73,9 @@ type Props = {
   /** @deprecated the company name now comes from the organisation profile */
   brandName?: string
   onClose: () => void
+  /** Open with the Email form showing; onEmailed runs once the document has been sent */
+  autoEmail?: boolean
+  onEmailed?: () => void
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -238,13 +241,13 @@ function toInvoiceSheet(doc: PurchasePdfDoc): InvoiceSheetData | null {
 
 // ── Main component ────────────────────────────────────────────────────────────
 
-export default function PurchasePdfViewer({ doc, onClose }: Props) {
+export default function PurchasePdfViewer({ doc, onClose, autoEmail, onEmailed }: Props) {
   const title = DOC_TITLE[doc.type]
   const tpl = useDocTemplate('purchase')
   const sheet = toInvoiceSheet(doc)
   const pageRef = useRef<HTMLDivElement>(null)
-  const [emailing, setEmailing] = useState(false)
-  if (sheet) return <InvoiceSheetViewer kind="purchase" data={sheet} onClose={onClose} toolbarTitle={`${title} — ${doc.docNo}`} docType={doc.type} docNo={doc.docNo}/>
+  const [emailing, setEmailing] = useState(!!autoEmail)
+  if (sheet) return <InvoiceSheetViewer kind="purchase" data={sheet} onClose={onClose} toolbarTitle={`${title} — ${doc.docNo}`} docType={doc.type} docNo={doc.docNo} autoEmail={autoEmail} onEmailed={onEmailed}/>
 
   const partyLabel = doc.type === 'purchase-request' ? 'Requested By' : 'Vendor'
 
@@ -357,6 +360,7 @@ export default function PurchasePdfViewer({ doc, onClose }: Props) {
           party={doc.vendorName ? { kind: 'vendor', name: doc.vendorName } : undefined}
           companyName={tpl.companyName} summary={`dated ${fmtDate(doc.date)}`}
           getAttachmentHtml={() => pageRef.current ? documentHtml(pageRef.current, `${title} ${doc.docNo}`) : null}
+          onSent={() => onEmailed?.()}
           onClose={() => setEmailing(false)}
         />
       )}

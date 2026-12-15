@@ -195,7 +195,29 @@ export function AppSidebar() {
   useEffect(() => {
     if (activeSubmenuKey) setOpenSubmenu(activeSubmenuKey)
   }, [activeSubmenuKey])
-  const toggleSubmenu = (key: string) => setOpenSubmenu(prev => (prev === key ? null : key))
+  /**
+   * After a submenu opens (0.25s animation), scroll the sidebar so the whole submenu is in view —
+   * e.g. Business Control near the bottom. If it is taller than the sidebar, scroll only until its
+   * own heading reaches the top, so the user still sees which menu they opened.
+   */
+  const revealSubmenu = (key: string) => {
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    window.setTimeout(() => {
+      const wrap = document.querySelector<HTMLElement>(`[data-submenu-key="${CSS.escape(key)}"]`)
+      const nav = wrap?.closest<HTMLElement>('.sidebar-nav')
+      if (!wrap || !nav || !wrap.classList.contains('open')) return
+      const w = wrap.getBoundingClientRect(), n = nav.getBoundingClientRect()
+      const hidden = w.bottom - n.bottom + 8          // how much of the submenu is below the fold
+      if (hidden <= 0) return
+      const toTop = Math.max(0, w.top - n.top - 4)   // never scroll its heading out of view
+      nav.scrollBy({ top: Math.min(hidden, toTop), behavior: reduced ? 'auto' : 'smooth' })
+    }, reduced ? 0 : 280)
+  }
+  const toggleSubmenu = (key: string) => {
+    const opening = openSubmenu !== key
+    setOpenSubmenu(opening ? key : null)
+    if (opening) revealSubmenu(key)
+  }
 
   // Collapsed on desktop = icon rail (labels hidden). Mobile uses the slide-in drawer instead.
   const [isDesktop, setIsDesktop] = useState(() => window.matchMedia(DESKTOP_QUERY).matches)
@@ -240,7 +262,7 @@ export function AppSidebar() {
   const renderSubmenu = (key: string, icon: ReactNode, label: string, isActive: boolean, enabled: boolean, subItems: SubItem[]) => {
     const isOpen = !isRail && openSubmenu === key
     return (
-      <div key={key} className={`nav-submenu-wrap${isOpen ? ' open' : ''}`}>
+      <div key={key} className={`nav-submenu-wrap${isOpen ? ' open' : ''}`} data-submenu-key={key}>
         <button
           className={`nav-item${isActive ? ' active' : ''}${!enabled ? ' disabled' : ''}${isRail && flyout?.key === key ? ' flyout-open' : ''}`}
           disabled={!enabled}

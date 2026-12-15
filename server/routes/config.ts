@@ -5,6 +5,7 @@ import { toCamel } from '../lib/transform.js'
 import { encryptSecret } from '../lib/secrets.js'
 import { detectMailProvider } from '../lib/mailDetect.js'
 import { EMAIL_DEFAULTS, EMAIL_RE, loadEmail, makeTransport, mailFrom, mailErrorMessage, type EmailSettings } from '../lib/orgMailer.js'
+import { TEMPLATE_TYPES, cleanDocTemplate } from '../lib/docTemplateClean.js'
 
 const router = Router()
 router.use(authenticate)
@@ -329,11 +330,6 @@ router.post('/email/test', requireRole('Super Admin', 'Admin'), async (req, res)
 
 // ── Business Control → Templates (document designs) ───────────────────────────
 
-const TEMPLATE_TYPES = new Set(['brand', 'sales', 'purchase', 'letterpad', 'payslip'])   // brand = shared brand kit
-const IMAGE_KEYS = new Set(['logoUrl', 'signatureUrl', 'stampUrl'])
-// Web addresses may not contain quotes / angle brackets / spaces — they are placed in printed HTML (src="…")
-const IMAGE_RE = /^(data:image\/(png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/]+=*|https?:\/\/[^\s"'<>`]+)$/
-
 /** GET /api/config/doc-templates → { sales?, purchase?, letterpad? } (fields saved so far) */
 router.get('/doc-templates', async (req, res) => {
   const { rows } = await pool.query('SELECT doc_templates FROM system_config WHERE tenant_id = $1', [req.user!.tenantId])
@@ -344,19 +340,8 @@ router.get('/doc-templates', async (req, res) => {
 router.put('/doc-templates/:type', requireRole('Super Admin', 'Admin', 'Finance Manager'), async (req, res) => {
   const type = String(req.params.type)
   if (!TEMPLATE_TYPES.has(type)) { res.status(400).json({ error: 'Unknown template type' }); return }
-  const b = req.body as Record<string, unknown>
-  if (!b || typeof b !== 'object' || Array.isArray(b)) { res.status(400).json({ error: 'Template must be an object' }); return }
-  const clean: Record<string, string | boolean> = {}
-  for (const [k, v] of Object.entries(b)) {
-    if (!/^[a-zA-Z]{1,40}$/.test(k)) continue
-    if (typeof v === 'boolean') { clean[k] = v; continue }
-    if (typeof v !== 'string') continue
-    if (IMAGE_KEYS.has(k)) {
-      if (v && !IMAGE_RE.test(v)) { res.status(400).json({ error: `${k}: use a PNG, JPG, WebP or SVG image` }); return }
-      if (v.length > 600_000) { res.status(400).json({ error: `${k}: image is too large (max ≈ 450 KB)` }); return }
-    } else if (v.length > 4000) { res.status(400).json({ error: `${k} is too long` }); return }
-    clean[k] = v
-  }
+  const clean = cleanDocTemplate(req.body)
+  if (typeof clean === 'string') { res.status(400).json({ error: clean }); return }
   await ensureConfigRow(req.user!.tenantId)
   const { rows } = await pool.query(
     `UPDATE system_config SET doc_templates = jsonb_set(COALESCE(doc_templates, '{}'::jsonb), $2::text[], $3::jsonb), updated_at = NOW()

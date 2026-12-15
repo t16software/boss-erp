@@ -39,6 +39,10 @@ services:
       - "${PORT:-5000}:5000"
     env_file:
       - .env.backend
+    # Uploaded files (Documents, employee documents…) live on disk under /app/storage —
+    # keep them in a volume so a rebuild / redeploy doesn't lose them. Back it up with the database.
+    volumes:
+      - uploads_data:/app/storage
     depends_on:
       postgres:
         condition: service_healthy
@@ -53,8 +57,9 @@ services:
       POSTGRES_DB:       ${POSTGRES_DB:-freerp}
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    # Reachable from this server only — never publish the database to the internet
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-freerp} -d ${POSTGRES_DB:-freerp}"]
       interval: 10s
@@ -64,3 +69,4 @@ services:
 
 volumes:
   postgres_data:
+  uploads_data:

@@ -39,6 +39,12 @@ async function getTenantPlanLimits(tenantId: number): Promise<PlanLimits> {
   return row
 }
 
+/** Plan maximums for the master-data imports (-1 = unlimited) */
+export async function masterDataLimits(tenantId: number): Promise<{ customers: number; vendors: number; products: number }> {
+  const l = await getTenantPlanLimits(tenantId)
+  return { customers: l.max_customers, vendors: l.max_vendors, products: l.max_products }
+}
+
 /** Count current active rows for a tenant in a given table */
 async function countRows(table: string, tenantId: number, extraWhere = ''): Promise<number> {
   const sql = `SELECT COUNT(*)::int AS n FROM ${table} WHERE tenant_id = $1${extraWhere ? ' AND ' + extraWhere : ''}`

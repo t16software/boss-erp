@@ -5,6 +5,7 @@ import * as VendorService from '../../services/vendor.service'
 import { logActivity, buildSummary, buildDiff } from '../../services/activity-log'
 import ActivityLogViewer from '../shared/ActivityLogViewer'
 import { useTableSort, applySortFilter, SortTh, usePageSize, RowsSelect, usePagedRows } from '../shared/tableUtils'
+import DataFileButton from '../shared/DataFileDialog'
 import { useFieldErrors, FieldError, EMAIL_RE, isPhone, GST_RE } from '../shared/fieldErrors'
 import DeletedRecords, { ShowDeletedToggle } from '../shared/DeletedRecords'
 import PhoneInput from '../shared/PhoneInput'
@@ -50,12 +51,14 @@ type Props = {
   onReload?: () => void
   onReloadGroups?: () => void
   canWrite: boolean
+  /** Admins can import the JSON file (everyone can export) */
+  canImport?: boolean
   tenantId: number
   onError: (msg: string) => void
   onSuccess: (msg: string) => void
 }
 
-export default function VendorsPage({ vendors, groups, onUpdate, onGroupsUpdate, onReload, onReloadGroups, canWrite, tenantId, onError, onSuccess, activeTab = 'vendors', onTabChange }: Props) {
+export default function VendorsPage({ vendors, groups, onUpdate, onGroupsUpdate, onReload, onReloadGroups, canWrite, canImport = false, tenantId, onError, onSuccess, activeTab = 'vendors', onTabChange }: Props) {
   const [pageSize, setPageSize] = usePageSize()
   const setActiveTab = (t: 'vendors' | 'groups') => onTabChange?.(t)
   const [showDeleted, setShowDeleted]     = useState(false)
@@ -211,6 +214,8 @@ export default function VendorsPage({ vendors, groups, onUpdate, onGroupsUpdate,
           </div>
           <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', justifyContent: 'center' }}>
             {canWrite && <button className="coa-btn-primary" onClick={openAdd} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}><Plus size={14}/> Add First Vendor</button>}
+            <DataFileButton title="Vendors" sections={['vendorGroups', 'vendors']} canImport={canImport && canWrite}
+              onImported={() => { onReload?.(); onReloadGroups?.() }} onSuccess={onSuccess} onError={onError}/>
             <ShowDeletedToggle on={false} onToggle={() => setShowDeleted(true)} noun="vendors"/>
           </div>
         </div>
@@ -262,6 +267,8 @@ export default function VendorsPage({ vendors, groups, onUpdate, onGroupsUpdate,
           )}
         </div>
         <ShowDeletedToggle on={false} onToggle={() => setShowDeleted(true)} noun="vendors"/>
+        <DataFileButton title="Vendors" sections={['vendorGroups', 'vendors']} canImport={canImport && canWrite}
+          onImported={() => { onReload?.(); onReloadGroups?.() }} onSuccess={onSuccess} onError={onError}/>
         {canWrite && <button className="coa-btn-primary" style={{ flexShrink: 0 }} onClick={openAdd}><Plus size={14}/> Add Vendor</button>}
       </div>
 
@@ -346,7 +353,9 @@ export default function VendorsPage({ vendors, groups, onUpdate, onGroupsUpdate,
           <button className="coa-pg-btn" onClick={() => setPage(totalPages)} disabled={page === totalPages} title="Last">»</button>
         </div>
       </div>
+      </>)}
 
+      {/* Detail / form / delete dialogs — outside the list block so "Add First Vendor" opens the form too */}
       {/* Detail Modal */}
       {showDetail && (() => {
         const v = showDetail
@@ -498,7 +507,6 @@ export default function VendorsPage({ vendors, groups, onUpdate, onGroupsUpdate,
           </div>
         </div>
       )}
-      </>)}
       </>)}
       {/* Activity Log */}
       {logDoc && (

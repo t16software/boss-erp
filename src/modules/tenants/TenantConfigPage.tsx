@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react'
 import {
   ArrowLeft, Building2, Tag, LayoutGrid, Users,
   RefreshCw, Upload, Save,
-  ShieldCheck, Lock,
+  ShieldCheck, Lock, FileJson,
 } from 'lucide-react'
 import type { AppTheme, ModuleKey, Tenant } from '../../types'
 import * as TenantService from '../../services/tenant.service'
@@ -12,10 +12,11 @@ import { useFieldErrors, FieldError, GST_RE } from '../shared/fieldErrors'
 import { loadHostBranding } from '../../services/branding'
 import TenantUsersPanel, { type TenantSummary } from './TenantUsersPanel'
 import TenantControlsPanel from './TenantControlsPanel'
+import { TenantConfigPanel } from './TenantConfigFile'
 
 export type ModuleItem = { key: ModuleKey; label: string; category: string; icon?: React.ReactNode }
 
-type Tab = 'overview' | 'branding' | 'modules' | 'users' | 'status'
+type Tab = 'overview' | 'branding' | 'modules' | 'users' | 'status' | 'config'
 
 const TIMEZONES  = ['Asia/Kolkata', 'America/New_York', 'Europe/London', 'Asia/Dubai', 'Asia/Singapore', 'America/Los_Angeles', 'Europe/Berlin', 'Asia/Tokyo']
 const CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'AED', 'SGD', 'JPY', 'CAD', 'AUD']
@@ -28,6 +29,8 @@ type Props = {
   globalModules?: Record<ModuleKey, boolean>
   lockedModules: readonly ModuleKey[]
   onUpdate: (tenants: Tenant[]) => void
+  /** Load the tenant list again (after a config import changed the company profile) */
+  onReload?: () => void
   onSuccess: (msg: string) => void
   onError: (msg: string) => void
   onBack: () => void
@@ -37,7 +40,7 @@ const MOD_CAT_ORDER = ['Core','Sales','Procurement','Inventory','Finance','HR','
 
 export default function TenantConfigPage({
   tenant, tenants, allModules, defaultModules, globalModules, lockedModules,
-  onUpdate, onSuccess, onError, onBack,
+  onUpdate, onReload, onSuccess, onError, onBack,
 }: Props) {
   const [activeTab, setActiveTab] = useState<Tab>('overview')
 
@@ -170,6 +173,7 @@ export default function TenantConfigPage({
     { key: 'modules',  label: 'Modules',         Icon: LayoutGrid   },
     { key: 'users',    label: 'Users',           Icon: Users        },
     { key: 'status',   label: 'Controls',        Icon: ShieldCheck  },
+    { key: 'config',   label: 'Config file',     Icon: FileJson     },
   ]
 
   return (
@@ -538,6 +542,11 @@ export default function TenantConfigPage({
       {/* ── USERS ────────────────────────────────────────────────────────── */}
       {activeTab === 'users' && (
         <TenantUsersPanel tenant={tenant} summary={summary} onSummaryChange={loadSummary} onSuccess={onSuccess} onError={onError}/>
+      )}
+      {/* ── CONFIG FILE ──────────────────────────────────────────────────── */}
+      {activeTab === 'config' && (
+        <TenantConfigPanel tenant={tenant} onSuccess={onSuccess} onError={onError}
+          onImported={s => { if (s.company) onReload?.() }}/>
       )}
     </div>
   )

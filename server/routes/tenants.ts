@@ -1,13 +1,14 @@
 import { Router } from 'express'
 // The tenant registry lives in the master DB; each tenant's data lives in its own DB
 import bcrypt from 'bcryptjs'
-import { randomBytes } from 'crypto'
 import { masterPool as pool, poolForTenant, PLATFORM_TENANT_ID } from '../db.js'
-import { sendPasswordResetEmail, sendWelcomeEmail } from '../lib/mailer.js'
+import { sendPasswordResetEmail } from '../lib/mailer.js'
+import { USER_COLS, USER_EMAIL_RE, BCRYPT_ROUNDS, tenantRoles, generatePassword, createTenantUser } from '../lib/tenantUsers.js'
 import { authenticate, requireRole, forgetAccessCache } from '../middleware/auth.js'
 import { toCamel, toSnake } from '../lib/transform.js'
-import { ensureTenantDatabase, syncTenantRow } from '../lib/tenant-db.js'
+import { ensureTenantDatabase, dropTenantDatabase, syncTenantRow } from '../lib/tenant-db.js'
 import { checkSubdomain, uniqueSubdomain } from '../lib/subdomain.js'
+import { parseTenantConfig, importTenantConfig, exportTenantConfig, ConfigImportError } from '../lib/tenantConfig.js'
 
 /**
  * Request bodies become column names in the INSERT / UPDATE below, so they are trimmed to the
@@ -246,10 +247,25 @@ router.post('/:id/upgrade-plan', async (req, res, next) => {
   } catch (err) { next(err) }
 })
 
-/** POST /api/tenants — Super Admin only */
+/**
+ * POST /api/tenants — Super Admin only. Body: tenant fields + optional admin { name, email }.
+ * All or nothing: the tenant row, its database (all migrations + main branch) and the first Admin
+ * are made together; if any step fails, what was made is removed again — never a half-built tenant.
+ * With an admin, the response carries adminUser { name, email, tempPassword } (shown once, also emailed).
+ */
 router.post('/', requireRole('Super Admin'), async (req, res, next) => {
   try {
+    const rawAdmin = (req.body as { admin?: { name?: unknown; email?: unknown } }).admin
+    let admin: { name: string; email: string } | null = null
+    if (rawAdmin && typeof rawAdmin === 'object') {
+      admin = { name: String(rawAdmin.name ?? '').trim(), email: String(rawAdmin.email ?? '').trim().toLowerCase() }
+      if (!admin.name || admin.name.length > 120) { res.status(400).json({ error: 'Admin name is required (up to 120 characters).' }); return }
+      if (!USER_EMAIL_RE.test(admin.email)) { res.status(400).json({ error: 'Enter a valid admin email address.' }); return }
+      const { rowCount: taken } = await pool.query('SELECT 1 FROM user_directory WHERE email = $1', [admin.email])
+      if (taken) { res.status(409).json({ error: `An account with ${admin.email} already exists — use another admin email.` }); return }
+    }
     const body = toSnake(req.body as Record<string, unknown>)
+    delete body.admin
     delete body.id
     delete body.created_at      // let DB use DEFAULT NOW()
     delete body.module_overrides // not a tenants column
@@ -270,8 +286,26 @@ router.post('/', requireRole('Super Admin'), async (req, res, next) => {
       `INSERT INTO tenants (${cols}) VALUES (${placeholders}) RETURNING *`,
       values
     )
-    await ensureTenantDatabase(rows[0].id as number)
-    res.status(201).json(toCamel(rows[0]))
+    const id = rows[0].id as number
+    let adminUser: { name: string; email: string; tempPassword?: string } | null = null
+    try {
+      await ensureTenantDatabase(id)
+      readyTenants.add(id)
+      if (admin) {
+        const made = await createTenantUser(rows[0], { ...admin, role: 'Admin', status: 'Active' })
+        if ('error' in made) throw Object.assign(new Error(made.error), { status: made.status })
+        adminUser = { ...admin, tempPassword: made.tempPassword }
+      }
+    } catch (err) {
+      // Undo: no tenant without a complete database and its admin
+      await pool.query('DELETE FROM user_directory WHERE tenant_id = $1', [id]).catch(() => {})
+      await dropTenantDatabase(id).catch((e: unknown) => console.error(`[tenants] could not drop database of failed tenant ${id}:`, e))
+      await pool.query('DELETE FROM tenants WHERE id = $1', [id]).catch(() => {})
+      const status = (err as { status?: number }).status
+      if (status && status < 500) { res.status(status).json({ error: (err as Error).message }); return }
+      throw err
+    }
+    res.status(201).json({ ...toCamel(rows[0]), ...(adminUser ? { adminUser } : {}) })
   } catch (err) {
     const e = err as { code?: string; constraint?: string }
     if (e.code === '23505' && e.constraint === 'idx_tenants_subdomain') {
@@ -323,22 +357,50 @@ router.put('/:id', requireRole('Super Admin'), async (req, res, next) => {
 // Each organisation's users live in its own database; logins are found through the master
 // user_directory (email → tenant). These routes keep both in step.
 const SA = requireRole('Super Admin')
-const USER_COLS = 'id, tenant_id, name, email, role, status, last_login, created_at, must_change_password, branch_code'
-const USER_EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,253}\.[^\s@]{2,}$/
-const BCRYPT_ROUNDS = 12
-/** Roles a Super Admin can give inside an organisation (Super Admin only on the platform itself) */
-const tenantRoles = (tenantId: number) =>
-  ['Admin', 'Finance Manager', 'Branch Accountant', 'Auditor', ...(tenantId === PLATFORM_TENANT_ID ? ['Super Admin'] : [])]
-
-function generatePassword(): string {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789'
-  return [...randomBytes(10)].map(b => chars[b % chars.length]).join('')
-}
+/**
+ * Tenants whose database is known to be complete in this server process. One whose creation was
+ * cut short (server restarted mid-setup) is finished — remaining migrations, settings row, main
+ * branch — the first time it is opened here, instead of failing on missing columns.
+ */
+const readyTenants = new Set<number>()
 async function tenantRow(id: number) {
   if (!Number.isInteger(id) || id < 1) return null
   const { rows } = await pool.query('SELECT t.*, p.name AS plan_name, p.max_users FROM tenants t LEFT JOIN plans p ON p.id = t.plan_id WHERE t.id = $1', [id])
-  return rows[0] ?? null
+  const t = rows[0] ?? null
+  if (t && !readyTenants.has(t.id as number)) {
+    await ensureTenantDatabase(t.id as number)
+    readyTenants.add(t.id as number)
+  }
+  return t
 }
+
+// ── Configuration file (JSON): company, categories, products, customers, templates ──
+/** GET /api/tenants/:id/config — the organisation's current set-up as a config file */
+router.get('/:id/config', SA, async (req, res, next) => {
+  try {
+    const t = await tenantRow(Number(req.params.id))
+    if (!t) { res.status(404).json({ error: 'Organisation not found' }); return }
+    // ?sections=customers,vendors,… — only those parts of the file
+    const sections = typeof req.query.sections === 'string' ? req.query.sections.split(',').map(s => s.trim()).filter(Boolean) : undefined
+    res.json(await exportTenantConfig(t.id as number, sections))
+  } catch (err) { next(err) }
+})
+
+/** POST /api/tenants/:id/config — import a config file (adds new records, updates matching ones; ?dryRun=1 only checks it) */
+router.post('/:id/config', SA, async (req, res, next) => {
+  try {
+    const t = await tenantRow(Number(req.params.id))
+    if (!t) { res.status(404).json({ error: 'Organisation not found' }); return }
+    const parsed = parseTenantConfig(req.body)
+    if (!parsed.ok) { res.status(400).json({ error: `The config file has ${parsed.errors.length} problem(s).`, details: parsed.errors }); return }
+    if (req.query.dryRun === '1') { res.json({ ok: true, dryRun: true }); return }
+    const summary = await importTenantConfig(t.id as number, parsed.config)
+    res.json({ ok: true, summary })
+  } catch (err) {
+    if (err instanceof ConfigImportError) { res.status(400).json({ error: 'The config file could not be imported.', details: [err.message] }); return }
+    next(err)
+  }
+})
 
 /** GET /api/tenants/:id/summary — users, plan and sign-in activity at a glance */
 router.get('/:id/summary', SA, async (req, res, next) => {
@@ -385,31 +447,9 @@ router.post('/:id/users', SA, async (req, res, next) => {
     if (!tenantRoles(t.id).includes(role)) { res.status(400).json({ error: `Role must be one of: ${tenantRoles(t.id).join(', ')}` }); return }
     if (status !== 'Active' && status !== 'Inactive') { res.status(400).json({ error: 'Status must be Active or Inactive.' }); return }
     if (b.password && b.password.length < 8) { res.status(400).json({ error: 'Password must be at least 8 characters.' }); return }
-    const generated = !b.password
-    const password = b.password || generatePassword()
-    const hash = await bcrypt.hash(password, BCRYPT_ROUNDS)
-
-    const { rowCount: reserved } = await pool.query(
-      'INSERT INTO user_directory (email, tenant_id, user_id) VALUES ($1, $2, 0) ON CONFLICT (email) DO NOTHING', [email, t.id])
-    if (!reserved) { res.status(409).json({ error: 'An account with this email already exists.' }); return }
-    let user: Record<string, unknown>
-    try {
-      const { rows } = await poolForTenant(t.id).query(
-        `INSERT INTO app_users (tenant_id, name, email, password_hash, role, status, must_change_password, branch_code)
-         VALUES ($1,$2,$3,$4,$5,$6,$7, COALESCE((SELECT code FROM branches WHERE tenant_id = $1 AND is_main), 'MAIN'))
-         RETURNING ${USER_COLS}`,
-        [t.id, name, email, hash, role, status, generated])
-      user = rows[0]
-      await pool.query('UPDATE user_directory SET user_id = $1 WHERE email = $2', [user.id, email])
-    } catch (err) {
-      await pool.query('DELETE FROM user_directory WHERE email = $1 AND user_id = 0', [email])
-      throw err
-    }
-    if (generated) {
-      sendWelcomeEmail({ to: email, orgName: String(t.name), adminName: name, password })
-        .catch((err: unknown) => console.error('Welcome email failed:', err))
-    }
-    res.status(201).json({ user: toCamel(user), ...(generated ? { tempPassword: password } : {}) })
+    const made = await createTenantUser(t, { name, email, role, status, password: b.password })
+    if ('error' in made) { res.status(made.status).json({ error: made.error }); return }
+    res.status(201).json(made)
   } catch (err) { next(err) }
 })
 

@@ -8,6 +8,7 @@ import { api } from '../../services/api'
 import SearchCombo from '../shared/SearchCombo'
 import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import SalesPdfViewer, { type PdfDocData } from '../shared/SalesPdfViewer'
+import { useSentMailCheck } from '../shared/SentMailCheck'
 import ActivityLogViewer from '../shared/ActivityLogViewer'
 import { logActivity, buildDiff, buildSummary } from '../../services/activity-log'
 import { localToday, fromMax, clampFrom, clampTo } from '../../services/dates'
@@ -98,6 +99,9 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
 
   const [custQuery, setCustQuery]     = useState('')
   const [pdfDoc, setPdfDoc]           = useState<PdfDocData | null>(null)
+  // "Sent" only after the proposal has gone out: no email in its history → ask (email now / mark anyway)
+  const sentCheck = useSentMailCheck()
+  const [markOnEmail, setMarkOnEmail] = useState<SalesProposal | null>(null)
   const [logDoc, setLogDoc]           = useState<SalesProposal | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<SalesProposal | null>(null)
   const [showDeleted, setShowDeleted] = useState(false)
@@ -208,7 +212,15 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
       subject: !form.subject.trim() && 'Subject / title is required.',
       items: filledItems.length === 0 && 'Add at least one line item with a description.',
     })) return
-    const cleanForm = { ...form, items: filledItems }
+    let cleanForm = { ...form, items: filledItems }
+    const before = editId !== null ? proposals.find(p => p.id === editId) : undefined
+    let emailAfter = false
+    if (form.status === 'Sent' && before?.status !== 'Sent') {
+      const choice = await sentCheck.check('proposal', before?.proposalNo, before ? `Proposal ${before.proposalNo}` : 'this new proposal', 'customer')
+      if (choice === 'cancel') return
+      // Saved with its current status; it becomes Sent once the email goes
+      if (choice === 'email') { cleanForm = { ...cleanForm, status: before?.status ?? 'Draft' }; emailAfter = true }
+    }
     setSaving(true)
     try {
       if (editId !== null) {
@@ -217,6 +229,7 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
           ...cleanForm, ...formTotals, tenantId,
         })
         setProposals(prev => prev.map(p => p.id === editId ? updated : p))
+        if (emailAfter) emailThenMark(updated)
         onSuccess('Proposal updated')
         void logActivity({ tenantId, docType: 'proposal', docId: updated.id, docNo: updated.proposalNo, action: 'updated',
           notes: buildDiff([
@@ -234,6 +247,7 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
           ...cleanForm, ...formTotals, proposalNo, tenantId,
         })
         setProposals(prev => [...prev, created])
+        if (emailAfter) emailThenMark(created)
         onSuccess(`Proposal ${created.proposalNo} created`)
         void logActivity({ tenantId, docType: 'proposal', docId: created.id, docNo: created.proposalNo, action: 'created',
           notes: buildSummary([
@@ -273,6 +287,17 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
   }
 
   const handleStatus = async (p: SalesProposal, status: SalesProposalStatus) => {
+    if (status === 'Sent' && p.status !== 'Sent') {
+      const choice = await sentCheck.check('proposal', p.proposalNo, `Proposal ${p.proposalNo}`, 'customer')
+      if (choice === 'cancel') return
+      if (choice === 'email') { emailThenMark(p); return }
+    }
+    await applyStatus(p, status)
+  }
+  /** Open the proposal with the Email form; it is marked Sent once the email goes */
+  const emailThenMark = (p: SalesProposal) => { setMarkOnEmail(p); setPdfDoc(buildPdf(p)) }
+
+  const applyStatus = async (p: SalesProposal, status: SalesProposalStatus) => {
     try {
       const updated = await api.patch<SalesProposal>(`/sales-flow/proposals/${p.id}/status`, { status })
       setProposals(prev => prev.map(x => x.id === p.id ? updated : x))
@@ -743,7 +768,10 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
         )
       })()}
 
-      {pdfDoc && <SalesPdfViewer doc={pdfDoc} onClose={() => setPdfDoc(null)} />}
+      {pdfDoc && <SalesPdfViewer doc={pdfDoc} autoEmail={!!markOnEmail}
+        onEmailed={markOnEmail ? () => { setMarkOnEmail(null); void applyStatus(markOnEmail, 'Sent') } : undefined}
+        onClose={() => { setPdfDoc(null); setMarkOnEmail(null) }} />}
+      {sentCheck.prompt}
       {logDoc && <ActivityLogViewer docType="proposal" docId={logDoc.id} docNo={logDoc.proposalNo} onClose={() => setLogDoc(null)} />}
 
       {confirmDelete && (

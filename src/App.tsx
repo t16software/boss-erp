@@ -1424,6 +1424,7 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
                   onReload={reloadList('/customers', setCustomers)}
                   onReloadGroups={reloadList('/customers/groups', setCustomerGroups)}
                   canWrite={userCan('customer:write')}
+                  canImport={activeUser.role === 'Admin' || activeUser.role === 'Super Admin'}
                   tenantId={activeUser.tenantId}
                   onError={msg => addToast('error', msg)}
                   onSuccess={msg => addToast('success', msg)}
@@ -1446,6 +1447,7 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
                   activeTab={vendorTab}
                   onTabChange={setVendorTab}
                   canWrite={userCan('vendor:write')}
+                  canImport={activeUser.role === 'Admin' || activeUser.role === 'Super Admin'}
                   tenantId={activeUser.tenantId}
                   onError={msg => addToast('error', msg)}
                   onSuccess={msg => addToast('success', msg)}
@@ -1463,6 +1465,7 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
                   onReload={reloadList('/products', setProducts)}
                   onReloadCategories={reloadList('/products/categories', setProductCategories)}
                   canWrite={userCan('product:write')}
+                  canImport={activeUser.role === 'Admin' || activeUser.role === 'Super Admin'}
                   tenantId={activeUser.tenantId}
                   onError={msg => addToast('error', msg)}
                   onSuccess={msg => addToast('success', msg)}
@@ -1608,7 +1611,8 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
           <Route path="/tenants" element={(
             <TenantsPage
               tenants={tenants}
-              onUpdate={newArr => apiSync.sync('/tenants', tenants, newArr, setTenants)}
+              onUpdate={(newArr, onCreated) => apiSync.sync('/tenants', tenants, newArr, setTenants, onCreated)}
+              onReload={() => { api.get<Tenant[]>('/tenants').then(setTenants).catch(() => {}) }}
               canWrite={userCan('tenant:write')}
               onError={msg => addToast('error', msg)}
               onSuccess={msg => addToast('success', msg)}

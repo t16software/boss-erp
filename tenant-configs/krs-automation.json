@@ -1,0 +1,100 @@
+{
+  "format": "boss-erp-tenant-config",
+  "version": 1,
+  "company": {
+    "name": "KRS Automation",
+    "tagline": "Industrial Products Supplier",
+    "address": "No.25, Thiruppur Kumaran Street, Chinna Colony, Athipet, Chennai - 600058",
+    "phone": "+91 95780 47699, 79044 03783",
+    "email": "krsautomation15@gmail.com",
+    "gstNo": "33BQEPR1450G1Z3"
+  },
+  "branches": [
+    { "code": "HO", "name": "Head Office - Athipet, Chennai", "currency": "INR", "status": "Active", "main": true }
+  ],
+  "users": [
+    { "name": "KRS Automation Admin", "email": "krsautomation15@gmail.com", "role": "Admin", "branch": "HO", "status": "Active" }
+  ],
+  "productCategories": [
+    { "name": "Control Panels", "color": "#2563eb" },
+    { "name": "PLC, SCADA & HMI", "color": "#7c3aed" },
+    { "name": "Furnaces & Ovens", "color": "#ea580c" },
+    { "name": "Gas Plants", "color": "#0891b2" },
+    { "name": "Special Purpose Machines", "color": "#16a34a" },
+    { "name": "Instruments", "color": "#ca8a04" },
+    { "name": "Heaters & Thermocouples", "color": "#dc2626" },
+    { "name": "Services", "color": "#64748b" }
+  ],
+  "products": [
+    { "code": "CP001", "name": "Electrical Control Panel", "type": "Goods", "category": "Control Panels", "unit": "Nos", "hsn": "8537", "taxPct": 18, "sellingPrice": 0, "purchasePrice": 0,
+      "description": "Custom-built electrical control panel using contactor logic, SSR, controllers, PLC and HMI as required." },
+    { "code": "CP002", "name": "Nitrogen Plant Control Panel", "type": "Goods", "category": "Control Panels", "unit": "Nos", "hsn": "8537", "taxPct": 18, "sellingPrice": 0, "purchasePrice": 0,
+      "description": "Control panel for nitrogen generation plant with display, meters, indicators and selector switches." },
+    { "code": "CP003", "name": "Degreasing Plant Control Panel", "type": "Goods", "category": "Control Panels", "unit": "Nos", "hsn": "8537", "taxPct": 18, "sellingPrice": 0, "purchasePrice": 0,
+      "description": "Multi-zone degreasing plant panel with temperature controllers, ammeters, indicators and push buttons." },
+    { "code": "CP004", "name": "Ammonia Cracker Control Panel", "type": "Goods", "category": "Control Panels", "unit": "Nos", "hsn": "8537", "taxPct": 18, "sellingPrice": 0, "purchasePrice": 0,
+      "description": "Ammonia cracker plant control panel with temperature controllers, ammeters, tower lamp and selector switches." },
+    { "code": "CP005", "name": "Furnace Control Panel - PLC with HMI", "type": "Goods", "category": "Control Panels", "unit": "Nos", "hsn": "8537", "taxPct": 18, "sellingPrice": 0, "purchasePrice": 0,
+      "description": "Floor-standing furnace control panel with PLC and HMI operator screen." },
+    { "code": "CP006", "name": "Furnace Control Panel - Manual", "type": "Goods", "category": "Control Panels", "unit": "Nos", "hsn": "8537", "taxPct": 18, "sellingPrice": 0, "purchasePrice": 0,
+      "description": "Floor-standing furnace control panel with manual controls, meters and indicator lamps." },
+    { "code": "CP007", "name": "Hot Water Dipping Plant Control Panel (PLC)", "type": "Goods", "category": "Control Panels", "unit": "Nos", "hsn": "8537", "taxPct": 18, "sellingPrice": 0, "purchasePrice": 0,
+      "description": "PLC-based control panel for hot water dipping plant with temperature controller and operator buttons." },
+    { "code": "CP008", "name": "Fixture Control Panel", "type": "Goods", "category": "Control Panels", "unit": "Nos", "hsn": "8537", "taxPct": 18, "sellingPrice": 0, "purchasePrice": 0,
+      "description": "Push-button operator panel for fixtures and special machines." },
+
+    { "code": "AU001", "name": "PLC Automation System", "type": "Goods", "category": "PLC, SCADA & HMI", "unit": "Nos", "hsn": "8537", "taxPct": 18, "sellingPrice": 0, "purchasePrice": 0,
+      "description": "PLC-based automation system for industrial machines and plants." },
+    { "code": "AU002", "name": "HMI Operator Panel", "type": "Goods", "category": "PLC, SCADA & HMI", "unit": "Nos", "hsn": "8537", "taxPct": 18, "sellingPrice": 0, "purchasePrice": 0,
+      "description": "HMI touch-screen operator panel with custom screens (set values, timers, counters, manual control, alarms)." },
+    { "code": "AU003", "name": "SCADA System", "type": "Goods", "category": "PLC, SCADA & HMI", "unit": "Nos", "hsn": "8537", "taxPct": 18, "sellingPrice": 0, "purchasePrice": 0,
+      "description": "SCADA monitoring and control system for plant automation." },
+
+    { "code": "FO001", "name": "Industrial Furnace", "type": "Goods", "category": "Furnaces & Ovens", "unit": "Nos", "hsn": "8514", "taxPct": 18, "sellingPrice": 0, "purchasePrice": 0,
+      "description": "Electrically heated industrial furnace with control panel." },
+    { "code": "FO002", "name": "Industrial Oven", "type": "Goods", "category": "Furnaces & Ovens", "unit": "Nos", "hsn": "8514", "taxPct": 18, "sellingPrice": 0, "purchasePrice": 0,
+      "description": "Electrically heated industrial oven with temperature control." },
+
+    { "code": "GP001", "name": "Ammonia Cracker Plant", "type": "Goods", "category": "Gas Plants", "unit": "Nos", "hsn": "8419", "taxPct": 18, "sellingPrice": 0, "purchasePrice": 0,
+      "description": "Ammonia cracker (dissociation) plant with control panel." },
+    { "code": "GP002", "name": "Nitrogen Plant", "type": "Goods", "category": "Gas Plants", "unit": "Nos", "hsn": "8421", "taxPct": 18, "sellingPrice": 0, "purchasePrice": 0,
+      "description": "Nitrogen generation plant with control panel." },
+
+    { "code": "SM001", "name": "Special Purpose Machine (PLC with HMI)", "type": "Goods", "category": "Special Purpose Machines", "unit": "Nos", "hsn": "8479", "taxPct": 18, "sellingPrice": 0, "purchasePrice": 0,
+      "description": "Special purpose machine built to requirement, e.g. multi-station cooling fixture with PLC and HMI." },
+    { "code": "SM002", "name": "Degreasing Plant", "type": "Goods", "category": "Special Purpose Machines", "unit": "Nos", "hsn": "8479", "taxPct": 18, "sellingPrice": 0, "purchasePrice": 0,
+      "description": "Multi-tank degreasing plant with heating and control panel." },
+    { "code": "SM003", "name": "Hot Water Dipping Plant", "type": "Goods", "category": "Special Purpose Machines", "unit": "Nos", "hsn": "8419", "taxPct": 18, "sellingPrice": 0, "purchasePrice": 0,
+      "description": "Hot water dipping plant with PLC control." },
+    { "code": "SM004", "name": "Poultry Egg Incubator", "type": "Goods", "category": "Special Purpose Machines", "unit": "Nos", "hsn": "8436", "taxPct": 5, "sellingPrice": 0, "purchasePrice": 0,
+      "description": "Commercial poultry egg incubator with automatic temperature control." },
+
+    { "code": "IN001", "name": "Dew Point Meter Panel", "type": "Goods", "category": "Instruments", "unit": "Nos", "hsn": "9025", "taxPct": 18, "sellingPrice": 0, "purchasePrice": 0,
+      "description": "Dew point meter in a wall-mounted panel with display, sensor line and selector switches." },
+
+    { "code": "HT001", "name": "Industrial Heater", "type": "Goods", "category": "Heaters & Thermocouples", "unit": "Nos", "hsn": "8516", "taxPct": 18, "sellingPrice": 0, "purchasePrice": 0,
+      "description": "Industrial heating element for furnaces, ovens and process heating." },
+    { "code": "HT002", "name": "Water Heater (Immersion)", "type": "Goods", "category": "Heaters & Thermocouples", "unit": "Nos", "hsn": "8516", "taxPct": 18, "sellingPrice": 0, "purchasePrice": 0,
+      "description": "Immersion water heater with flange mounting." },
+    { "code": "HT003", "name": "Thermocouple", "type": "Goods", "category": "Heaters & Thermocouples", "unit": "Nos", "hsn": "9025", "taxPct": 18, "sellingPrice": 0, "purchasePrice": 0,
+      "description": "Thermocouple temperature sensor." },
+
+    { "code": "SV001", "name": "Machine Commissioning", "type": "Service", "category": "Services", "unit": "Job", "hsn": "9987", "taxPct": 18, "sellingPrice": 0, "purchasePrice": 0,
+      "description": "Installation and commissioning of machines and control panels at the customer's site." },
+    { "code": "SV002", "name": "Cable Tray Fixing & Laying", "type": "Service", "category": "Services", "unit": "Job", "hsn": "9954", "taxPct": 18, "sellingPrice": 0, "purchasePrice": 0,
+      "description": "Fixing of cable trays and laying of cables." },
+    { "code": "SV003", "name": "PLC / HMI / SCADA Programming", "type": "Service", "category": "Services", "unit": "Job", "hsn": "9983", "taxPct": 18, "sellingPrice": 0, "purchasePrice": 0,
+      "description": "Programming and screen design for PLC, HMI and SCADA systems." }
+  ],
+  "customers": [
+    { "name": "Stanley Engineered Fastening India Pvt. Ltd." },
+    { "name": "Fluid Therm Technology Pvt. Ltd." },
+    { "name": "Chennai Bhat Metals Pvt. Ltd." },
+    { "name": "Apex Engineering" },
+    { "name": "Gasfi Technology" },
+    { "name": "RD Engineering" },
+    { "name": "V3 Technocraft" },
+    { "name": "Power Control and Automation" },
+    { "name": "Dhanashree Hydraulics and Equipment" }
+  ]
+}
