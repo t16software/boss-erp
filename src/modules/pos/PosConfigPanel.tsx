@@ -294,6 +294,17 @@ export default function PosConfigPanel({ posConfig, tenantId, brandName, cashier
               </Row>
             </Card>
           )}
+          {section === 'shift' && (
+            <Card title="Close shifts automatically" text="A shift left open is closed at this time every day — even if the cashier signed out or closed the browser.">
+              <Row label="Auto-close" hint="The cash is not counted: the shift is marked “closed automatically, not counted” and the closing email says so">
+                <Switch checked={s.autoClose} disabled={ro} onChange={v => set('autoClose', v)}/>
+              </Row>
+              <Row label="Closing time" hint="In the organisation's time zone. A shift opened after this time stays open until the same time next day.">
+                <input className="pcf-input pcf-input--time" type="time" disabled={ro || !s.autoClose} value={s.autoCloseTime}
+                  onChange={e => e.target.value && set('autoCloseTime', e.target.value)}/>
+              </Row>
+            </Card>
+          )}
 
           {section === 'alerts' && (
             <Card title="Shift emails" text="Sent to every Admin (and the addresses below) through Business Control → Email.">

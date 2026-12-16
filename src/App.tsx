@@ -1088,6 +1088,27 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
   const effectiveModule = SHELL_ROUTES.includes(activeModule) || moduleAccess[activeModule] ? activeModule : 'dashboard'
   const effectiveModuleDef = MODULE_REGISTRY.find(m => m.key === effectiveModule) ?? MODULE_REGISTRY[0]
 
+  // While POS is open: pick up shifts closed automatically (POS → Config → Shift & cash) or elsewhere
+  const posSessionsRef = useRef(posCashSessions)
+  posSessionsRef.current = posCashSessions
+  useEffect(() => {
+    if (effectiveModule !== 'pos') return
+    const refresh = () => {
+      api.get<PosCashSession[]>('/pos/sessions').then(all => {
+        const next = coerceSessions(all)
+        const was = posSessionsRef.current
+        const autoClosed = next.filter(s => s.autoClosed && was.some(p => p.id === s.id && p.status === 'Open'))
+        if (autoClosed.length) addToast('info', `${autoClosed.map(s => s.counterName || 'Your').join(', ')} shift was closed automatically — open a new shift to keep billing.`)
+        if (JSON.stringify(next) !== JSON.stringify(was)) setPosCashSessions(next)
+      }).catch(() => {})
+    }
+    const timer = setInterval(refresh, 60_000)
+    window.addEventListener('focus', refresh)
+    return () => { clearInterval(timer); window.removeEventListener('focus', refresh) }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [effectiveModule])
+
+
   // Sidebar shows / hides when switching between the Workspace (or POS / Extensions) and a page.
   // While it slides (~0.3s) a light skeleton stands in for the page, so a heavy page's first render
   // doesn't freeze the animation; the page then mounts and fades in.

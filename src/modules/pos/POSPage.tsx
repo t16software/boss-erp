@@ -528,8 +528,15 @@ export default function POSPage({
       {/* ── Top bar ──────────────────────────────────────────────────────── */}
       <div className="pos-topbar">
         <div className="pos-topbar-left">
-          <ShoppingBag size={18}/>
-          <span className="pos-topbar-title">{brandName}</span>
+          <span className="pos-brand-tile" aria-hidden><ShoppingBag size={18}/></span>
+          <span className="pos-topbar-id">
+            <span className="pos-topbar-title">{brandName}</span>
+            {/* Phones: shift status, cashier and counter in one line under the name */}
+            <span className="pos-m-sub">
+              <i className={`pos-m-dot${hasActiveSession ? ' on' : ''}`} aria-hidden/>
+              <span>{hasActiveSession ? 'Shift open' : 'No shift'} · {cashierName}{selectedCounter ? ` · ${selectedCounter.name}` : ''}</span>
+            </span>
+          </span>
           <span className="pos-topbar-cashier">Cashier: <b>{cashierName}</b></span>
           {selectedCounter && (
             <span className="pos-topbar-counter" title="Active counter">
@@ -550,7 +557,8 @@ export default function POSPage({
               ['config', <Settings size={14}/>, 'Config'],
               ['shortcuts', <Keyboard size={14}/>, 'Shortcuts'],
             ] as [View, React.ReactNode, string][]).map(([v, icon, label]) => (
-              <button key={v} className={`pos-nav-btn${view === v ? ' active' : ''}`} onClick={() => setView(v)} title={label}>
+              <button key={v} className={`pos-nav-btn pos-nav-btn--${v}${view === v ? ' active' : ''}`} onClick={() => setView(v)} title={label}
+                aria-current={view === v ? 'page' : undefined}>
                 {icon}<span>{label}</span>
               </button>
             ))}
@@ -576,7 +584,8 @@ export default function POSPage({
             }}
           >
             <IndianRupee size={13}/>
-            {hasActiveSession ? 'Close Cash' : 'Open Cash'}
+            <span className="pos-cash-label">{hasActiveSession ? 'Close Cash' : 'Open Cash'}</span>
+            <span className="pos-cash-short" aria-hidden>{hasActiveSession ? 'Close' : 'Open'}</span>
           </button>
           <button type="button" className="pos-theme-btn" onClick={toggleTheme}
             title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'} aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}>
@@ -1031,13 +1040,16 @@ export default function POSPage({
                 )}
                 {[...cashSessions].filter(s => s.tenantId === tenantId).reverse().map(s => (
                   <tr key={s.id}>
-                    <td><span className={`pos-status-badge pos-status-${s.status.toLowerCase()}`}>{s.status}</span></td>
+                    <td>
+                      <span className={`pos-status-badge pos-status-${s.status.toLowerCase()}`}>{s.status}</span>
+                      {s.autoClosed && <span className="pos-auto-tag" title="Closed automatically at the closing time — the cash was not counted">Auto</span>}
+                    </td>
                     <td>{s.counterName ?? '—'}</td>
                     <td>{s.cashierName}</td>
                     <td>{fmtDate(s.openedAt)}</td>
                     <td>{s.closedAt ? fmtDate(s.closedAt) : '—'}</td>
                     <td className="pos-td-right"><Rs n={s.openingBalance}/></td>
-                    <td className="pos-td-right">{s.status === 'Closed' && s.closingBalance !== undefined ? <Rs n={s.closingBalance}/> : '—'}</td>
+                    <td className="pos-td-right">{s.status === 'Closed' && s.closingBalance !== undefined ? <Rs n={s.closingBalance}/> : s.autoClosed ? <span className="pos-not-counted">Not counted</span> : '—'}</td>
                     <td className="pos-td-right">{s.status === 'Closed' && s.expectedBalance !== undefined ? <Rs n={s.expectedBalance ?? 0}/> : '—'}</td>
                     <td className={`pos-td-right pos-cfg-diff${(s.difference ?? 0) < 0 ? ' neg' : (s.difference ?? 0) > 0 ? ' pos' : ''}`}>
                       {s.status === 'Closed' && s.difference !== undefined

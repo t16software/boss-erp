@@ -250,6 +250,8 @@ export type PosCashSession = {
   openedAt: string; openingBalance: number
   closedAt?: string; closingBalance?: number; expectedBalance?: number
   difference?: number; notes?: string; status: 'Open' | 'Closed'
+  /** Closed by POS auto-close — the cash was not counted */
+  autoClosed?: boolean
 }
 
 /** POS → Config settings — defaults and rules in src/services/posSettings.ts (server: lib/posSettings.ts) */
@@ -280,6 +282,9 @@ export type PosSettings = {
   emailOnOpen: boolean
   emailOnClose: boolean
   extraEmails: string[]
+  /** Close every open shift at autoCloseTime (HH:MM, organisation time zone), even with nobody signed in */
+  autoClose: boolean
+  autoCloseTime: string
 }
 
 export type PosConfig = {

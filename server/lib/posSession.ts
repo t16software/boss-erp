@@ -23,6 +23,8 @@ export type SessionRow = {
   id: number; cashier_id: number | null; cashier_name: string | null; counter_name: string | null; branch_code: string | null
   opened_at: string; closed_at: string | null; opening_balance: number; closing_balance: number | null
   expected_balance: number | null; difference: number | null; notes: string | null; status: string
+  /** Closed by the auto-close job — the cash was not counted */
+  auto_closed?: boolean
 }
 export type SessionBill = {
   order_no: string; date: string; customer_name: string | null; payment_method: string
@@ -137,17 +139,21 @@ export async function notifyPosSession(tenantId: number, sessionId: number, kind
     } else {
       const bills = await sessionBills(pool, tenantId, s)
       const sum = summarise(s, bills)
-      const diff = r2(Number(s.closing_balance) - sum.expected)
-      subject = `POS register closed — ${counter} · ${sum.paid.length} bill${sum.paid.length === 1 ? '' : 's'} · ${inr(sum.total)}`
-      headline = `<b>${esc(s.cashier_name || 'The cashier')}</b> closed the <b>${esc(counter)}</b> register. The full summary with every bill is attached.`
+      // Auto-closed (POS → Config → Shift & cash): nobody counted the drawer — no difference to show
+      const counted = s.closing_balance !== null && s.closing_balance !== undefined
+      const diff = counted ? r2(Number(s.closing_balance) - sum.expected) : null
+      subject = `POS register ${s.auto_closed ? 'closed automatically' : 'closed'} — ${counter} · ${sum.paid.length} bill${sum.paid.length === 1 ? '' : 's'} · ${inr(sum.total)}`
+      headline = s.auto_closed
+        ? `The <b>${esc(counter)}</b> register (${esc(s.cashier_name || 'cashier')}) was still open and was <b>closed automatically</b> at ${esc(time(s.closed_at ?? new Date().toISOString()))}. <b>The cash was not counted</b> — count the drawer and note it. The full summary with every bill is attached.`
+        : `<b>${esc(s.cashier_name || 'The cashier')}</b> closed the <b>${esc(counter)}</b> register. The full summary with every bill is attached.`
       details.push(
         row('Closed', esc(when(s.closed_at))),
         row('Bills', String(sum.paid.length) + (sum.voided.length ? ` (+ ${sum.voided.length} voided)` : '')),
         ...Object.entries(sum.byMethod).map(([k, v]) => row(`${k} sales`, esc(inr(v)))),
         row('Total sales', esc(inr(sum.total)), true),
         row('Expected cash', esc(inr(sum.expected))),
-        row('Counted cash', esc(inr(s.closing_balance)), true),
-        row('Difference', `<span style="color:${diff < 0 ? '#dc2626' : diff > 0 ? '#d97706' : '#16a34a'};font-weight:700">${diff > 0 ? '+' : diff < 0 ? '−' : ''}${esc(inr(Math.abs(diff)))} ${diff < 0 ? 'short' : diff > 0 ? 'over' : 'exact'}</span>`),
+        row('Counted cash', diff === null ? '<span style="color:#b45309;font-weight:700">Not counted</span>' : esc(inr(s.closing_balance)), true),
+        ...(diff === null ? [] : [row('Difference', `<span style="color:${diff < 0 ? '#dc2626' : diff > 0 ? '#d97706' : '#16a34a'};font-weight:700">${diff > 0 ? '+' : diff < 0 ? '−' : ''}${esc(inr(Math.abs(diff)))} ${diff < 0 ? 'short' : diff > 0 ? 'over' : 'exact'}</span>`)]),
       )
       if (s.notes) details.push(row('Notes', esc(s.notes)))
       const html = closingReportHtml({ org, colour, counter, s, sum, diff, when, time })
@@ -189,7 +195,7 @@ export async function notifyPosSession(tenantId: number, sessionId: number, kind
 
 /** The closing report (A4): shift details, sales by payment method, cash count, every bill */
 export function closingReportHtml(o: {
-  org: string; colour: string; counter: string; s: SessionRow; sum: ReturnType<typeof summarise>; diff: number
+  org: string; colour: string; counter: string; s: SessionRow; sum: ReturnType<typeof summarise>; diff: number | null
   when: (d: string | null) => string; time: (d: string) => string
 }): string {
   const { s, sum } = o
@@ -228,8 +234,9 @@ export function closingReportHtml(o: {
     </table></div>
     <div class="box"><h3>Cash count</h3><table class="kv">
       ${kv('Opening cash', esc(inr(s.opening_balance)))}${kv('Cash sales', esc(inr(sum.byMethod.Cash ?? 0)))}${kv('Expected', esc(inr(sum.expected)))}
-      ${kv('Counted', esc(inr(s.closing_balance)), 'b')}
-      ${kv('Difference', `${o.diff > 0 ? '+' : o.diff < 0 ? '−' : ''}${esc(inr(Math.abs(o.diff)))} ${o.diff < 0 ? 'short' : o.diff > 0 ? 'over' : 'exact'}`)}
+      ${o.diff === null
+        ? kv('Counted', 'Not counted (closed automatically)', 'b')
+        : kv('Counted', esc(inr(s.closing_balance)), 'b') + kv('Difference', `${o.diff > 0 ? '+' : o.diff < 0 ? '−' : ''}${esc(inr(Math.abs(o.diff)))} ${o.diff < 0 ? 'short' : o.diff > 0 ? 'over' : 'exact'}`)}
     </table></div>
   </div>
   ${s.notes ? `<p><b>Notes:</b> ${esc(s.notes)}</p>` : ''}

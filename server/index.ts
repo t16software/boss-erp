@@ -37,6 +37,7 @@ import whatsappRouter     from './routes/whatsapp.js'
 import waWebhookRouter    from './routes/waWebhook.js'
 import { startWhatsAppJobs } from './lib/whatsapp/jobs.js'
 import { startEcomJobs }  from './lib/ecom/jobs.js'
+import { startPosAutoClose } from './lib/posAutoClose.js'
 import mailRouter         from './routes/mail.js'
 import reportsRouter      from './routes/reports.js'
 import crmRouter          from './routes/crm.js'
@@ -258,6 +259,7 @@ app.listen(PORT, () => {
     : '! APP_BASE_DOMAIN is not set — organisation addresses use <subdomain>.localhost (development only)')
   startEcomJobs()
   startWhatsAppJobs()
+  startPosAutoClose()
 })
 
 // ── Prevent unhandled errors from crashing the process ─────────────────────────

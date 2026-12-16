@@ -501,3 +501,16 @@
   .pos-shell.pos-dark .pos-cart-table tr { border-bottom: 1px solid var(--border); }
   .pos-shell.pos-dark .pos-cart-table tbody td { border: 0; background: transparent; }
 }
+.pos-shell.pos-dark .pos-auto-tag { border-radius: 999px; background: #33290f; color: #fbbf24; }
+.pos-shell.pos-dark .pos-not-counted { color: #fbbf24; }
+@media (max-width: 760px) {
+  .pos-shell.pos-dark .pos-brand-tile { border-radius: 11px; background: var(--bp); color: #fff; box-shadow: 0 6px 14px -8px color-mix(in srgb, var(--bp) 80%, transparent); }
+  .pos-shell.pos-dark .pos-m-sub { color: var(--text-muted); }
+  .pos-shell.pos-dark .pos-m-dot { border-radius: 50%; background: #f59e0b; box-shadow: 0 0 0 3px #35425a; }
+  .pos-shell.pos-dark .pos-m-dot.on { background: #16a34a; box-shadow: 0 0 0 3px #35425a; }
+  .pos-shell.pos-dark .pos-cash-session-btn { border-radius: 10px; }
+  .pos-shell.pos-dark .pos-theme-btn,
+  .pos-shell.pos-dark .pos-exit-btn { border-radius: 10px; }
+  .pos-shell.pos-dark .pos-nav { border-radius: 12px; }
+  .pos-shell.pos-dark .pos-nav .pos-nav-btn { border-radius: 9px; }
+}

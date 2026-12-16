@@ -40,6 +40,9 @@ export type PosSettings = {
   emailOnClose: boolean
   /** Extra addresses for the shift emails, besides the Admins */
   extraEmails: string[]
+  /** Close every open shift at autoCloseTime (HH:MM, organisation time zone) — lib/posAutoClose.ts */
+  autoClose: boolean
+  autoCloseTime: string
 }
 
 export const POS_SETTINGS_DEFAULTS: PosSettings = {
@@ -47,6 +50,7 @@ export const POS_SETTINGS_DEFAULTS: PosSettings = {
   defaultTheme: 'light', gridDensity: 'comfortable', showStock: true, showProductCode: true, hideOutOfStock: false, beepOnAdd: false,
   paperWidth: '80mm', showStoreName: true, headerText: '', showCashier: true, showCustomer: true, showTaxBreakup: true, showBarcode: true, autoPrint: false,
   blindClose: false, varianceLimit: 0, emailOnOpen: true, emailOnClose: true, extraEmails: [],
+  autoClose: false, autoCloseTime: '23:00',
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -89,6 +93,8 @@ export function cleanPosSettings(raw: unknown): PosSettings {
     extraEmails: Array.isArray(r.extraEmails)
       ? [...new Set(r.extraEmails.map(e => String(e).trim().toLowerCase()).filter(e => EMAIL_RE.test(e)))].slice(0, 5)
       : d.extraEmails,
+    autoClose: bool(r.autoClose, d.autoClose),
+    autoCloseTime: typeof r.autoCloseTime === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(r.autoCloseTime) ? r.autoCloseTime : d.autoCloseTime,
   }
 }
 
