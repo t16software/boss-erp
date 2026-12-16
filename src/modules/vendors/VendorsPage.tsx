@@ -368,7 +368,7 @@ export default function VendorsPage({ vendors, groups, onUpdate, onGroupsUpdate,
             <div className="coa-modal" style={{ width: 'min(560px,95vw)' }} onClick={e => e.stopPropagation()}>
               <div className="coa-modal-header">
                 <h4 className="coa-form-title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <span style={{ width: 30, height: 30, borderRadius: '50%', background: 'color-mix(in srgb, var(--bp) 12%, transparent)', color: 'var(--bp)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: '0.85rem', flexShrink: 0 }}>
+                  <span style={{ width: 30, height: 30, borderRadius: '50%', background: 'rgba(255,255,255,0.22)', color: '#fff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: '0.85rem', flexShrink: 0 }}>
                     {v.name.charAt(0).toUpperCase()}
                   </span>
                   {v.name}

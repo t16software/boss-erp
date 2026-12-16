@@ -5,8 +5,8 @@
     "name": "Sri Balaji Enterprises",
     "address": "No. 38, East Jones Road, Saidapet, Chennai - 600015, Tamil Nadu",
     "phone": "7299888729, 9941764959",
-    "email": "nagarathinamr8@gmail.com",
-    "gstNo": "33APGPR2914B1ZB"
+    "email": "kavijanak518@gmail.com",
+    "gstNo": ""
   },
   "branches": [
     {
@@ -19,8 +19,8 @@
   ],
   "users": [
     {
-      "name": "Nagarathinam R",
-      "email": "nagarathinamr8@gmail.com",
+      "name": "Kaviyarasu R",
+      "email": "kavijanak518@gmail.com",
       "role": "Admin",
       "branch": "SDPT",
       "status": "Active"
@@ -3454,7 +3454,7 @@
       "phone": "9841296659, 9094822000",
       "email": "rjelectronics1974@gmail.com",
       "address": "D.No. 5C, Plot No. 1A, Kalaimagal Nagar, 1st Main Road, Ekkatuthangal, Chennai - 600032, Tamil Nadu",
-      "gstNo": "33ALCPF8875P1ZA",
+      "gstNo": "33ALCPR8756P1ZA",
       "status": "Active"
     },
     {
@@ -3484,7 +3484,7 @@
       "phone": "9841032698, 7299018585",
       "email": "sriprakashtyres@yahoo.co.in",
       "address": "Plot No. 249, English Electric Nagar, Zamin Pallavaram, Chennai - 600117, Tamil Nadu",
-      "gstNo": "33AATFS4439F1ZZ",
+      "gstNo": "33AATFS4439E1ZZ",
       "status": "Active"
     },
     {

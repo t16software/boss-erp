@@ -217,6 +217,9 @@ app.use((_req, res) => {
 app.use((err: Error & { status?: number; code?: string; detail?: string }, req: express.Request, res: express.Response, _next: express.NextFunction) => {
   // A browser on a site that isn't allowed (CORS) — the caller's problem, not a server fault
   if (err.message === 'Not allowed by CORS') { res.status(403).json({ error: 'This site is not allowed to call the API.' }); return }
+  if ((err as { type?: string }).type === 'entity.too.large') {
+    res.status(413).json({ error: 'That is too large to save — use a smaller image (a logo under 500 KB) and try again.' }); return
+  }
   console.error('[API ERROR]', err.message)
   // Deliberate client errors (business rules, validation) carry a 4xx status
   if (err.status && err.status >= 400 && err.status < 500) {

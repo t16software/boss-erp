@@ -5,7 +5,7 @@ import type { AppUser } from '../../types'
 import { api, setToken } from '../../services/api'
 import { fetchLook } from '../../services/lookCache'
 import { DEMO_CREDENTIALS, USERS } from '../../services/store'
-import { loadHostBranding, platformUrl, type HostBranding } from '../../services/branding'
+import { loadHostBranding, storedHostBranding, platformUrl, type HostBranding } from '../../services/branding'
 
 type Props = {
   onLogin:  (user: AppUser) => void
@@ -18,16 +18,22 @@ export default function LoginPage({ onLogin, onSignup }: Props) {
   const [error, setError]       = useState('')
   const [loading, setLoading]   = useState(false)
   const [showPwd, setShowPwd]   = useState(false)
-  // Which organisation this address belongs to (acme.<domain>) — its logo, name and colour
-  const [brand, setBrand]       = useState<HostBranding | null>(null)
+  // Which organisation this address belongs to (acme.<domain>) — its logo, name and colour.
+  // Until that is known nothing platform-branded is shown (no BOSS logo, no sign-up), so an
+  // organisation's address never flashes the defaults; a repeat visit opens branded at once.
+  const [brand, setBrand]       = useState<HostBranding | null>(storedHostBranding)
   useEffect(() => {
     loadHostBranding().then(b => {
       setBrand(b)
       if (b.tenant) document.title = `${b.tenant.name} — Sign in`
     })
   }, [])
+  const resolved = brand !== null
   const org = brand?.tenant ?? null
   const blocked = !!brand?.unknown || !!org?.suspended
+  // The organisation's colours drive the button, links and focus rings
+  const orgStyle = org ? { '--lp-primary': org.primaryColor || '#2f55e6', '--lp-accent': org.accentColor || org.primaryColor || '#2f55e6' } as CSSProperties : undefined
+  const initials = org ? (org.logoText || org.name).slice(0, 2).toUpperCase() : ''
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
@@ -79,9 +85,9 @@ export default function LoginPage({ onLogin, onSignup }: Props) {
   }
 
   return (
-    <div className="lp-shell lp-shell--brand">
+    <div className={`lp-shell lp-shell--brand${org ? ' lp-shell--org' : ''}${resolved ? '' : ' lp-shell--pending'}`} style={orgStyle}>
 
-      {/* ── Left brand panel: light, so the full-colour logo stands out ── */}
+      {/* ── Left brand panel: BOSS — the same on every address (the form on the right is the organisation's) ── */}
       <div className="lpx-left">
         <div className="lpx-rings" aria-hidden="true"><span /><span /><span /><span /></div>
         <div className="lpx-glow" aria-hidden="true" />
@@ -138,16 +144,14 @@ export default function LoginPage({ onLogin, onSignup }: Props) {
         <div className="lp-form-box">
 
           <div className="lp-form-header lpx-form-header">
-            {org ? (
+            {!resolved ? <span className="lpx-mark-pending" aria-hidden="true" /> : org ? (
               org.logoUrl
                 ? <img src={org.logoUrl} className="lpx-org-logo" alt={org.name} />
-                : <span className="lpx-org-initials" style={{ '--org': org.primaryColor || '#2f55e6' } as CSSProperties}>
-                    {(org.logoText || org.name).slice(0, 2).toUpperCase()}
-                  </span>
+                : <span className="lpx-org-initials" style={{ '--org': org.primaryColor || '#2f55e6' } as CSSProperties}>{initials}</span>
             ) : (
               <img src="/brand/boss-mark.png" className="lpx-form-mark" alt="" aria-hidden="true" />
             )}
-            <h2 className="lp-form-title">{org ? org.name : 'Welcome back'}</h2>
+            <h2 className="lp-form-title">{org ? org.name : resolved ? 'Welcome back' : 'Sign in'}</h2>
             <p className="lp-form-sub">{org ? 'Welcome back — sign in to your workspace' : 'Sign in to continue to your workspace'}</p>
           </div>
 
@@ -219,10 +223,10 @@ export default function LoginPage({ onLogin, onSignup }: Props) {
             </button>
           </form>
 
-          <p className="lpx-secure"><Lock size={12}/> {org ? <>Secured by <b className="lpx-powered">BOSS</b></> : "Your organisation's data is kept in its own private database"}</p>
+          <p className="lpx-secure"><Lock size={12}/> {org ? <>Secured by <b className="lpx-powered">BOSS</b></> : resolved ? "Your organisation's data is kept in its own private database" : 'Secure sign-in'}</p>
         </div>
 
-        {onSignup && !org && !brand?.unknown && (
+        {onSignup && resolved && !org && !brand?.unknown && (
           <div className="lp-signup-row">
             <span>Don't have an account?</span>
             <button className="lp-signup-link" onClick={onSignup}>Get started free →</button>

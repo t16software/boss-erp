@@ -356,8 +356,8 @@ export function AppTopbar() {
       <div className="coa-modal-overlay">
         <div className="coa-modal logout-confirm-dialog" style={{ width: 'min(380px, 94vw)' }} onClick={e => e.stopPropagation()}>
           <div className="coa-modal-header">
-            <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 700, fontSize: '0.95rem', color: '#0f172a' }}>
-              <LogOut size={16} style={{ color: 'var(--bp, #025864)' }} /> Confirm Logout
+            <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 700, fontSize: '0.95rem' }}>
+              <LogOut size={16} /> Confirm Logout
             </span>
           </div>
           <div className="coa-modal-body" style={{ padding: '1.25rem', color: '#475569', fontSize: '0.9rem' }}>

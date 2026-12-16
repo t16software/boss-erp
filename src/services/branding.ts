@@ -22,10 +22,17 @@ export type HostBranding = {
 }
 
 let cached: Promise<HostBranding> | null = null
+const storeKey = () => `boss.brand.${window.location.host}`
+
+/** This address's branding from the last visit (shown at once, then refreshed) — null the first time */
+export function storedHostBranding(): HostBranding | null {
+  try { const v = localStorage.getItem(storeKey()); return v ? JSON.parse(v) as HostBranding : null } catch { return null }
+}
 
 export function loadHostBranding(): Promise<HostBranding> {
   cached ??= api.get<HostBranding>(`/branding?host=${encodeURIComponent(window.location.host)}`)
-    .catch(() => ({ baseDomain: null, tenant: null }))
+    .then(b => { try { localStorage.setItem(storeKey(), JSON.stringify(b)) } catch { /* private mode */ } return b })
+    .catch(() => storedHostBranding() ?? { baseDomain: null, tenant: null })
   return cached
 }
 

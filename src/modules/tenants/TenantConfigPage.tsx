@@ -7,6 +7,7 @@ import {
 import type { AppTheme, ModuleKey, Tenant } from '../../types'
 import * as TenantService from '../../services/tenant.service'
 import { THEME_PRESETS } from '../../services/themes'
+import { readLogo, LOGO_SHAPE_HINT } from '../../services/logo'
 import { api } from '../../services/api'
 import { useFieldErrors, FieldError, GST_RE } from '../shared/fieldErrors'
 import { loadHostBranding } from '../../services/branding'
@@ -104,6 +105,9 @@ export default function TenantConfigPage({
   const [logoText,  setLogoText]        = useState(initTheme.logoText  ?? '')
   const [brandName, setBrandName]       = useState(initTheme.brandName ?? '')
   const activePreset = THEME_PRESETS.find(p => p.theme.primaryColor === theme.primaryColor)
+  const [logoError, setLogoError] = useState('')
+  // A preset / colour change only changes colours — the logo, its text and the brand name stay
+  const withColours = (colours: AppTheme) => setTheme(t => ({ ...colours, logoUrl: t.logoUrl, logoText: t.logoText, brandName: t.brandName }))
 
   const saveBranding = () => {
     const finalTheme: AppTheme = brandMode === 'icon'
@@ -333,16 +337,19 @@ export default function TenantConfigPage({
                     <input type="file" accept="image/*" style={{ display: 'none' }}
                       onChange={e => {
                         const file = e.target.files?.[0]
-                        if (!file) return
-                        const reader = new FileReader()
-                        reader.onload = ev => setTheme(p => ({ ...p, logoUrl: ev.target?.result as string }))
-                        reader.readAsDataURL(file)
                         e.target.value = ''
+                        if (!file) return
+                        setLogoError('')
+                        // Checked and scaled down (≤ 512 px, under 500 KB) — a raw photo-size file is too large to save
+                        readLogo(file)
+                          .then(url => setTheme(p => ({ ...p, logoUrl: url })))
+                          .catch((err: unknown) => setLogoError(err instanceof Error ? err.message : 'Could not use that image'))
                       }}
                     />
                     {theme.logoUrl ? <><RefreshCw size={13} /> Replace Logo</> : <><Upload size={13} /> Upload Logo</>}
                   </label>
-                  <p className="cfg-logo-hint">PNG, SVG or JPG · Transparent background recommended</p>
+                  <p className="cfg-logo-hint">{LOGO_SHAPE_HINT} · Transparent background recommended</p>
+                  {logoError && <p className="cfg-logo-hint" style={{ color: '#dc2626' }} role="alert">{logoError}</p>}
                 </div>
               )}
 
@@ -367,7 +374,7 @@ export default function TenantConfigPage({
                 <button className="cfg-theme-apply-btn"
                   onClick={() => {
                     const base = THEME_PRESETS.find(p => p.theme.primaryColor === customPrimary)?.theme ?? theme
-                    setTheme({ ...base, primaryColor: customPrimary, accentColor: customAccent })
+                    withColours({ ...base, primaryColor: customPrimary, accentColor: customAccent })
                   }}
                 >Apply Colors</button>
               </div>
@@ -381,7 +388,7 @@ export default function TenantConfigPage({
                     className={`cfg-theme-swatch${activePreset?.name === p.name ? ' active' : ''}`}
                     style={{ '--swatch': p.theme.primaryColor } as React.CSSProperties}
                     onClick={() => {
-                      setTheme(p.theme)
+                      withColours(p.theme)
                       setCustomPrimary(p.theme.primaryColor)
                       setCustomAccent(p.theme.accentColor)
                     }}

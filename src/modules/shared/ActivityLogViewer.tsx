@@ -88,7 +88,7 @@ export default function ActivityLogViewer({ docType, docId, docNo, onClose }: Pr
       <div className="coa-modal" style={{ width: 'min(560px,95vw)' }} onClick={e => e.stopPropagation()}>
         <div className="coa-modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <Clock size={16} style={{ color: '#7c3aed' }}/>
+            <Clock size={16}/>
             <span style={{ fontWeight: 700, fontSize: '0.9rem', color: '#fff' }}>
               Activity Log — {docNo}
             </span>

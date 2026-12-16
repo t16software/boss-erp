@@ -529,7 +529,7 @@ export default function TenantsPage({ tenants, onUpdate, onReload, canWrite, onE
           <div className="coa-modal" style={{ width: 'min(420px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <span className="coa-form-title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <PauseCircle size={16} style={{ color: '#f59e0b' }} /> Suspend Tenant
+                <PauseCircle size={16} /> Suspend Tenant
               </span>
               <button className="coa-modal-close" onClick={() => setSuspendTarget(null)}><X size={16} /></button>
             </div>

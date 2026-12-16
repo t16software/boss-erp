@@ -277,7 +277,7 @@ export default function ConfigPage({ config, onChange, featureFlags, onToggleFla
                 className={`cfg-theme-swatch${activePreset?.name === p.name ? ' active' : ''}`}
                 style={{ '--swatch': p.theme.primaryColor } as React.CSSProperties}
                 onClick={() => {
-                  onChange({ ...config, theme: p.theme })
+                  onChange({ ...config, theme: { ...p.theme, logoUrl: config.theme.logoUrl, logoText: config.theme.logoText, brandName: config.theme.brandName } })
                   setCustomPrimary(p.theme.primaryColor)
                   setCustomAccent(p.theme.accentColor)
                 }}
