@@ -17,6 +17,8 @@ export interface AuthPayload {
   /** Set per request by authenticate: the user's own branch, and the branch the request is limited to ('' = all) */
   branchCode?: string
   branchScope?: string
+  /** Platform support session: the Super Admin (platform user) working in this organisation as its Admin */
+  support?: { userId: number; name: string; email: string; tenantName?: string }
 }
 
 /** Roles that work across every branch; everyone else only sees their own branch's records */
@@ -36,9 +38,11 @@ if (!JWT_SECRET) throw new Error('JWT_SECRET environment variable is required')
 const JWT_EXPIRES = process.env.JWT_EXPIRES_IN ?? '8h'
 
 /** Issue a session token. A user still on a temporary password gets a restricted one. */
-export function signToken(user: { id: number; tenantId: number; name: string; role: string; email: string; mustChangePassword?: boolean }): string {
+export function signToken(user: { id: number; tenantId: number; name: string; role: string; email: string; mustChangePassword?: boolean },
+  support?: AuthPayload['support']): string {
   const payload: AuthPayload = { userId: user.id, tenantId: user.tenantId, name: user.name, role: user.role, email: user.email }
   if (user.mustChangePassword) payload.pwdChange = true
+  if (support) payload.support = support
   return jwt.sign(payload, JWT_SECRET as string, { expiresIn: JWT_EXPIRES } as jwt.SignOptions)
 }
 
@@ -66,7 +70,7 @@ export function authenticate(req: Request, res: Response, next: NextFunction): v
   // A suspended organisation, or a user whose sign-in was turned off, is signed out at once
   // (not only at the next login). Checked against the database at most every ACCESS_TTL_MS.
   const user = req.user
-  hasAccess(user.tenantId, user.userId).then(access => {
+  hasAccess(user.tenantId, user.userId, user.support).then(access => {
     if (!access.ok) { res.status(401).json({ error: 'Your access has been turned off. Contact your administrator.', code: 'ACCESS_REVOKED' }); return }
     const scope = branchScopeFor(user.role, access, req.headers['x-branch'])
     user.branchCode = access.branch
@@ -101,13 +105,28 @@ const accessCache = new Map<string, { access: Access; at: number }>()
 /** Forget cached access decisions (after suspending an organisation or changing a user's status) */
 export function forgetAccessCache() { accessCache.clear() }
 
-async function hasAccess(tenantId: number, userId: number): Promise<Access> {
-  const key = `${tenantId}:${userId}`
+async function hasAccess(tenantId: number, userId: number, support?: AuthPayload['support']): Promise<Access> {
+  const key = `${tenantId}:${userId}${support ? `:s${support.userId}` : ''}`
   const hit = accessCache.get(key)
   if (hit && Date.now() - hit.at < ACCESS_TTL_MS) return hit.access
   let ok = true
   let branch = '', branches: string[] = []
   try {
+    // Support session: the Super Admin's own platform account must still be active; the organisation's
+    // support user is deliberately "Inactive" (can't sign in by itself), and a suspended organisation
+    // can still be entered to put it right
+    if (support) {
+      const { rows: [sa] } = await masterPool.query<{ role: string; status: string }>(
+        'SELECT role, status FROM app_users WHERE id = $1 AND tenant_id = $2', [support.userId, PLATFORM_TENANT_ID])
+      ok = sa?.role === 'Super Admin' && sa.status === 'Active'
+      if (ok) {
+        const { rows } = await poolForTenant(tenantId).query<{ code: string; is_main: boolean }>('SELECT code, is_main FROM branches WHERE tenant_id = $1', [tenantId])
+        branches = rows.map(r => r.code); branch = rows.find(r => r.is_main)?.code ?? rows[0]?.code ?? ''
+      }
+      const access = { ok, branch, branches }
+      accessCache.set(key, { access, at: Date.now() })
+      return access
+    }
     if (tenantId !== PLATFORM_TENANT_ID) {
       const { rows } = await masterPool.query<{ status: string }>('SELECT status FROM tenants WHERE id = $1', [tenantId])
       if (rows[0] && rows[0].status !== 'Active') ok = false

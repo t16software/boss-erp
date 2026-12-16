@@ -141,6 +141,7 @@ function coerceSessions(rows: PosCashSession[]): PosCashSession[] {
 }
 
 import { ToastStack } from './modules/shared/ToastStack'
+import SupportBanner from './modules/shared/SupportBanner'
 import GlobalTooltip from './modules/shared/GlobalTooltip'
 import { isModuleAvailable } from './services/moduleAvailability'
 import type { Toast } from './modules/shared/ToastStack'
@@ -260,7 +261,8 @@ function App() {
     try {
       const token = getToken()
       if (token) {
-        const payload = decodeJwt<{ userId: number; tenantId: number; role: string; email: string; name?: string; pwdChange?: boolean; exp: number }>(token)
+        const payload = decodeJwt<{ userId: number; tenantId: number; role: string; email: string; name?: string; pwdChange?: boolean; exp: number
+          support?: { name: string; email: string; tenantName?: string } }>(token)
         if (payload && payload.exp * 1000 > Date.now()) {
           return {
             id:        payload.userId,
@@ -271,6 +273,7 @@ function App() {
             status:    'Active',
             lastLogin: '',
             mustChangePassword: payload.pwdChange === true,
+            ...(payload.support ? { support: payload.support } : {}),
           }
         }
         clearToken()
@@ -366,10 +369,12 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
   // Staff roles use the permissions saved in Business Control → Roles; Super Admin / Admin are fixed
   const userPermissions = useMemo(() => {
     const fixed = ROLE_PERMISSIONS[activeUser.role] ?? []
+    // Super Admin inside an organisation (support session): its Admin, and installs its extensions
+    if (activeUser.support) return [...fixed, 'ext:install' as const]
     if (activeUser.role === 'Super Admin' || activeUser.role === 'Admin') return fixed
     // Built-in staff roles and the organisation's custom roles (Business Control → Roles)
     return roleRecords.find(r => r.name === activeUser.role)?.permissions ?? fixed
-  }, [activeUser.role, roleRecords])
+  }, [activeUser.role, activeUser.support, roleRecords])
   const userCan = (p: Parameters<typeof can>[1]) => userPermissions.includes(p)
 
   const navigate = useNavigate()
@@ -1296,6 +1301,7 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
     <ShellContext.Provider value={shellContextValue}>
     <div className={`app-shell${sidebarHidden ? ' sidebar-hidden' : ''}${isSidebarCollapsed ? ' sidebar-collapsed' : ''}${effectiveModule === 'pos' || pathKey === 'pos' ? ' pos-mode' : ''}${effectiveModule === 'documents' ? ' drive-mode' : ''}${effectiveModule === 'extensions' ? ' extensions-mode' : ''}${workspaceMode && SIDEBAR_TAB_MODULES.includes(effectiveModule) ? ' workspace-mode' : ''}${uiPrefs.showSummary ? '' : ' hide-summaries'}`}>
       <div className={isSidebarOpen ? 'sidebar-overlay show' : 'sidebar-overlay'} onClick={() => setIsSidebarOpen(false)} />
+      <SupportBanner user={activeUser}/>
 
       <div className="app-body">
       <AppSidebar />
@@ -1755,7 +1761,7 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
                 />
           )}/>
 
-          <Route path="/extensions" element={activeUser.role !== 'Super Admin' ? <Navigate to="/" replace/> : (
+          <Route path="/extensions" element={activeUser.role !== 'Super Admin' && !activeUser.support ? <Navigate to="/" replace/> : (
             <ExtensionsPage
               activeUser={activeUser}
               onSuccess={msg => addToast('success', msg)}

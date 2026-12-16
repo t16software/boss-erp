@@ -478,3 +478,26 @@
 .pos-shell.pos-dark .pos-exit-link { border: 0; border-radius: 6px; background: transparent; color: #f87171; }
 .pos-shell.pos-dark button.pos-exit-link:hover:not(:disabled) { background: #3a1d22; color: #f87171; }
 .pos-shell.pos-dark .pos-exit-leave span { color: #7d899e; }
+@media (max-width: 760px) {
+  .pos-shell.pos-dark .pos-right { border: 0; border-radius: 0; box-shadow: none; }
+  .pos-shell.pos-dark .pos-m-orderbar { border: 0; border-radius: 14px; background: var(--bp); color: #fff; box-shadow: 0 10px 24px -10px color-mix(in srgb, var(--bp) 80%, transparent); }
+  .pos-shell.pos-dark button.pos-m-orderbar:hover:not(:disabled) { background: var(--bp-hover); color: #fff; }
+  .pos-shell.pos-dark .pos-m-orderbar.is-empty { background: #475569; box-shadow: none; }
+  .pos-shell.pos-dark button.pos-m-orderbar.is-empty:hover:not(:disabled) { background: #334155; }
+  .pos-shell.pos-dark .pos-m-orderbar-icon { border-radius: 10px; background: rgba(255,255,255,0.018); }
+  .pos-shell.pos-dark .pos-m-orderbar-icon i { border-radius: 999px; background: #151e30; color: color-mix(in srgb, var(--bp) 55%, #ffffff); }
+  .pos-shell.pos-dark .pos-m-orderbar-text .pos-amt { color: inherit; }
+  .pos-shell.pos-dark .pos-m-back { border: 1px solid var(--border); border-radius: 9px; background: var(--surface); color: #d3d9e4; }
+  .pos-shell.pos-dark button.pos-m-back:hover:not(:disabled) { background: var(--bp-tint); color: color-mix(in srgb, var(--bp) 55%, #ffffff); }
+  .pos-shell.pos-dark :is(.pos-pay-modal,
+  .pos-shell.pos-dark .pos-cash-modal,
+  .pos-shell.pos-dark .pos-exit-modal,
+  .pos-shell.pos-dark .pos-held-modal,
+  .pos-shell.pos-dark .pos-addcust-modal,
+  .pos-shell.pos-dark .pos-receipt-modal) { border-radius: 18px 18px 0 0; }
+  .pos-shell.pos-dark .pos-pay-modal-header { border-radius: 18px 18px 0 0; }
+}
+@media (max-width: 1080px) {
+  .pos-shell.pos-dark .pos-cart-table tr { border-bottom: 1px solid var(--border); }
+  .pos-shell.pos-dark .pos-cart-table tbody td { border: 0; background: transparent; }
+}

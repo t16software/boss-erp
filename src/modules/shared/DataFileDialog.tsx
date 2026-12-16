@@ -136,7 +136,7 @@ function DataFileDialog({ title, sections, canImport, onImported, onSuccess, onE
               <h4 className="tcf-box-title"><Upload size={14}/> Import</h4>
               <p className="tcf-hint" style={{ marginTop: 0 }}>
                 Adds new records and updates matching ones — by code (else by name); groups and categories by name. Fields left out
-                keep their value; nothing is deleted{sections.includes('products') ? ' and stock is not changed' : ''}. The whole file is
+                keep their value; nothing is deleted{sections.includes('products') ? '; opening stock is set only for new products — existing stock is not changed' : ''}. The whole file is
                 checked first: one bad row and nothing is saved.
               </p>
               <div className="tcf-actions">

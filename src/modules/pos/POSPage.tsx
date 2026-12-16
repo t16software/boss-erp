@@ -4,7 +4,7 @@ import {
   User, Clock, CheckCircle2, Receipt, ShoppingBag, Tag, Printer,
   BarChart2, Percent, FileText, Barcode,
   Settings, Split, IndianRupee, LayoutDashboard,
-  Maximize2, Minimize2, Monitor, Keyboard, Monitor as CounterIcon, Sun, Moon, AlertTriangle, LogOut,
+  Maximize2, Minimize2, Monitor, Keyboard, Monitor as CounterIcon, Sun, Moon, AlertTriangle, LogOut, ChevronRight, ChevronLeft,
 } from 'lucide-react'
 import { useShell } from '../../contexts/ShellContext'
 import type { Product, ProductCategory, Customer, PosOrder, PosCartItem, PosPaymentMethod, PosConfig, PosCashSession, PosSettings } from '../../types'
@@ -178,6 +178,8 @@ export default function POSPage({
   const [searchQ,          setSearchQ]          = useState('')
   const [activeCat,        setActiveCat]        = useState<number | null>(null)
   const [view,             setView]             = useState<View>(initialView === 'config' ? 'config' : 'pos')
+  // Phones: the register shows one panel at a time — the products, or the order (CSS decides when)
+  const [mobilePane, setMobilePane] = useState<'products' | 'order'>('products')
   // Sidebar "Open Register" / "POS Config" switch the view while the page stays open (same tab)
   const [lastInitial, setLastInitial] = useState(initialView)
   if (lastInitial !== initialView) { setLastInitial(initialView); setView(initialView === 'config' ? 'config' : 'pos') }
@@ -406,6 +408,7 @@ export default function POSPage({
   const removeItem = (productId: number) => setCartItems(prev => prev.filter(i => i.productId !== productId))
 
   const clearCart = () => {
+    setMobilePane('products')
     setCartItems([]); setSelectedCustomerId(null); setAmountTendered('')
     setOrderNote(''); setShowNoteInput(false); setOrderDiscValue('')
     setSplitEnabled(false); setSplitAmt('')
@@ -605,7 +608,7 @@ export default function POSPage({
 
       {/* ════════ REGISTER ════════════════════════════════════════════════ */}
       {view === 'pos' && (
-        <div className="pos-body">
+        <div className={`pos-body pos-pane--${mobilePane}`}>
 
           {/* Left: catalogue */}
           <div className="pos-left">
@@ -673,11 +676,24 @@ export default function POSPage({
                 )
               })}
             </div>
+
+            {/* Phones: the order as a bar at the bottom — tap to open it */}
+            <button type="button" className={`pos-m-orderbar${cartItems.length ? '' : ' is-empty'}`} onClick={() => setMobilePane('order')}>
+              <span className="pos-m-orderbar-icon"><ShoppingBag size={18}/>{cartItems.length > 0 && <i>{cartItems.reduce((n, i) => n + i.qty, 0)}</i>}</span>
+              <span className="pos-m-orderbar-text">
+                <small>{cartItems.length ? `${cartItems.length} item${cartItems.length === 1 ? '' : 's'}` : 'No items yet'}</small>
+                <b><Rs n={grandTotal}/></b>
+              </span>
+              <span className="pos-m-orderbar-go">View order <ChevronRight size={16}/></span>
+            </button>
           </div>
 
           {/* Right: order panel */}
           <div className="pos-right">
             <div className="pos-order-header">
+              <button type="button" className="pos-m-back" onClick={() => setMobilePane('products')} aria-label="Back to products">
+                <ChevronLeft size={18}/>
+              </button>
               <div className="pos-order-title">
                 <span className="pos-order-icon"><Receipt size={15}/></span>
                 <span className="pos-order-title-text">
@@ -783,14 +799,14 @@ export default function POSPage({
                   <tbody>
                     {cartItems.map(item => (
                       <tr key={item.productId}>
-                        <td>
+                        <td className="pos-c-name">
                           <div className="pos-cart-item-name">{item.productName}</div>
                           <div className="pos-cart-item-sub">
                             <Rs n={item.unitPrice} size={11}/> &times; {item.qty} {item.unit}
                             {item.taxPct > 0 && <span className="pos-cart-tax-badge">+{item.taxPct}% tax</span>}
                           </div>
                         </td>
-                        <td>
+                        <td className="pos-c-qty">
                           <div className="pos-qty-ctrl">
                             <button onClick={() => setQty(item.productId, item.qty - 1)}><Minus size={11}/></button>
                             <span>{item.qty}</span>
@@ -798,14 +814,14 @@ export default function POSPage({
                           </div>
                         </td>
                         {discPolicy.posEnabled && (
-                          <td>
-                            <input className="pos-disc-input" type="number" min={0} max={discPolicy.posMaxLinePct} step={0.5}
+                          <td className="pos-c-disc">
+                            <input className="pos-disc-input" type="number" min={0} max={discPolicy.posMaxLinePct} step={0.5} aria-label="Discount %"
                               value={item.discountPct}
                               onChange={e => setDiscount(item.productId, Number(e.target.value))}/>
                           </td>
                         )}
-                        <td className="pos-td-right"><Rs n={item.total}/></td>
-                        <td><button className="pos-remove-btn" onClick={() => removeItem(item.productId)}><Trash2 size={13}/></button></td>
+                        <td className="pos-td-right pos-c-total"><Rs n={item.total}/></td>
+                        <td className="pos-c-del"><button className="pos-remove-btn" onClick={() => removeItem(item.productId)} aria-label={`Remove ${item.productName}`}><Trash2 size={13}/></button></td>
                       </tr>
                     ))}
                   </tbody>

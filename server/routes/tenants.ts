@@ -5,6 +5,7 @@ import { masterPool as pool, poolForTenant, PLATFORM_TENANT_ID } from '../db.js'
 import { sendPasswordResetEmail } from '../lib/mailer.js'
 import { USER_COLS, USER_EMAIL_RE, BCRYPT_ROUNDS, tenantRoles, generatePassword, createTenantUser } from '../lib/tenantUsers.js'
 import { authenticate, requireRole, forgetAccessCache } from '../middleware/auth.js'
+import { startSupportSession } from '../lib/supportSession.js'
 import { toCamel, toSnake } from '../lib/transform.js'
 import { ensureTenantDatabase, dropTenantDatabase, syncTenantRow } from '../lib/tenant-db.js'
 import { checkSubdomain, uniqueSubdomain } from '../lib/subdomain.js'
@@ -316,6 +317,23 @@ router.post('/', requireRole('Super Admin'), async (req, res, next) => {
     }
     next(err)
   }
+})
+
+/**
+ * POST /api/tenants/:id/enter — Super Admin signs in to an organisation and works in it as its Admin
+ * (a platform support session; lib/supportSession.ts). Leave with POST /api/auth/support/exit.
+ */
+router.post('/:id/enter', requireRole('Super Admin'), async (req, res, next) => {
+  try {
+    const me = req.user!
+    if (me.support || me.tenantId !== PLATFORM_TENANT_ID) { res.status(400).json({ error: 'Go back to the platform first.' }); return }
+    const id = Number(req.params.id)
+    if (id === PLATFORM_TENANT_ID) { res.status(400).json({ error: 'This is the platform organisation — you are already in it.' }); return }
+    const t = await tenantRow(id)   // also brings its database up to date
+    if (!t) { res.status(404).json({ error: 'Organisation not found' }); return }
+    const session = await startSupportSession({ id, name: String(t.name ?? '') }, me)
+    res.json({ ...session, tenant: { id, name: t.name } })
+  } catch (err) { next(err) }
 })
 
 /** PUT /api/tenants/:id — Super Admin only */

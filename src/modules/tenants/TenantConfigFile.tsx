@@ -22,7 +22,8 @@ export type ImportSummary = {
   branches: { created: number; updated: number }
   users: { created: number; updated: number; passwords: NewUserPassword[] }
   categories: { created: number; updated: number }
-  products: { created: number; updated: number }
+  /** openingStock: new products given their starting stock; stockSkipped: existing ones left as they are */
+  products: { created: number; updated: number; openingStock?: number; stockSkipped?: number }
   customers: { created: number; updated: number }
   customerGroups?: { created: number; updated: number }
   vendorGroups?: { created: number; updated: number }
@@ -190,7 +191,9 @@ export function summaryText(s: ImportSummary) {
     s.vendorGroups && (s.vendorGroups.created || s.vendorGroups.updated) && `vendor groups: ${changed(s.vendorGroups)}`,
     s.vendors && (s.vendors.created || s.vendors.updated) && `vendors: ${changed(s.vendors)}`,
     (s.categories.created || s.categories.updated) && `categories: ${changed(s.categories)}`,
-    (s.products.created || s.products.updated) && `products: ${changed(s.products)}`,
+    (s.products.created || s.products.updated) && `products: ${changed(s.products)}`
+      + (s.products.openingStock ? ` (opening stock for ${s.products.openingStock})` : '')
+      + (s.products.stockSkipped ? ` — ${s.products.stockSkipped} already existed, their stock not changed` : ''),
     s.templates.length && `templates: ${s.templates.join(', ')}`,
   ].filter(Boolean).join(' · ')
 }
@@ -302,7 +305,7 @@ export function TenantConfigPanel({ tenant, onImported, onSuccess, onError }: {
         Set up or update <b>{tenant.name}</b> from one JSON file: company profile, branches, users, customers and vendors with their
         groups, products with their categories, and document templates. Importing adds what is new and updates what matches —
         branches by code, users by email, customers / vendors / products by code (else by name), groups and categories by name.
-        Fields left out keep their current value; nothing is deleted and stock quantities are not changed. New users get a
+        Fields left out keep their current value; nothing is deleted. Opening stock is set only for products the file creates — existing stock is not changed. New users get a
         temporary password (emailed, shown once here).
       </p>
 

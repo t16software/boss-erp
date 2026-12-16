@@ -35,7 +35,8 @@ export default function LoginPage({ onLogin, onSignup }: Props) {
     setError('')
     setLoading(true)
     try {
-      const res = await api.post<{ token: string; user: { id: number; tenantId: number; name: string; email: string; role: string; mustChangePassword?: boolean } }>(
+      const res = await api.post<{ token: string; user: { id: number; tenantId: number; name: string; email: string; role: string; mustChangePassword?: boolean
+        support?: AppUser['support'] } }>(
         '/auth/login',
         { email: email.trim().toLowerCase(), password, host: window.location.host },
       )
@@ -49,6 +50,8 @@ export default function LoginPage({ onLogin, onSignup }: Props) {
         status:    'Active',
         lastLogin: new Date().toISOString().slice(0, 16),
         mustChangePassword: res.user.mustChangePassword === true,
+        // Super Admin signing in at an organisation's address: a platform support session
+        ...(res.user.support ? { support: res.user.support } : {}),
       }
       // Theme, language and custom wording first, so the app opens already customised
       await fetchLook(res.user.tenantId).catch(() => {})

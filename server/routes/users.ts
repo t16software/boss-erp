@@ -6,6 +6,7 @@ import { authenticate, requireRole, signToken, forgetAccessCache, ALL_BRANCH_ROL
 import { toCamel } from '../lib/transform.js'
 import { sendPasswordResetEmail } from '../lib/mailer.js'
 import { limitUsers } from '../middleware/planLimits.js'
+import { SUPPORT_EMAIL } from '../lib/supportSession.js'
 
 /** Generate a random 8-character alphanumeric password */
 function generatePassword(): string {
@@ -57,7 +58,8 @@ router.get('/', async (req, res, next) => {
       sql = `SELECT ${SAFE_COLS} FROM app_users`
       if (q) { sql += ' WHERE (name ILIKE $1 OR email ILIKE $1)'; params.push(`%${q}%`) }
     } else {
-      sql = `SELECT ${SAFE_COLS} FROM app_users WHERE tenant_id = $1`
+      // The hidden platform support user (lib/supportSession.ts) is not listed
+      sql = `SELECT ${SAFE_COLS} FROM app_users WHERE tenant_id = $1 AND LOWER(email) <> '${SUPPORT_EMAIL}'`
       params.push(tenantId)
       if (q) { sql += ' AND (name ILIKE $2 OR email ILIKE $2)'; params.push(`%${q}%`) }
     }

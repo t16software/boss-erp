@@ -762,7 +762,7 @@ export function AppSidebar() {
       )}
 
       {/* -- Sidebar Footer: Extensions (the marketplace is the platform's — Super Admin only) -- */}
-      {sysConfig.showExtensionsMenu !== false && activeUser?.role === 'Super Admin' && (
+      {sysConfig.showExtensionsMenu !== false && (activeUser?.role === 'Super Admin' || !!activeUser?.support) && (
       <div className="sidebar-footer">
         <button className="sidebar-ext-launch-btn" onClick={() => window.open('/extensions', '_blank', 'noopener')} title={t('common.extensionsMarketplace')}>
           <LayoutGrid size={15} style={{ flexShrink: 0 }}/> <span className="nav-label">{t('common.marketplace')}</span>

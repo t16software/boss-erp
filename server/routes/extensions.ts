@@ -1,10 +1,17 @@
 import { Router } from 'express'
 import pool, { masterPool, PLATFORM_TENANT_ID } from '../db.js'
+import type { RequestHandler } from 'express'
 import { authenticate, requireRole } from '../middleware/auth.js'
 import { toCamel } from '../lib/transform.js'
 
 const router = Router()
 router.use(authenticate)
+
+/** Installing is the platform's: the Super Admin, or the Super Admin signed in to an organisation (support session) */
+const platformInstall: RequestHandler = (req, res, next) => {
+  if (req.user!.role === 'Super Admin' || req.user!.support) { next(); return }
+  res.status(403).json({ error: 'Extensions are installed by the platform administrator.' })
+}
 
 // ─── Extension Installs ──────────────────────────────────────────────────────
 
@@ -20,7 +27,7 @@ router.get('/installs', async (req, res) => {
 
 /** POST /api/extensions/installs — install an extension. The marketplace is hidden from tenants:
  *  only the Super Admin installs (a tenant's modules come from its plan / Organisations → Configure). */
-router.post('/installs', requireRole('Super Admin'), async (req, res) => {
+router.post('/installs', platformInstall, async (req, res) => {
   const tenantId = req.user!.tenantId
   const { key } = req.body as { key: string }
   if (!key?.trim()) { res.status(400).json({ error: 'Extension key is required' }); return }
@@ -42,7 +49,7 @@ router.post('/installs', requireRole('Super Admin'), async (req, res) => {
 })
 
 /** DELETE /api/extensions/installs/:key — uninstall an extension */
-router.delete('/installs/:key', requireRole('Super Admin'), async (req, res) => {
+router.delete('/installs/:key', platformInstall, async (req, res) => {
   const tenantId = req.user!.tenantId
   await pool.query(
     'DELETE FROM extension_installs WHERE tenant_id = $1 AND key = $2',

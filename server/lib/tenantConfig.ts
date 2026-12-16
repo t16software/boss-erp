@@ -9,7 +9,11 @@
  *     "branches":          [ { code, name, currency, status, main } ]   (main: true = the main branch)
  *     "users":             [ { name, email, role: Admin|Finance Manager|Branch Accountant|Auditor, branch, status } ]
  *     "productCategories": [ { name, color } ],
- *     "products":          [ { code, name, type: Goods|Service, category, unit, hsn, taxPct, sellingPrice, purchasePrice, reorderLevel, description, status } ],
+ *     "products":          [ { code, name, type: Goods|Service, category, unit, hsn, taxPct, sellingPrice, purchasePrice, reorderLevel, description, status, openingStock } ],
+ *                            openingStock: the starting quantity of a product this import CREATES — recorded as an
+ *                            "Opening Stock" movement (as when a product is added with stock). Ignored for a product
+ *                            that already exists: stock then only changes through movements, so a re-import never
+ *                            doubles or overwrites it.
  *     "customerGroups":    [ { name, type: normal|auto, paymentTerms, creditLimit, minPurchaseValue, color, description } ],
  *     "customers":         [ { code, name, group, contact, email, phone, address, gstNo, paymentTerms, creditLimit, status } ],
  *     "vendorGroups":      [ same as customerGroups ],
@@ -37,6 +41,7 @@ import { syncTenantRow } from './tenant-db.js'
 import { TEMPLATE_TYPES, cleanDocTemplate } from './docTemplateClean.js'
 import { createTenantUser, USER_EMAIL_RE } from './tenantUsers.js'
 import { seriesByKey, nextSeriesNo } from './numberSeries.js'
+import { todayStr } from './sales-rules.js'
 
 export const CONFIG_FORMAT = 'boss-erp-tenant-config'
 const MAX_ROWS = 5000
@@ -52,6 +57,7 @@ type Category = { name: string; color?: string }
 type ProductRow = {
   code?: string; name: string; type?: 'Goods' | 'Service'; category?: string; unit?: string; hsn?: string
   taxPct?: number; sellingPrice?: number; purchasePrice?: number; reorderLevel?: number; description?: string; status?: 'Active' | 'Inactive'
+  openingStock?: number
 }
 type CustomerRow = {
   code?: string; name: string; group?: string; contact?: string; email?: string; phone?: string; address?: string
@@ -71,7 +77,8 @@ export type ImportSummary = {
   branches: { created: number; updated: number }
   users: { created: number; updated: number; passwords: { name: string; email: string; tempPassword: string }[] }
   categories: { created: number; updated: number }
-  products: { created: number; updated: number }
+  /** openingStock: new products given their starting stock; stockSkipped: existing ones whose openingStock was ignored */
+  products: { created: number; updated: number; openingStock?: number; stockSkipped?: number }
   customers: { created: number; updated: number }
   customerGroups: { created: number; updated: number }
   vendorGroups: { created: number; updated: number }
@@ -224,7 +231,9 @@ export function parseTenantConfig(input: unknown): { ok: true; config: TenantCon
       reorderLevel: num(`${where}: reorderLevel`, r.reorderLevel, 0, 1e9),
       description: text(`${where}: description`, r.description, 2000),
       status: oneOf(`${where}: status`, r.status, ['Active', 'Inactive'] as const),
+      openingStock: num(`${where}: openingStock`, r.openingStock, 0, 1e9),
     }
+    if (row.openingStock && row.type === 'Service') errors.push(`${where}: a service has no stock — remove openingStock.`)
     return row
   })
 
@@ -320,16 +329,18 @@ function present(map: Record<string, unknown>) {
   return Object.entries(map).filter(([, v]) => v !== undefined) as [string, unknown][]
 }
 
-async function upsert(c: PoolClient, table: 'products' | 'customers' | 'vendors', tenantId: number, id: number | null, cols: [string, unknown][]) {
+/** Update the row (id) or insert a new one; returns the row's id */
+async function upsert(c: PoolClient, table: 'products' | 'customers' | 'vendors', tenantId: number, id: number | null, cols: [string, unknown][]): Promise<number | null> {
   if (id) {
-    if (!cols.length) return
+    if (!cols.length) return id
     const sets = cols.map(([k], i) => `${k} = $${i + 3}`).join(', ')
     await c.query(`UPDATE ${table} SET ${sets}, deleted_at = NULL WHERE id = $1 AND tenant_id = $2`, [id, tenantId, ...cols.map(([, v]) => v)])
-  } else {
-    const names = ['tenant_id', ...cols.map(([k]) => k)]
-    await c.query(`INSERT INTO ${table} (${names.join(', ')}) VALUES (${names.map((_, i) => `$${i + 1}`).join(', ')})`,
-      [tenantId, ...cols.map(([, v]) => v)])
+    return id
   }
+  const names = ['tenant_id', ...cols.map(([k]) => k)]
+  const { rows: [row] } = await c.query<{ id: number }>(`INSERT INTO ${table} (${names.join(', ')}) VALUES (${names.map((_, i) => `$${i + 1}`).join(', ')}) RETURNING id`,
+    [tenantId, ...cols.map(([, v]) => v)])
+  return row?.id ?? null
 }
 
 /** limits: plan maximums (-1 = unlimited) checked before anything is saved — for imports by the organisation's own users */
@@ -416,11 +427,24 @@ export async function importTenantConfig(tenantId: number, cfg: TenantConfig,
         unit: p.unit, hsn: p.hsn, tax_pct: p.taxPct, selling_price: p.sellingPrice, purchase_price: p.purchasePrice,
         reorder_level: p.reorderLevel, description: p.description, status: p.status,
       })
-      if (hit) { await upsert(c, 'products', tenantId, hit.id, cols); summary.products.updated++ }
-      else {
+      if (hit) {
+        await upsert(c, 'products', tenantId, hit.id, cols); summary.products.updated++
+        // Existing stock only changes through movements — the file's starting figure is not applied again
+        if (p.openingStock) summary.products.stockSkipped = (summary.products.stockSkipped ?? 0) + 1
+      } else {
         const code = p.code ?? await nextCode(c, 'products', tenantId, p.type === 'Service' ? 'S' : 'P', productCodes)
-        await upsert(c, 'products', tenantId, null, [['code', code], ...cols])
+        const id = await upsert(c, 'products', tenantId, null, [['code', code], ...cols])
         summary.products.created++
+        // A new product's starting stock: an "Opening Stock" movement, as when it is added with stock in the app
+        if (id && p.openingStock && p.type !== 'Service') {
+          const cost = p.purchasePrice ?? 0
+          await c.query(
+            `INSERT INTO stock_movements (tenant_id, mov_no, date, type, product_id, product_code, product_name, unit, qty, unit_cost, total_cost, reference_no, notes)
+             VALUES ($1,$2,$3,'Opening Stock',$4,$5,$6,$7,$8,$9,$10,'Opening stock','From the imported config file')`,
+            [tenantId, `OPEN-${code}`.slice(0, 40), todayStr(), id, code, p.name, p.unit ?? 'Nos', p.openingStock, cost, Math.round(p.openingStock * cost * 100) / 100])
+          await c.query('UPDATE products SET stock_qty = stock_qty + $1 WHERE id = $2 AND tenant_id = $3', [p.openingStock, id, tenantId])
+          summary.products.openingStock = (summary.products.openingStock ?? 0) + 1
+        }
       }
     }
 

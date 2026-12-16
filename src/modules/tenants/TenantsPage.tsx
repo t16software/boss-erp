@@ -1,10 +1,10 @@
 import { useState, useMemo, useEffect } from 'react'
-import { Plus, Search, ChevronLeft, ChevronRight, X, Building2, Settings2, PauseCircle, Maximize2, Minimize2, ArrowLeft, Pencil, Check, Globe, Copy, UserCog } from 'lucide-react'
+import { Plus, Search, ChevronLeft, ChevronRight, X, Building2, Settings2, PauseCircle, Maximize2, Minimize2, ArrowLeft, Pencil, Check, Globe, Copy, UserCog, LogIn } from 'lucide-react'
 import type { ModuleKey, Plan, Tenant } from '../../types'
 import * as TenantService from '../../services/tenant.service'
 import TenantConfigPage, { type ModuleItem } from './TenantConfigPage'
 import { loadHostBranding } from '../../services/branding'
-import { api } from '../../services/api'
+import { api, setToken, setWorkingBranch } from '../../services/api'
 import { useFieldErrors, FieldError, GST_RE, EMAIL_RE } from '../shared/fieldErrors'
 import { usePageSize, RowsSelect } from '../shared/tableUtils'
 import { ConfigFilePicker, importConfig, summaryText, NewPasswords, type ConfigFile, type NewUserPassword } from './TenantConfigFile'
@@ -120,6 +120,21 @@ export default function TenantsPage({ tenants, onUpdate, onReload, canWrite, onE
   }
 
   const closeForm = () => { setShowForm(false); setFormFullPage(false) }
+
+  // Sign in to an organisation as platform support: work in it as its Admin, install / manage its extensions
+  const [entering, setEntering] = useState<number | null>(null)
+  const enterTenant = async (t: Tenant) => {
+    setEntering(t.id)
+    try {
+      const r = await api.post<{ token: string }>(`/tenants/${t.id}/enter`, {})
+      setToken(r.token)
+      setWorkingBranch('')
+      window.location.assign('/')
+    } catch (err) {
+      onError(err instanceof Error ? err.message : `Could not sign in to ${t.name}`)
+      setEntering(null)
+    }
+  }
 
   const handleSave = () => {
     // Empty = the server makes one from the code
@@ -318,6 +333,12 @@ export default function TenantsPage({ tenants, onUpdate, onReload, canWrite, onE
                     >
                       <Settings2 size={13} /> Configure
                     </button>
+                    {canWrite && t.id !== 1 && (
+                      <button className="tc-configure-btn tc-enter-btn" title={`Sign in to ${t.name} as its Admin (platform support)`}
+                        disabled={entering !== null} onClick={() => void enterTenant(t)}>
+                        <LogIn size={13} /> {entering === t.id ? 'Signing in…' : 'Sign in'}
+                      </button>
+                    )}
                     {canWrite && t.status === 'Active' && (
                       <button
                         className="coa-btn-danger-sm"

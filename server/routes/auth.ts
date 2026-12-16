@@ -1,8 +1,9 @@
 import { Router } from 'express'
 import bcrypt from 'bcryptjs'
-import { masterPool, poolForTenant } from '../db.js'
-import { signToken } from '../middleware/auth.js'
+import { masterPool, poolForTenant, PLATFORM_TENANT_ID } from '../db.js'
+import { signToken, authenticate } from '../middleware/auth.js'
 import { tenantForHost } from '../lib/subdomain.js'
+import { startSupportSession } from '../lib/supportSession.js'
 
 const router = Router()
 
@@ -88,6 +89,14 @@ router.post('/login', async (req, res) => {
     return
   }
   if (hostTenant && hostTenant.id !== user.tenant_id) {
+    // The Super Admin may sign in at any organisation's address: they enter it as platform support
+    // (its Admin, with the banner and Exit to platform) — lib/supportSession.ts
+    if (user.role === 'Super Admin' && user.tenant_id === PLATFORM_TENANT_ID) {
+      await db.query('UPDATE app_users SET last_login = NOW() WHERE id = $1', [user.id])
+      res.json(await startSupportSession({ id: hostTenant.id, name: hostTenant.name },
+        { userId: user.id as number, name: user.name as string, email: user.email as string }))
+      return
+    }
     res.status(403).json({ error: `This account isn't part of ${hostTenant.name}. Sign in at your own organisation's address.` })
     return
   }
@@ -114,6 +123,18 @@ router.post('/login', async (req, res) => {
     email: user.email as string, role: user.role as string, mustChangePassword: user.must_change_password === true,
     branchCode: (user.branch_code as string | undefined) ?? '',
   }
+  res.json({ token: signToken(sessionUser), user: sessionUser })
+})
+
+/** POST /api/auth/support/exit — leave an organisation the Super Admin signed in to; back to the platform session */
+router.post('/support/exit', authenticate, async (req, res) => {
+  const s = req.user!.support
+  if (!s) { res.status(400).json({ error: 'This is not a platform support session.' }); return }
+  const { rows: [u] } = await masterPool.query(
+    `SELECT id, tenant_id, name, email, role, status FROM app_users WHERE id = $1 AND tenant_id = $2`, [s.userId, PLATFORM_TENANT_ID])
+  if (!u || u.role !== 'Super Admin' || u.status !== 'Active') { res.status(401).json({ error: 'Your platform account is no longer active.' }); return }
+  console.info(`[support] ${u.email} left organisation ${req.user!.tenantId}`)
+  const sessionUser = { id: u.id as number, tenantId: u.tenant_id as number, name: u.name as string, email: u.email as string, role: u.role as string, branchCode: '' }
   res.json({ token: signToken(sessionUser), user: sessionUser })
 })
 

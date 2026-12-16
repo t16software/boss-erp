@@ -207,6 +207,8 @@ export type AppUser = {
   mustChangePassword?: boolean
   /** Branch the user works in; branch users only see that branch's records */
   branchCode?: string
+  /** Platform support session: the Super Admin working inside this organisation as its Admin */
+  support?: { name: string; email: string; tenantName?: string }
 }
 
 export type RoleDefinition = {
