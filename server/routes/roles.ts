@@ -2,12 +2,31 @@ import { Router } from 'express'
 import pool from '../db.js'
 import { authenticate, requireRole } from '../middleware/auth.js'
 import { toCamel } from '../lib/transform.js'
+import { CATALOG, FIXED_ROLES, normalisePermissions, forgetRolePermissions, catalogFor } from '../lib/permissions.js'
+import { forgetAccessCache } from '../middleware/auth.js'
+
+/** Modules a role can be given here: role modules the organisation hasn't switched off */
+async function roleModules(tenantId: number): Promise<Set<string>> {
+  const { rows } = await pool.query(`SELECT key FROM feature_flags WHERE tenant_id = $1 AND enabled = FALSE`, [tenantId])
+  const off = new Set(rows.map((r: { key: string }) => r.key))
+  return new Set(CATALOG.filter(m => !off.has(m.key)).map(m => m.key))
+}
+
+/** A role's permissions as saved: module × event grants (organisation's modules only) + other grantable ones */
+async function cleanPermissions(role: string, tenantId: number, input: unknown): Promise<string[]> {
+  const list = Array.isArray(input) ? input.filter((p): p is string => typeof p === 'string') : []
+  const allowed = await grantablePerms(role, tenantId)
+  const other = list.filter(p => !p.includes('.') && (allowed === null || allowed.includes(p)))
+  return normalisePermissions([...list.filter(p => p.includes('.')), ...other], await roleModules(tenantId))
+}
+
+const ROLE_NAME_RE = /^[A-Za-z][A-Za-z0-9 &/().-]{1,39}$/
 
 // Static permissions per system role — used server-side for privilege-escalation checks
 const SYSTEM_ROLE_PERMS: Record<string, string[]> = {
   'Super Admin': [], // empty = unrestricted (handled by isSuperAdmin check)
   'Admin': [
-    'ext:install', 'branding:manage', 'branch:manage', 'settings:manage',
+    'branding:manage', 'branch:manage', 'settings:manage',
     'users:read', 'users:write', 'roles:manage',
     'documents:read', 'documents:write', 'notifications:read',
     'coa:read', 'coa:write', 'ledger:read', 'ledger:write',
@@ -73,17 +92,31 @@ router.get('/', async (req, res) => {
   res.json(rows.map(toCamel))
 })
 
+/** GET /api/roles/catalog — the modules a role can be given here, with their pages and each page's events */
+router.get('/catalog', requireRole('Super Admin', 'Admin'), async (req, res) => {
+  res.json(catalogFor(await roleModules(req.user!.tenantId)))
+})
+
 /** POST /api/roles */
 router.post('/', requireRole('Super Admin', 'Admin'), async (req, res) => {
   const tenantId = req.user!.tenantId
-  const { name, description = '', permissions = [], isCustom = true } = req.body as {
+  const { name: rawName, description = '', permissions = [] } = req.body as {
     name: string; description?: string; permissions?: string[]; isCustom?: boolean
   }
-  if (!name?.trim()) { res.status(400).json({ error: 'Role name is required' }); return }
-
-  // Privilege-escalation guard: strip any permissions the caller cannot grant
-  const allowed = await grantablePerms(req.user!.role, tenantId)
-  const safePerms = allowed === null ? permissions : permissions.filter(p => allowed.includes(p))
+  const name = String(rawName ?? '').trim().replace(/\s+/g, ' ')
+  if (!name) { res.status(400).json({ error: 'Role name is required' }); return }
+  // Built-in staff roles keep their name (their permissions are saved here too); Admin / Super Admin are fixed
+  const isCustom = !FIXED_ROLES.includes(name)
+  if (name === 'Admin' || name === 'Super Admin') { res.status(403).json({ error: `The ${name} role always has full access and can't be changed.` }); return }
+  if (isCustom && !ROLE_NAME_RE.test(name)) { res.status(400).json({ error: 'Role name: 2–40 characters — letters, numbers, spaces and & / ( ) . -' }); return }
+  if (isCustom && FIXED_ROLES.some(f => f.toLowerCase() === name.toLowerCase())) { res.status(400).json({ error: `"${name}" is a built-in role — choose another name.` }); return }
+  if (isCustom) {
+    const { rows: [dup] } = await pool.query('SELECT 1 FROM roles WHERE tenant_id = $1 AND lower(name) = lower($2) AND name <> $2', [tenantId, name])
+    if (dup) { res.status(409).json({ error: `A role named "${name}" already exists.` }); return }
+  }
+  // Privilege-escalation guard + only the organisation's modules
+  const safePerms = await cleanPermissions(req.user!.role, tenantId, permissions)
+  if (!safePerms.some(p => p.endsWith('.view'))) { res.status(400).json({ error: 'Give the role access to at least one module.' }); return }
 
   const { rows } = await pool.query(
     `INSERT INTO roles (tenant_id, name, description, permissions, is_custom)
@@ -93,8 +126,9 @@ router.post('/', requireRole('Super Admin', 'Admin'), async (req, res) => {
            permissions = EXCLUDED.permissions,
            is_custom   = EXCLUDED.is_custom
      RETURNING *`,
-    [tenantId, name.trim(), description, safePerms, isCustom]
+    [tenantId, name, String(description).slice(0, 300), safePerms, isCustom]
   )
+  forgetRolePermissions(tenantId)
   res.status(201).json(toCamel(rows[0]))
 })
 
@@ -104,16 +138,26 @@ router.put('/:id', requireRole('Super Admin', 'Admin'), async (req, res) => {
 
   // Guard: Admin role is a fixed system role — not editable
   const { rows: existing } = await pool.query(
-    'SELECT name FROM roles WHERE id = $1 AND tenant_id = $2',
+    'SELECT name, is_custom FROM roles WHERE id = $1 AND tenant_id = $2',
     [req.params.id, tenantId]
   )
-  if (existing[0]?.name === 'Admin') {
+  if (!existing[0]) { res.status(404).json({ error: 'Not found' }); return }
+  if (existing[0].name === 'Admin' || existing[0].name === 'Super Admin') {
     res.status(403).json({ error: 'The Admin role cannot be modified' }); return
   }
+  const before = existing[0].name as string
 
-  const { name, description, permissions, isCustom } = req.body as {
-    name?: string; description?: string; permissions?: string[]; isCustom?: boolean
-  }
+  const { description, permissions } = req.body as { name?: string; description?: string; permissions?: string[] }
+  let name = (req.body as { name?: unknown }).name === undefined ? undefined : String((req.body as { name?: unknown }).name).trim().replace(/\s+/g, ' ')
+  const isCustom: boolean | undefined = undefined
+  // Built-in roles keep their names; a custom role may be renamed (its users move with it)
+  if (name !== undefined && name !== before) {
+    if (FIXED_ROLES.includes(before)) { res.status(400).json({ error: 'Built-in roles can\'t be renamed.' }); return }
+    if (!ROLE_NAME_RE.test(name)) { res.status(400).json({ error: 'Role name: 2–40 characters — letters, numbers, spaces and & / ( ) . -' }); return }
+    if (FIXED_ROLES.some(f => f.toLowerCase() === name!.toLowerCase())) { res.status(400).json({ error: `"${name}" is a built-in role — choose another name.` }); return }
+    const { rows: [dup] } = await pool.query('SELECT 1 FROM roles WHERE tenant_id = $1 AND lower(name) = lower($2) AND id <> $3', [tenantId, name, req.params.id])
+    if (dup) { res.status(409).json({ error: `A role named "${name}" already exists.` }); return }
+  } else name = undefined
   const updates: string[] = []
   const params: unknown[] = [req.params.id, tenantId]
   let idx = 3
@@ -121,8 +165,8 @@ router.put('/:id', requireRole('Super Admin', 'Admin'), async (req, res) => {
   // Privilege-escalation guard on permission update
   let safePerms = permissions
   if (permissions !== undefined) {
-    const allowed = await grantablePerms(req.user!.role, tenantId)
-    safePerms = allowed === null ? permissions : permissions.filter(p => allowed.includes(p))
+    safePerms = await cleanPermissions(req.user!.role, tenantId, permissions)
+    if (!safePerms.some(p => p.endsWith('.view'))) { res.status(400).json({ error: 'Give the role access to at least one module.' }); return }
   }
 
   if (name !== undefined)        { updates.push(`name = $${idx++}`);        params.push(name) }
@@ -135,13 +179,25 @@ router.put('/:id', requireRole('Super Admin', 'Admin'), async (req, res) => {
     params
   )
   if (!rows[0]) { res.status(404).json({ error: 'Not found' }); return }
+  // A renamed role takes its users with it
+  if (name && name !== before) {
+    await pool.query('UPDATE app_users SET role = $1 WHERE tenant_id = $2 AND role = $3', [name, tenantId, before])
+    forgetAccessCache()
+  }
+  forgetRolePermissions(tenantId)
   res.json(toCamel(rows[0]))
 })
 
-/** DELETE /api/roles/:id */
+/** DELETE /api/roles/:id — custom roles only, and only when no user has it */
 router.delete('/:id', requireRole('Super Admin', 'Admin'), async (req, res) => {
   const tenantId = req.user!.tenantId
+  const { rows: [r] } = await pool.query('SELECT name FROM roles WHERE id = $1 AND tenant_id = $2', [req.params.id, tenantId])
+  if (!r) { res.status(204).send(); return }
+  if (FIXED_ROLES.includes(r.name)) { res.status(400).json({ error: 'Built-in roles can\'t be deleted.' }); return }
+  const { rows: [u] } = await pool.query<{ n: number }>('SELECT COUNT(*)::int AS n FROM app_users WHERE tenant_id = $1 AND role = $2', [tenantId, r.name])
+  if (u.n > 0) { res.status(400).json({ error: `${u.n} user${u.n === 1 ? ' has' : 's have'} the "${r.name}" role — give them another role first.` }); return }
   await pool.query('DELETE FROM roles WHERE id = $1 AND tenant_id = $2', [req.params.id, tenantId])
+  forgetRolePermissions(tenantId)
   res.status(204).send()
 })
 

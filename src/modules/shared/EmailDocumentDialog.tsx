@@ -83,7 +83,7 @@ export default function EmailDocumentDialog({ title, docType, docNo, to: toProp,
   }
 
   return (
-    <div className="coa-modal-overlay mail-overlay" onMouseDown={e => { if (e.target === e.currentTarget && !sending) onClose() }}>
+    <div className="coa-modal-overlay mail-overlay">
       <div className="coa-modal mail-modal" role="dialog" aria-modal="true" aria-label={`${channel === 'whatsapp' ? 'WhatsApp' : 'Email'} ${docLabel}`}>
         <div className="coa-modal-header">
           <h4 className="coa-form-title">{channel === 'whatsapp' ? <MessageCircle size={16}/> : <Mail size={16}/>} {channel === 'whatsapp' ? 'Send' : 'Email'} {docLabel}</h4>

@@ -304,7 +304,7 @@ export default function SupportPage({ canWrite, isPlatform = false, onSuccess, o
 
       {/* New Ticket Modal */}
       {showModal && (
-        <div className="coa-modal-overlay" onClick={e => { if (e.target === e.currentTarget) setShowModal(false) }}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal">
             <div className="coa-modal-header">
               <span>New Support Ticket</span>

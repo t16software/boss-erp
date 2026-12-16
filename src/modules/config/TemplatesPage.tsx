@@ -11,6 +11,7 @@ import {
   type TemplateType, type LayoutStyle, type FontFamily, type FontSize, type LetterFormat, type TemplateConfig,
 } from '../../services/docTemplates'
 import { api, getToken } from '../../services/api'
+import { listBankAccounts } from '../../services/bankAccounts'
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? '/api'
 import { InvoiceSheet, brandingFromTemplate, sheetVars, clearInvoiceBranding, type InvoiceSheetData, type BrandingKind } from '../print/InvoiceSheet'
@@ -284,6 +285,9 @@ function EditorSidebar({ cfg, update, type, canWrite }: {
       <span>{label}{note && <small className="tpl-toggle-note">{note}</small>}</span>
     </label>
   )
+  // Saved bank accounts (Settings → Finance) replace the free-text bank details
+  const [hasBankAccounts, setHasBankAccounts] = useState(false)
+  useEffect(() => { listBankAccounts().then(l => setHasBankAccounts(l.some(b => b.isDefault && b.status === 'Active'))).catch(() => {}) }, [])
   const docName = type === 'sales' ? 'sales documents' : type === 'purchase' ? 'purchase documents' : type === 'payslip' ? 'payslips' : 'letters'
 
   return (
@@ -335,10 +339,18 @@ function EditorSidebar({ cfg, update, type, canWrite }: {
         <label className="tpl-field" style={{ marginTop: 8 }}>Signatory label
           <input value={cfg.signatureLabel} onChange={e => update('signatureLabel', e.target.value)} placeholder="Authorised Signatory" maxLength={60} disabled={!canWrite}/>
         </label>
+        {hasBankAccounts ? (
+          <div className="tpl-field" style={{ marginTop: 8 }}>Bank details
+            <div className="tpl-bank-readonly">{cfg.bankDetails}</div>
+            <small className="tpl-toggle-note">The default account from <b>Settings → Finance → Bank Accounts</b> — change or add accounts there.</small>
+          </div>
+        ) : (
         <label className="tpl-field" style={{ marginTop: 8 }}>Bank details
           <textarea rows={3} value={cfg.bankDetails} onChange={e => update('bankDetails', e.target.value)} maxLength={500} disabled={!canWrite}
             placeholder={'Bank: HDFC Bank, Anna Salai\nA/c No: 50100123456789 · IFSC: HDFC0001234\nUPI: company@hdfcbank'} style={{ resize: 'vertical' }}/>
+          <small className="tpl-toggle-note">Or save your accounts in <b>Settings → Finance → Bank Accounts</b> — the default one is printed.</small>
         </label>
+        )}
       </Section>
 
       {type === 'payslip' && (
@@ -369,7 +381,7 @@ function EditorSidebar({ cfg, update, type, canWrite }: {
         {toggle('showLogo', 'Show logo')}
         {toggle('showStamp', 'Show seal', cfg.stampUrl ? undefined : 'Upload a seal in the Brand Kit')}
         {toggle('showSignature', 'Show signature', cfg.signatureUrl ? undefined : 'Upload a signature in the Brand Kit')}
-        {type === 'sales' && toggle('showBankDetails', 'Show bank details', cfg.bankDetails.trim() ? undefined : 'Add bank details in the Brand Kit')}
+        {type === 'sales' && toggle('showBankDetails', 'Show bank details', cfg.bankDetails.trim() ? undefined : 'Add a bank account in Settings → Finance')}
         {toggle('showWatermark', 'Show watermark')}
         {cfg.showWatermark && (
           <label className="tpl-field" style={{ marginTop: 4 }}>Watermark text

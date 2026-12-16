@@ -1,16 +1,20 @@
 ﻿import { useState, useMemo, useRef, useEffect, useCallback } from 'react'
-import JsBarcode from 'jsbarcode'
 import {
   Search, X, Plus, Minus, Trash2, CreditCard, Banknote, Smartphone,
   User, Clock, CheckCircle2, Receipt, ShoppingBag, Tag, Printer,
   BarChart2, Percent, FileText, Barcode,
-  Settings, Save, Split, IndianRupee, LayoutDashboard,
-  Maximize2, Minimize2, Monitor, Eye, Keyboard, Monitor as CounterIcon,
+  Settings, Split, IndianRupee, LayoutDashboard,
+  Maximize2, Minimize2, Monitor, Keyboard, Monitor as CounterIcon, Sun, Moon, AlertTriangle, LogOut,
 } from 'lucide-react'
 import { useShell } from '../../contexts/ShellContext'
-import type { Product, ProductCategory, Customer, PosOrder, PosCartItem, PosPaymentMethod, PosConfig, PosCashSession, PosCounter } from '../../types'
+import type { Product, ProductCategory, Customer, PosOrder, PosCartItem, PosPaymentMethod, PosConfig, PosCashSession, PosSettings } from '../../types'
 import { localToday } from '../../services/dates'
 import PosDashboard from './PosDashboard'
+import PosConfigPanel from './PosConfigPanel'
+import './posDark.css'
+import { fmtDate, fmtCurrency, buildUpiUrl, UpiQrCode, ReceiptPaper, printReceipt, playBeep } from './posShared'
+import { posSettingsOf, loadPosDevice, loadPosTheme, savePosTheme } from '../../services/posSettings'
+import { usePageAccess } from '../../services/rolePermissions'
 
 /** Local calendar day of an order (dates are stored as UTC timestamps) */
 const localDay = (iso: string) => {
@@ -19,11 +23,10 @@ const localDay = (iso: string) => {
     : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 import { api } from '../../services/api'
+import { useDiscountPolicy, capDiscount } from '../../services/discountPolicy'
 import { useFieldErrors, FieldError, EMAIL_RE, isPhone } from '../shared/fieldErrors'
 import PhoneInput from '../shared/PhoneInput'
-
-/** Settings text placed into the printed receipt HTML */
-const escHtml = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!))
+import BranchTag, { branchOf } from '../shared/BranchTag'
 
 type Props = {
   products: Product[]
@@ -86,70 +89,34 @@ const PAY_METHODS: { value: PosPaymentMethod; label: string; icon: React.ReactNo
   { value: 'UPI',    label: 'UPI',    icon: <Smartphone size={15}/> },
 ]
 
-function fmtDate(d: string) {
-  return new Date(d).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
-}
-
-function fmtCurrency(n: number) {
-  const v = Number(n) || 0
-  return '₹' + v.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+/** What a bill was paid with: { Cash: 700, UPI: 500 } — a split ("UPI: ₹500.00") comes off the main method (server/lib/posSession.ts) */
+function paymentsOf(o: { paymentMethod: string; splitPayment?: string | null; grandTotal: number }): Record<string, number> {
+  const total = Math.round((Number(o.grandTotal) || 0) * 100) / 100
+  const m = /^\s*([A-Za-z ]+?)\s*:\s*[^\d-]*([\d,]+(?:\.\d+)?)/.exec(o.splitPayment ?? '')
+  const split = m ? Math.min(total, Math.round(Number(m[2].replace(/,/g, '')) * 100) / 100) : 0
+  if (!m || !split) return { [o.paymentMethod || 'Other']: total }
+  const out: Record<string, number> = { [o.paymentMethod || 'Other']: Math.round((total - split) * 100) / 100 }
+  out[m[1]] = Math.round(((out[m[1]] ?? 0) + split) * 100) / 100
+  return out
 }
 function Rs({ n }: { n: number; size?: number }) {
   return <span className="pos-amt">{fmtCurrency(n)}</span>
 }
-/** Build a UPI payment URL for QR code generation */
-function buildUpiUrl(vpa: string, name: string, amount: number, note: string) {
-  const params = new URLSearchParams({
-    pa: vpa, pn: name, am: amount.toFixed(2), cu: 'INR', tn: note,
-  })
-  return `upi://pay?${params.toString()}`
-}
-
-/** Render a QR code using qrserver.com (reliable, no CORS) */
-function UpiQrCode({ upiUrl }: { upiUrl: string }) {
-  const encoded = encodeURIComponent(upiUrl)
-  const src = `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encoded}&margin=4`
-  return (
-    <div className="pos-upi-qr-wrap">
-      <img src={src} alt="UPI QR Code" className="pos-upi-qr-img" width={180} height={180}
-        onError={e => { (e.target as HTMLImageElement).style.display = 'none' }}/>
-      <div className="pos-upi-qr-label">Scan to pay via UPI</div>
-    </div>
-  )
-}
-
-/** Render a CODE128 barcode SVG inline via JsBarcode */
-function BarcodeImg({ value, width = 1.6, height = 40 }: { value: string; width?: number; height?: number }) {
-  const ref = useRef<SVGSVGElement>(null)
-  useEffect(() => {
-    if (ref.current && value) {
-      try {
-        JsBarcode(ref.current, value, { format: 'CODE128', width, height, displayValue: true, fontSize: 10, margin: 4 })
-      } catch { /* invalid value */ }
-    }
-  }, [value, width, height])
-  return <svg ref={ref} style={{ maxWidth: '100%' }}/>
-}
 // ── Receipt Modal ─────────────────────────────────────────────────────────────
-function ReceiptModal({ order, storeName, cashierName, receiptFooter, onClose }: { order: PosOrder; storeName: string; cashierName: string; receiptFooter: string; onClose: () => void }) {
-  const handlePrint = () => {
-    const el = document.getElementById('pos-receipt-printable')
-    if (!el) return
-    const win = window.open('', '_blank', 'width=400,height=650,noopener')
-    if (!win) return
-    win.document.write(`<html><head><title>Receipt ${order.orderNo}</title><style>
-      body{font-family:'Courier New',monospace;font-size:12px;margin:0;padding:16px;width:340px;}
-      .center{text-align:center;}.bold{font-weight:bold;}
-      hr{border:none;border-top:1px dashed #000;margin:6px 0;}
-      .row{display:flex;justify-content:space-between;margin:2px 0;}
-      .grand{display:flex;justify-content:space-between;font-weight:bold;font-size:14px;margin-top:4px;padding-top:4px;border-top:2px solid #000;}
-      table{width:100%;border-collapse:collapse;}th{text-align:left;font-size:11px;border-bottom:1px dashed #000;padding:2px 0;}
-      td{padding:2px 0;vertical-align:top;}.right{text-align:right;}.disc{color:#666;font-size:11px;}
-    </style></head><body>${el.innerHTML}</body></html>`)
-    win.document.close(); win.print(); win.close()
-  }
+function ReceiptModal({ order, storeName, cashierName, receiptFooter, settings, autoPrint, onClose }: {
+  order: PosOrder; storeName: string; cashierName: string; receiptFooter: string
+  settings: PosSettings; autoPrint: boolean; onClose: () => void
+}) {
+  const handlePrint = () => printReceipt(document.getElementById('pos-receipt-printable'), `Receipt ${order.orderNo}`, settings.paperWidth)
+  // POS → Config → Receipt → Print automatically: once, when the bill's receipt opens
+  const printed = useRef(false)
+  useEffect(() => {
+    if (!autoPrint || printed.current) return
+    printed.current = true
+    printReceipt(document.getElementById('pos-receipt-printable'), `Receipt ${order.orderNo}`, settings.paperWidth)
+  }, [autoPrint, order.orderNo, settings.paperWidth])
   return (
-    <div className="pos-receipt-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
+    <div className="pos-receipt-overlay">
       <div className="pos-receipt-modal">
         <div className="pos-receipt-modal-header">
           <h3>Receipt</h3>
@@ -158,60 +125,7 @@ function ReceiptModal({ order, storeName, cashierName, receiptFooter, onClose }:
             <button className="pos-pay-close" onClick={onClose}><X size={16}/></button>
           </div>
         </div>
-        <div id="pos-receipt-printable" className="pos-receipt-body">
-          <div className="pos-receipt-store center">
-            <div className="pos-receipt-store-name bold">{storeName || 'POS Terminal'}</div>
-            <div className="pos-receipt-store-sub">{order.branchCode} &mdash; {fmtDate(order.date)}</div>
-          </div>
-          <hr className="pos-receipt-divider"/>
-          <div className="pos-receipt-meta">
-            <div className="row"><span>Order</span><b>{order.orderNo}</b></div>
-            <div className="row"><span>Cashier</span><b>{cashierName}</b></div>
-            <div className="row"><span>Customer</span><b>{order.customerName}</b></div>
-          </div>
-          <hr className="pos-receipt-divider"/>
-          <table className="pos-receipt-items">
-            <thead><tr><th>Item</th><th className="right">Qty</th><th className="right">Rate</th><th className="right">Amt</th></tr></thead>
-            <tbody>
-              {order.items.map((it, idx) => (
-                <tr key={idx}>
-                  <td>
-                    <div>{it.productName}</div>
-                    {it.discountPct > 0 && <div className="disc">-{it.discountPct}% disc</div>}
-                    {it.taxPct > 0 && <div className="disc">+{it.taxPct}% tax</div>}
-                  </td>
-                  <td className="right">{it.qty}</td>
-                  <td className="right">{fmtCurrency(it.unitPrice)}</td>
-                  <td className="right">{fmtCurrency(it.total)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <hr className="pos-receipt-divider"/>
-          <div className="pos-receipt-totals">
-            <div className="row"><span>Subtotal</span><span>{fmtCurrency(order.subtotal)}</span></div>
-            {order.totalDiscount > 0 && <div className="row disc"><span>Discount</span><span>-{fmtCurrency(order.totalDiscount)}</span></div>}
-            {order.cgst  != null && order.cgst  > 0 && <div className="row"><span>CGST</span><span>{fmtCurrency(order.cgst)}</span></div>}
-            {order.sgst  != null && order.sgst  > 0 && <div className="row"><span>SGST</span><span>{fmtCurrency(order.sgst)}</span></div>}
-            {order.igst  != null && order.igst  > 0 && <div className="row"><span>IGST</span><span>{fmtCurrency(order.igst)}</span></div>}
-            {order.totalTax > 0 && order.cgst == null && order.igst == null && <div className="row"><span>Tax</span><span>{fmtCurrency(order.totalTax)}</span></div>}
-            <div className="grand"><span>TOTAL</span><span>{fmtCurrency(order.grandTotal)}</span></div>
-          </div>
-          <hr className="pos-receipt-divider"/>
-          <div className="pos-receipt-payment">
-            <div className="row"><span>Payment</span><span>{order.paymentMethod}</span></div>
-            {order.splitPayment && <div className="row disc"><span>Split</span><span>{order.splitPayment}</span></div>}
-            <div className="row"><span>Paid</span><span>{fmtCurrency(order.amountPaid)}</span></div>
-            {order.change > 0 && <div className="row"><span>Change</span><span>{fmtCurrency(order.change)}</span></div>}
-          </div>
-          {order.note && (<><hr className="pos-receipt-divider"/><div className="pos-receipt-note">Note: {order.note}</div></>)}
-          <hr className="pos-receipt-divider"/>
-          <div className="pos-receipt-barcode center">
-            <BarcodeImg value={order.orderNo} width={1.4} height={36}/>
-          </div>
-          <hr className="pos-receipt-divider"/>
-          <div className="pos-receipt-footer center">{receiptFooter || 'Thank you for your purchase!'}</div>
-        </div>
+        <ReceiptPaper id="pos-receipt-printable" order={order} storeName={storeName} cashierName={cashierName} footer={receiptFooter} settings={settings}/>
         <button className="pos-pay-confirm-btn" onClick={onClose} style={{ margin:'0.75rem 1rem 1rem' }}>Done</button>
       </div>
     </div>
@@ -226,7 +140,13 @@ export default function POSPage({
   onError, onSuccess, onAddCustomer, onCheckout, onVoid,
   gstEnabled = false, defaultGstType = 'cgst_sgst', gstin,
 }: Props) {
-  const { onModuleChange, workspaceMode, brandName } = useShell()
+  const { onModuleChange, workspaceMode, brandName, activeUser } = useShell()
+  const canPage = usePageAccess()
+  // POS → Config: store-wide settings, this device's printer, and the cashier's own light / dark choice
+  const settings = useMemo(() => posSettingsOf(posConfig), [posConfig])
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => loadPosTheme(cashierId, posSettingsOf(posConfig).defaultTheme))
+  const toggleTheme = () => setTheme(t => { const next = t === 'dark' ? 'light' : 'dark'; savePosTheme(cashierId, next); return next })
+  const payMethods = useMemo(() => PAY_METHODS.filter(m => settings.paymentMethods.includes(m.value)), [settings.paymentMethods])
 
   const [isPosFullscreen, setIsPosFullscreen] = useState(false)
   const [showExitWarning, setShowExitWarning] = useState(false)
@@ -258,6 +178,9 @@ export default function POSPage({
   const [searchQ,          setSearchQ]          = useState('')
   const [activeCat,        setActiveCat]        = useState<number | null>(null)
   const [view,             setView]             = useState<View>(initialView === 'config' ? 'config' : 'pos')
+  // Sidebar "Open Register" / "POS Config" switch the view while the page stays open (same tab)
+  const [lastInitial, setLastInitial] = useState(initialView)
+  if (lastInitial !== initialView) { setLastInitial(initialView); setView(initialView === 'config' ? 'config' : 'pos') }
   const [histSearch,       setHistSearch]       = useState('')
   const [histStatusFilter, setHistStatusFilter] = useState<'all' | 'Paid' | 'Void'>('all')
 
@@ -326,51 +249,12 @@ export default function POSPage({
   const [newCustEmail,  setNewCustEmail]  = useState('')
   const custFe = useFieldErrors({ newCustName, newCustPhone, newCustEmail })
 
-  // POS config local editing state
-  const [cfgUpiVpa,         setCfgUpiVpa]         = useState(posConfig.upi.vpa)
-  const [cfgUpiName,        setCfgUpiName]        = useState(posConfig.upi.name)
-  const [cfgUpiDesc,        setCfgUpiDesc]        = useState(posConfig.upi.description)
-  const [cfgFooter,         setCfgFooter]         = useState(posConfig.receiptFooter)
-  const [cfgAllowDisc,      setCfgAllowDisc]      = useState(posConfig.allowCashDiscount)
-  const [cfgRequireCust,    setCfgRequireCust]    = useState(posConfig.requireCustomer)
-  // Counter management (local)
-  const [cfgCounters,       setCfgCounters]       = useState<PosCounter[]>(posConfig.counters ?? [])
-  const [newCounterName,    setNewCounterName]    = useState('')
-  // Receipt design (local)
-  const [cfgShowHeader,  setCfgShowHeader]  = useState(true)
-  const [cfgHeaderText,  setCfgHeaderText]  = useState('')
-  const [cfgShowGst,     setCfgShowGst]     = useState(false)
-  const [cfgPaperWidth,  setCfgPaperWidth]  = useState<'58mm' | '80mm'>('80mm')
-  // Hardware (local)
-  const [cfgPrinterType, setCfgPrinterType] = useState<'browser' | 'thermal' | 'none'>('browser')
-  const [cfgPrinterIp,   setCfgPrinterIp]   = useState('')
-  const [cfgBarcodeMode, setCfgBarcodeMode] = useState(true)
-  const [cfgCashDrawer,  setCfgCashDrawer]  = useState(false)
-  const [cfgScannerType, setCfgScannerType] = useState<'usb' | 'serial' | 'bluetooth' | 'none'>('usb')
-  const [cfgScannerPort, setCfgScannerPort] = useState('')
-  // config tab
-  const [cfgTab, setCfgTab] = useState<'general' | 'receipt' | 'counters' | 'hardware'>('general')
-  // receipt preview modal
-  const [showReceiptPreview, setShowReceiptPreview] = useState(false)
-  const [receiptPreviewFull, setReceiptPreviewFull] = useState(false)
+  // Business Control → Discounts decides whether the POS gives discounts, and how much
+  const discPolicy = useDiscountPolicy()
+  // This device's printer (POS → Config → This device) — read again after the config page
+  const device = useMemo(() => { void view; return loadPosDevice() }, [view])
+  const [closeNoteErr, setCloseNoteErr] = useState('')
 
-  const handlePrintTest = () => {
-    const win = window.open('', '_blank', 'width=420,height=680')
-    if (!win) return
-    win.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Receipt Test</title><style>body{font-family:'Courier New',monospace;font-size:12px;margin:0;padding:12px;width:${cfgPaperWidth}}.c{text-align:center}.b{font-weight:700}hr{border:none;border-top:1px dashed #999;margin:5px 0}table{width:100%;border-collapse:collapse}td,th{font-size:11px;padding:2px 0}.r{text-align:right}.row{display:flex;justify-content:space-between}</style></head><body>${cfgShowHeader ? `<div class="c b">${escHtml(brandName)}</div>` : ''}${cfgHeaderText ? `<div class="c">${escHtml(cfgHeaderText)}</div>` : ''}<hr><div class="row"><span>Order</span><b>#TEST-001</b></div><div class="row"><span>Date</span><span>${new Date().toLocaleDateString()}</span></div><hr><table><thead><tr><th style="text-align:left">Item</th><th class="r">Qty</th><th class="r">Amt</th></tr></thead><tbody><tr><td>Sample Product</td><td class="r">2</td><td class="r">₹200.00</td></tr><tr><td>Another Item</td><td class="r">1</td><td class="r">₹150.00</td></tr></tbody></table><hr><div class="row b"><span>TOTAL</span><span>₹350.00</span></div><div class="row"><span>Cash</span><span>₹350.00</span></div><hr><div class="c">${escHtml(cfgFooter || 'Thank you for your purchase!')}</div><script>window.onload=function(){window.print();window.close();}</script></body></html>`)
-    win.document.close()
-  }
-
-  // sync config form when prop changes (e.g., switching tabs)
-  useEffect(() => {
-    setCfgUpiVpa(posConfig.upi.vpa)
-    setCfgUpiName(posConfig.upi.name)
-    setCfgUpiDesc(posConfig.upi.description)
-    setCfgFooter(posConfig.receiptFooter)
-    setCfgAllowDisc(posConfig.allowCashDiscount)
-    setCfgRequireCust(posConfig.requireCustomer)
-    setCfgCounters(posConfig.counters ?? [])
-  }, [posConfig])
 
   // -- Auto open-cash: when entering register view, require active session -----
   const hasActiveSession = cashSessions.some(s => s.tenantId === tenantId && s.status === 'Open')
@@ -423,19 +307,22 @@ export default function POSPage({
     return tenantProducts.filter(p => {
       const matchQ   = !q || p.name.toLowerCase().includes(q) || p.code.toLowerCase().includes(q)
       const matchCat = activeCat === null || p.categoryId === activeCat
-      return matchQ && matchCat
+      const shown    = !settings.hideOutOfStock || p.type === 'Service' || p.stockQty > 0
+      return matchQ && matchCat && shown
     })
-  }, [tenantProducts, searchQ, activeCat])
+  }, [tenantProducts, searchQ, activeCat, settings.hideOutOfStock])
 
   // ── totals ────────────────────────────────────────────────────────────────
   const cartTotals   = useMemo(() => calcTotals(cartItems), [cartItems])
   const orderDiscAmt = useMemo(() => {
     if (!orderDiscValue) return 0
     const v = Number(orderDiscValue)
+    // Never more than the bill discount Business Control allows
+    const maxAmt = cartTotals.grandTotal * discPolicy.posMaxBillPct / 100
     return orderDiscType === 'pct'
-      ? cartTotals.grandTotal * Math.min(v, 100) / 100
-      : Math.min(v, cartTotals.grandTotal)
-  }, [cartTotals.grandTotal, orderDiscType, orderDiscValue])
+      ? cartTotals.grandTotal * Math.min(v, discPolicy.posMaxBillPct) / 100
+      : Math.min(v, maxAmt)
+  }, [cartTotals.grandTotal, orderDiscType, orderDiscValue, discPolicy.posMaxBillPct])
   const grandTotal    = Math.max(0, cartTotals.grandTotal - orderDiscAmt)
 
   const tenderedNum   = parseFloat(amountTendered) || 0
@@ -446,9 +333,11 @@ export default function POSPage({
   // smart quick-tender amounts
   const quickAmounts = useMemo(() => {
     const base = grandTotal
+    // POS → Config → Quick cash: the store's note amounts, else round-ups of the bill
+    if (settings.quickCashNotes.length) return [base, ...settings.quickCashNotes.filter(n => n > base)].slice(0, 5)
     const candidates = [base, Math.ceil(base/10)*10, Math.ceil(base/50)*50, Math.ceil(base/100)*100, Math.ceil(base/500)*500]
     return [...new Set(candidates)].filter(v => v >= base).slice(0, 5)
-  }, [grandTotal])
+  }, [grandTotal, settings.quickCashNotes])
 
 
   // ── keyboard shortcuts ────────────────────────────────────────────────────
@@ -463,6 +352,7 @@ export default function POSPage({
         if (showHeldPanel) { setShowHeldPanel(false); return }
         if (showOpenCash && !openCashRequired) { setShowOpenCash(false); return }
         if (showCloseCash) { setShowCloseCash(false); return }
+        if (showExitWarning) { setShowExitWarning(false); return }
       }
       if (e.key === 'F8' && !payModal && !receiptOrder && view === 'pos') {
         e.preventDefault()
@@ -471,7 +361,7 @@ export default function POSPage({
         }
       }
       if (e.key === 'F3' && !inInput && view === 'pos') { e.preventDefault(); setCustDropOpen(true) }
-      if (e.key === 'F4' && !inInput && view === 'pos') { e.preventDefault(); if (cartItems.length > 0) holdOrder() }
+      if (e.key === 'F4' && !inInput && view === 'pos') { e.preventDefault(); if (cartItems.length > 0 && settings.allowHold) holdOrder() }
       if (e.key === 'F5' && !inInput && view === 'pos') { e.preventDefault(); if (cartItems.length > 0) clearCart() }
       if (e.key === 'F9' && !inInput) { e.preventDefault(); setView(v => v === 'pos' ? 'history' : 'pos') }
       if (e.key === 'F11') { e.preventDefault(); togglePosFullscreen() }
@@ -483,6 +373,7 @@ export default function POSPage({
   // ── cart mutations ────────────────────────────────────────────────────────
   const addToCart = (p: Product) => {
     if (!canWrite) return
+    if (settings.beepOnAdd) playBeep()
     setCartItems(prev => {
       const idx = prev.findIndex(i => i.productId === p.id)
       if (idx !== -1) return prev.map((i, n) => n === idx ? recalcItem({ ...i, qty: i.qty + 1 }) : i)
@@ -508,7 +399,7 @@ export default function POSPage({
   }
 
   const setDiscount = (productId: number, pct: number) => {
-    const v = Math.min(100, Math.max(0, pct))
+    const v = capDiscount(pct, discPolicy.posMaxLinePct)
     setCartItems(prev => prev.map(i => i.productId === productId ? recalcItem({ ...i, discountPct: v }) : i))
   }
 
@@ -532,13 +423,14 @@ export default function POSPage({
 
   // -- charge -----------------------------------------------------------------
   const openPayModal = useCallback(() => {
-    setPayMethod('Cash')
+    setPayMethod(settings.defaultPaymentMethod)
+    setSplitMethod(payMethods.find(m => m.value !== settings.defaultPaymentMethod)?.value ?? settings.defaultPaymentMethod)
     setSplitEnabled(false)
     setSplitAmt('')
     setAmountTendered(String(grandTotal))
     payFe.reset()
     setPayModal(true)
-  }, [grandTotal])
+  }, [grandTotal, settings.defaultPaymentMethod, payMethods])
 
   const handleConfirmPayment = async () => {
     if (!canWrite || cartItems.length === 0 || charging) return
@@ -615,7 +507,7 @@ export default function POSPage({
 
 
   return (
-    <div className="pos-shell">
+    <div className={`pos-shell${theme === 'dark' ? ' pos-dark' : ''}`} data-pos-theme={theme}>
 
 
       {/* Install banner: shown when running as popup and PWA not yet installed */}
@@ -683,6 +575,10 @@ export default function POSPage({
             <IndianRupee size={13}/>
             {hasActiveSession ? 'Close Cash' : 'Open Cash'}
           </button>
+          <button type="button" className="pos-theme-btn" onClick={toggleTheme}
+            title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'} aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}>
+            {theme === 'dark' ? <Sun size={15}/> : <Moon size={15}/>}
+          </button>
           {heldOrders.length > 0 && (
             <button className="pos-held-badge" onClick={() => setShowHeldPanel(true)}>
               <Clock size={13}/> {heldOrders.length} held
@@ -741,7 +637,7 @@ export default function POSPage({
                 </button>
               ))}
             </div>
-            <div className="pos-product-grid">
+            <div className={`pos-product-grid pos-grid--${settings.gridDensity}`}>
               {filteredProducts.length === 0 && <div className="pos-empty-products">No products found</div>}
               {filteredProducts.map(p => {
                 const cat     = tenantCategories.find(c => c.id === p.categoryId)
@@ -764,12 +660,14 @@ export default function POSPage({
                       {inCart && <span className="pos-pc-qty" aria-hidden>×{inCart.qty}</span>}
                     </div>
                     <div className="pos-pc-name">{p.name}</div>
-                    <div className="pos-pc-code">{p.code}{p.unit ? ` · ${p.unit}` : ''}</div>
+                    {settings.showProductCode && <div className="pos-pc-code">{p.code}{p.unit ? ` · ${p.unit}` : ''}</div>}
                     <div className="pos-pc-foot">
                       <span className="pos-pc-price"><Rs n={p.sellingPrice}/></span>
-                      <span className={`pos-pc-stock${noStock ? ' zero' : low ? ' low' : isService ? ' service' : ''}`}>
-                        {noStock ? 'Out of stock' : isService ? 'Service' : low ? `Low · ${p.stockQty}` : `${p.stockQty} in stock`}
-                      </span>
+                      {(settings.showStock || noStock) && (
+                        <span className={`pos-pc-stock${noStock ? ' zero' : low ? ' low' : isService ? ' service' : ''}`}>
+                          {noStock ? 'Out of stock' : isService ? 'Service' : low ? `Low · ${p.stockQty}` : `${p.stockQty} in stock`}
+                        </span>
+                      )}
                     </div>
                   </button>
                 )
@@ -881,7 +779,7 @@ export default function POSPage({
                 </div>
               ) : (
                 <table className="pos-cart-table">
-                  <thead><tr><th>Product</th><th>Qty</th>{posConfig.allowCashDiscount && <th>Disc%</th>}<th className="pos-th-right">Total</th><th></th></tr></thead>
+                  <thead><tr><th>Product</th><th>Qty</th>{discPolicy.posEnabled && <th title={`Up to ${discPolicy.posMaxLinePct}%`}>Disc%</th>}<th className="pos-th-right">Total</th><th></th></tr></thead>
                   <tbody>
                     {cartItems.map(item => (
                       <tr key={item.productId}>
@@ -899,9 +797,9 @@ export default function POSPage({
                             <button onClick={() => setQty(item.productId, item.qty + 1)}><Plus size={11}/></button>
                           </div>
                         </td>
-                        {posConfig.allowCashDiscount && (
+                        {discPolicy.posEnabled && (
                           <td>
-                            <input className="pos-disc-input" type="number" min={0} max={100} step={0.5}
+                            <input className="pos-disc-input" type="number" min={0} max={discPolicy.posMaxLinePct} step={0.5}
                               value={item.discountPct}
                               onChange={e => setDiscount(item.productId, Number(e.target.value))}/>
                           </td>
@@ -916,7 +814,7 @@ export default function POSPage({
             </div>
 
             {/* Order-level discount */}
-            {cartItems.length > 0 && posConfig.allowCashDiscount && (
+            {cartItems.length > 0 && discPolicy.posEnabled && discPolicy.posMaxBillPct > 0 && (
               <div className="pos-order-disc-section">
                 <span className="pos-order-disc-label2"><Tag size={12}/> Discount</span>
                 <div className="pos-disc-type-pills">
@@ -929,7 +827,7 @@ export default function POSPage({
                 </div>
                 <div className="pos-order-disc-input-wrap">
                   <input className="pos-order-disc-input2" type="number" min={0}
-                    max={orderDiscType === 'pct' ? 100 : cartTotals.grandTotal} step={0.5}
+                    max={orderDiscType === 'pct' ? discPolicy.posMaxBillPct : Math.floor(cartTotals.grandTotal * discPolicy.posMaxBillPct) / 100} step={0.5}
                     value={orderDiscValue} placeholder="0"
                     onChange={e => setOrderDiscValue(e.target.value === '' ? '' : Number(e.target.value))}/>
                   <span className="pos-order-disc-suffix">{orderDiscType === 'pct' ? '%' : ''}</span>
@@ -982,9 +880,11 @@ export default function POSPage({
                 <div className="pos-require-customer-hint">Select a customer to proceed</div>
               )}
               <div className="pos-charge-bar-btns">
-                <button className="pos-hold-btn" onClick={holdOrder} disabled={cartItems.length === 0}>
-                  <Clock size={14}/> Hold
-                </button>
+                {settings.allowHold && (
+                  <button className="pos-hold-btn" onClick={holdOrder} disabled={cartItems.length === 0}>
+                    <Clock size={14}/> Hold
+                  </button>
+                )}
                 <button ref={chargeButtonRef} className="pos-charge-btn"
                   onClick={openPayModal}
                   disabled={cartItems.length === 0 || !canWrite || !hasActiveSession || (posConfig.requireCustomer && !selectedCustomerId)}>
@@ -1032,7 +932,7 @@ export default function POSPage({
                 )}
                 {filteredHistory.map(o => (
                   <tr key={o.id} className={o.status === 'Void' ? 'pos-hist-void' : ''}>
-                    <td className="pos-hist-orderno">{o.orderNo}</td>
+                    <td className="pos-hist-orderno">{o.orderNo}<BranchTag code={branchOf(o)}/></td>
                     <td>{fmtDate(o.date)}</td>
                     <td>
                       <div>{o.customerName}</div>
@@ -1075,305 +975,12 @@ export default function POSPage({
 
       {/* -------- CONFIG VIEW ---------------------------------------------- */}
       {view === 'config' && (
-        <div className="pos-config">
-
-          {/* -- Toolbar -- */}
-          <div className="pos-config-toolbar">
-            <span className="pos-config-title"><Settings size={14}/> POS Configuration</span>
-            <button className="pos-config-save-btn"
-              onClick={() => {
-                onUpdateConfig({
-                  tenantId,
-                  upi: { vpa: cfgUpiVpa, name: cfgUpiName, description: cfgUpiDesc },
-                  receiptFooter: cfgFooter,
-                  allowCashDiscount: cfgAllowDisc,
-                  requireCustomer: cfgRequireCust,
-                  counters: cfgCounters,
-                })
-                onSuccess('POS configuration saved.')
-              }}
-            >
-              <Save size={13}/> Save
-            </button>
-          </div>
-
-          {/* -- Tab bar -- */}
-          <div className="cfg-tab-bar">
-            <button className={`cfg-tab-btn${cfgTab === 'general'  ? ' active' : ''}`} onClick={() => setCfgTab('general')}>
-              <Tag size={14}/> General
-            </button>
-            <button className={`cfg-tab-btn${cfgTab === 'receipt'  ? ' active' : ''}`} onClick={() => setCfgTab('receipt')}>
-              <Receipt size={14}/> Receipt
-            </button>
-            <button className={`cfg-tab-btn${cfgTab === 'counters' ? ' active' : ''}`} onClick={() => setCfgTab('counters')}>
-              <CounterIcon size={14}/> Counters
-            </button>
-            <button className={`cfg-tab-btn${cfgTab === 'hardware' ? ' active' : ''}`} onClick={() => setCfgTab('hardware')}>
-              <Monitor size={14}/> Hardware
-            </button>
-          </div>
-
-          {/* -- Tab panels -- */}
-          <div className="pos-config-body">
-            <div className="pos-cfg-cards-row">
-
-              {/* ── GENERAL ── */}
-              {cfgTab === 'general' && (<>
-
-                <section className="settings-section">
-                  <div className="settings-section-header">
-                    <Tag size={15}/><span>Checkout Rules</span>
-                  </div>
-                  <div className="pos-cfg-field-col">
-                    <label className="settings-field">
-                      <span>Cash Discount</span>
-                      <div className="settings-toggle-row">
-                        <input type="checkbox" id="cfg-allow-disc" checked={cfgAllowDisc}
-                          onChange={e => setCfgAllowDisc(e.target.checked)}/>
-                        <label htmlFor="cfg-allow-disc" className="settings-toggle-label">
-                          {cfgAllowDisc ? 'Allowed at checkout' : 'Not allowed'}
-                        </label>
-                      </div>
-                    </label>
-                    <label className="settings-field">
-                      <span>Customer Selection</span>
-                      <div className="settings-toggle-row">
-                        <input type="checkbox" id="cfg-req-cust" checked={cfgRequireCust}
-                          onChange={e => setCfgRequireCust(e.target.checked)}/>
-                        <label htmlFor="cfg-req-cust" className="settings-toggle-label">
-                          {cfgRequireCust ? 'Required before billing' : 'Optional'}
-                        </label>
-                      </div>
-                    </label>
-                  </div>
-                </section>
-
-                <section className="settings-section">
-                  <div className="settings-section-header">
-                    <Smartphone size={15}/><span>UPI Payment</span>
-                  </div>
-                  <div className="pos-cfg-field-col">
-                    <label className="settings-field">
-                      <span>UPI VPA</span>
-                      <input maxLength={80} type="text" value={cfgUpiVpa}
-                        onChange={e => setCfgUpiVpa(e.target.value)}
-                        placeholder="merchant@upi"/>
-                    </label>
-                    <label className="settings-field">
-                      <span>Merchant Name</span>
-                      <input maxLength={80} type="text" value={cfgUpiName}
-                        onChange={e => setCfgUpiName(e.target.value)}
-                        placeholder="My Store"/>
-                    </label>
-                    <label className="settings-field">
-                      <span>Payment Description</span>
-                      <input maxLength={160} type="text" value={cfgUpiDesc}
-                        onChange={e => setCfgUpiDesc(e.target.value)}
-                        placeholder="POS Payment"/>
-                    </label>
-                    {cfgUpiVpa && (
-                      <div className="pos-cfg-qr">
-                        <p className="pos-cfg-qr-label">QR Preview</p>
-                        <UpiQrCode upiUrl={buildUpiUrl(cfgUpiVpa, cfgUpiName, 0, cfgUpiDesc)}/>
-                        <div className="pos-upi-vpa">{cfgUpiVpa}</div>
-                      </div>
-                    )}
-                  </div>
-                </section>
-
-              </>)}
-
-              {/* ── RECEIPT ── */}
-              {cfgTab === 'receipt' && (
-
-                <section className="settings-section">
-                  <div className="settings-section-header">
-                    <Receipt size={15}/><span>Receipt Design</span>
-                  </div>
-                  <div className="pos-cfg-field-col">
-                    <label className="settings-field">
-                      <span>Footer Text</span>
-                      <input maxLength={255} type="text" value={cfgFooter}
-                        onChange={e => setCfgFooter(e.target.value)}
-                        placeholder="Thank you for your purchase!"/>
-                    </label>
-                    <label className="settings-field">
-                      <span>Header / Store Tagline</span>
-                      <input maxLength={2000} type="text" value={cfgHeaderText}
-                        onChange={e => setCfgHeaderText(e.target.value)}
-                        placeholder="Your trusted local store"/>
-                    </label>
-                    <label className="settings-field" style={{ maxWidth: '160px' }}>
-                      <span>Paper Width</span>
-                      <select value={cfgPaperWidth} onChange={e => setCfgPaperWidth(e.target.value as '58mm' | '80mm')}>
-                        <option value="58mm">58 mm</option>
-                        <option value="80mm">80 mm</option>
-                      </select>
-                    </label>
-                    <label className="settings-field">
-                      <span>Header on Receipt</span>
-                      <div className="settings-toggle-row">
-                        <input type="checkbox" id="cfg-show-hdr" checked={cfgShowHeader}
-                          onChange={e => setCfgShowHeader(e.target.checked)}/>
-                        <label htmlFor="cfg-show-hdr" className="settings-toggle-label">
-                          {cfgShowHeader ? 'Shown' : 'Hidden'}
-                        </label>
-                      </div>
-                    </label>
-                    <label className="settings-field">
-                      <span>GST on Receipt</span>
-                      <div className="settings-toggle-row">
-                        <input type="checkbox" id="cfg-show-gst" checked={cfgShowGst}
-                          onChange={e => setCfgShowGst(e.target.checked)}/>
-                        <label htmlFor="cfg-show-gst" className="settings-toggle-label">
-                          {cfgShowGst ? 'Shown' : 'Hidden'}
-                        </label>
-                      </div>
-                    </label>
-                  </div>
-                  <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.5rem' }}>
-                    <button className="pos-cfg-preview-btn" onClick={() => setShowReceiptPreview(true)}>
-                      <Eye size={11}/> Preview
-                    </button>
-                    <button className="pos-cfg-preview-btn" onClick={handlePrintTest}>
-                      <Printer size={11}/> Print Test
-                    </button>
-                  </div>
-                </section>
-
-              )}
-
-              {/* ── COUNTERS ── */}
-              {cfgTab === 'counters' && (
-
-                <section className="settings-section">
-                  <div className="settings-section-header">
-                    <CounterIcon size={15}/><span>Cash Counters</span>
-                  </div>
-                  <p className="cfg-panel-desc" style={{ margin: '0 0 0.5rem' }}>
-                    Create counters for multiple billing stations (Main Counter, Counter 2…).
-                  </p>
-                  <div className="pos-cfg-counter-list">
-                    {cfgCounters.map((ct, idx) => (
-                      <div key={ct.id} className="pos-cfg-counter-row">
-                        <span className="pos-cfg-counter-name">
-                          {ct.name}
-                          {idx === 0 && <span className="pos-cfg-counter-default-badge"> (default)</span>}
-                        </span>
-                        <button className="pos-cfg-counter-del"
-                          disabled={idx === 0}
-                          title={idx === 0 ? 'Default counter cannot be deleted' : 'Delete counter'}
-                          onClick={() => setCfgCounters(prev => prev.filter(c => c.id !== ct.id))}>
-                          <X size={12}/>
-                        </button>
-                      </div>
-                    ))}
-                    {cfgCounters.length === 0 && (
-                      <div className="pos-cfg-counter-empty">No counters — billing uses default mode.</div>
-                    )}
-                  </div>
-                  <div className="pos-cfg-counter-add-row" style={{ marginTop: '0.75rem' }}>
-                    <input maxLength={255} className="pos-cfg-counter-input" type="text"
-                      placeholder="Counter name, e.g. Main Counter"
-                      value={newCounterName} onChange={e => setNewCounterName(e.target.value)}
-                      onKeyDown={e => {
-                        if (e.key === 'Enter' && newCounterName.trim()) {
-                          setCfgCounters(prev => [...prev, { id: Date.now(), name: newCounterName.trim(), tenantId }])
-                          setNewCounterName('')
-                        }
-                      }}
-                    />
-                    <button className="pos-cfg-counter-add-btn"
-                      disabled={!newCounterName.trim()}
-                      onClick={() => {
-                        if (!newCounterName.trim()) return
-                        setCfgCounters(prev => [...prev, { id: Date.now(), name: newCounterName.trim(), tenantId }])
-                        setNewCounterName('')
-                      }}>
-                      <Plus size={13}/> Add
-                    </button>
-                  </div>
-                </section>
-
-              )}
-
-              {/* ── HARDWARE ── */}
-              {cfgTab === 'hardware' && (<>
-
-                <section className="settings-section">
-                  <div className="settings-section-header">
-                    <Printer size={15}/><span>Receipt Printer</span>
-                  </div>
-                  <div className="pos-cfg-field-col">
-                    <label className="settings-field">
-                      <span>Printer Type</span>
-                      <select value={cfgPrinterType} onChange={e => setCfgPrinterType(e.target.value as 'browser' | 'thermal' | 'none')}>
-                        <option value="browser">Browser Print</option>
-                        <option value="thermal">Thermal (ESC/POS)</option>
-                        <option value="none">No Printer</option>
-                      </select>
-                    </label>
-                    {cfgPrinterType === 'thermal' ? (
-                      <label className="settings-field">
-                        <span>Printer IP / Port</span>
-                        <input maxLength={255} type="text" value={cfgPrinterIp}
-                          onChange={e => setCfgPrinterIp(e.target.value)}
-                          placeholder="192.168.1.100:9100"/>
-                      </label>
-                    ) : null}
-                    <label className="settings-field">
-                      <span>Cash Drawer</span>
-                      <div className="settings-toggle-row">
-                        <input type="checkbox" id="cfg-cash-drawer" checked={cfgCashDrawer}
-                          onChange={e => setCfgCashDrawer(e.target.checked)}/>
-                        <label htmlFor="cfg-cash-drawer" className="settings-toggle-label">
-                          {cfgCashDrawer ? 'Opens on payment' : 'Disabled'}
-                        </label>
-                      </div>
-                    </label>
-                  </div>
-                </section>
-
-                <section className="settings-section">
-                  <div className="settings-section-header">
-                    <Barcode size={15}/><span>Barcode Scanner</span>
-                  </div>
-                  <div className="pos-cfg-field-col">
-                    <label className="settings-field">
-                      <span>Scanner Type</span>
-                      <select value={cfgScannerType} onChange={e => setCfgScannerType(e.target.value as 'usb' | 'serial' | 'bluetooth' | 'none')}>
-                        <option value="usb">USB HID (Keyboard mode)</option>
-                        <option value="serial">Serial / RS-232</option>
-                        <option value="bluetooth">Bluetooth</option>
-                        <option value="none">None</option>
-                      </select>
-                    </label>
-                    {cfgScannerType === 'serial' ? (
-                      <label className="settings-field">
-                        <span>COM Port</span>
-                        <input maxLength={255} type="text" value={cfgScannerPort}
-                          onChange={e => setCfgScannerPort(e.target.value)}
-                          placeholder="COM3 or /dev/ttyUSB0"/>
-                      </label>
-                    ) : null}
-                    <label className="settings-field">
-                      <span>Scanner Input</span>
-                      <div className="settings-toggle-row">
-                        <input type="checkbox" id="cfg-barcode-mode" checked={cfgBarcodeMode}
-                          onChange={e => setCfgBarcodeMode(e.target.checked)}/>
-                        <label htmlFor="cfg-barcode-mode" className="settings-toggle-label">
-                          {cfgBarcodeMode ? 'Enabled on this terminal' : 'Disabled'}
-                        </label>
-                      </div>
-                    </label>
-                  </div>
-                </section>
-
-              </>)}
-
-            </div>
-          </div>
-        </div>
+        <PosConfigPanel
+          posConfig={posConfig} tenantId={tenantId} brandName={brandName} cashierName={cashierName}
+          canEdit={canWrite && canPage('pos.config', 'edit')}
+          discount={{ enabled: discPolicy.posEnabled, maxLinePct: discPolicy.posMaxLinePct, maxBillPct: discPolicy.posMaxBillPct }}
+          onSave={onUpdateConfig} onSuccess={onSuccess}
+        />
       )}
 
       {/* -------- SESSIONS VIEW -------------------------------------- */}
@@ -1432,7 +1039,7 @@ export default function POSPage({
 
       {/* -------- SPLIT PAYMENT MODAL ---------------------------------- */}
       {payModal && (
-        <div className="pos-pay-overlay" onClick={e => e.target === e.currentTarget && setPayModal(false)}>
+        <div className="pos-pay-overlay">
           <div className="pos-pay-modal">
             <div className="pos-pay-modal-header">
               <h3>Payment</h3>
@@ -1453,18 +1060,23 @@ export default function POSPage({
 
             {/* Method selector */}
             <div className="pos-pay-methods">
-              {PAY_METHODS.map(m => (
+              {payMethods.map(m => (
                 <button key={m.value}
                   className={`pos-pay-method${payMethod === m.value && !splitEnabled ? ' active' : ''}`}
                   onClick={() => { setPayMethod(m.value); setSplitEnabled(false); setSplitAmt('') }}>
                   {m.icon} {m.label}
                 </button>
               ))}
-              <button
-                className={`pos-pay-method split${splitEnabled ? ' active' : ''}`}
-                onClick={() => { setSplitEnabled(s => !s); setSplitAmt('') }}>
-                <Split size={15}/> Split
-              </button>
+              {settings.allowSplit && payMethods.length > 1 && (
+                <button
+                  className={`pos-pay-method split${splitEnabled ? ' active' : ''}`}
+                  onClick={() => {
+                    setSplitEnabled(on => !on); setSplitAmt('')
+                    if (splitMethod === payMethod) setSplitMethod(payMethods.find(m => m.value !== payMethod)?.value ?? splitMethod)
+                  }}>
+                  <Split size={15}/> Split
+                </button>
+              )}
             </div>
 
             {/* Cash: tendered + quick amounts */}
@@ -1513,7 +1125,7 @@ export default function POSPage({
                   <div className="pos-split-leg">
                     <select className="pos-split-method-select" value={payMethod}
                       onChange={e => setPayMethod(e.target.value as PosPaymentMethod)}>
-                      {PAY_METHODS.map(m => (
+                      {payMethods.map(m => (
                         <option key={m.value} value={m.value}>{m.label}</option>
                       ))}
                     </select>
@@ -1523,7 +1135,7 @@ export default function POSPage({
                   <div className="pos-split-leg">
                     <select className="pos-split-method-select" value={splitMethod}
                       onChange={e => setSplitMethod(e.target.value as PosPaymentMethod)}>
-                      {PAY_METHODS.filter(m => m.value !== payMethod).map(m => (
+                      {payMethods.filter(m => m.value !== payMethod).map(m => (
                         <option key={m.value} value={m.value}>{m.label}</option>
                       ))}
                     </select>
@@ -1545,7 +1157,7 @@ export default function POSPage({
       )}
 
       {showHeldPanel && (
-        <div className="pos-pay-overlay" onClick={e => e.target === e.currentTarget && setShowHeldPanel(false)}>
+        <div className="pos-pay-overlay">
           <div className="pos-held-modal">
             <div className="pos-pay-modal-header">
               <h3>Held Orders ({heldOrders.length})</h3>
@@ -1586,7 +1198,7 @@ export default function POSPage({
            Billing needs an open shift: on the Register this form cannot be dismissed
            until the counter and opening balance are filled in. */}
       {openCashVisible && (
-        <div className="pos-pay-overlay" onClick={e => { if (!openCashRequired && e.target === e.currentTarget) setShowOpenCash(false) }}>
+        <div className="pos-pay-overlay">
           <div className="pos-cash-modal pos-open-cash-modal" role="dialog" aria-modal="true" aria-label="Open cash register">
             <div className="pos-pay-modal-header">
               <h3><IndianRupee size={15}/> Open Cash Register</h3>
@@ -1648,15 +1260,18 @@ export default function POSPage({
           o.tenantId === tenantId && o.status === 'Paid' &&
           new Date(o.date) >= new Date(activeSession.openedAt)
         )
-        const cashSales = sessionOrders.filter(o => o.paymentMethod === 'Cash').reduce((s, o) => s + o.grandTotal, 0)
-        const cardSales = sessionOrders.filter(o => o.paymentMethod === 'Card').reduce((s, o) => s + o.grandTotal, 0)
-        const upiSales  = sessionOrders.filter(o => o.paymentMethod === 'UPI').reduce((s, o) => s + o.grandTotal, 0)
+        // A split bill ("UPI: ₹500.00") counts its parts under each method — the same rule as the closing email
+        const paid = (method: string) => sessionOrders.reduce((s, o) => s + (paymentsOf(o)[method] ?? 0), 0)
+        const cashSales = paid('Cash'), cardSales = paid('Card'), upiSales = paid('UPI')
         const totalSales = sessionOrders.reduce((s, o) => s + o.grandTotal, 0)
         const expected = activeSession.openingBalance + cashSales
         const closing = parseFloat(closingBalance) || 0
         const diff = closing - expected
+        // POS → Config → Shift & cash: cashiers may count blind; a big difference needs a note
+        const blind = settings.blindClose && activeUser.role !== 'Admin' && activeUser.role !== 'Super Admin'
+        const overLimit = settings.varianceLimit > 0 && closingBalance !== '' && Math.abs(diff) > settings.varianceLimit
         return (
-          <div className="pos-pay-overlay" onClick={e => e.target === e.currentTarget && setShowCloseCash(false)}>
+          <div className="pos-pay-overlay">
             <div className="pos-cash-modal pos-cash-modal-close">
               <div className="pos-pay-modal-header">
                 <h3><IndianRupee size={15}/> Close Cash Register</h3>
@@ -1669,33 +1284,50 @@ export default function POSPage({
                   <div className="pos-cash-row"><span>Opened</span><span>{fmtDate(activeSession.openedAt)}</span></div>
                   {activeSession.counterName && <div className="pos-cash-row"><span>Counter</span><span>{activeSession.counterName}</span></div>}
                   <div className="pos-cash-row"><span>Total Transactions</span><b>{sessionOrders.length}</b></div>
-                  <div className="pos-cash-row"><span>Total Sales</span><b>{fmtCurrency(totalSales)}</b></div>
-                  <div className="pos-cash-row pos-cash-method-row"><span>Cash Sales</span><span>{fmtCurrency(cashSales)}</span></div>
-                  {cardSales > 0 && <div className="pos-cash-row pos-cash-method-row"><span>Card Sales</span><span>{fmtCurrency(cardSales)}</span></div>}
-                  {upiSales > 0 && <div className="pos-cash-row pos-cash-method-row"><span>UPI Sales</span><span>{fmtCurrency(upiSales)}</span></div>}
+                  {!blind && <>
+                    <div className="pos-cash-row"><span>Total Sales</span><b>{fmtCurrency(totalSales)}</b></div>
+                    <div className="pos-cash-row pos-cash-method-row"><span>Cash Sales</span><span>{fmtCurrency(cashSales)}</span></div>
+                    {cardSales > 0 && <div className="pos-cash-row pos-cash-method-row"><span>Card Sales</span><span>{fmtCurrency(cardSales)}</span></div>}
+                    {upiSales > 0 && <div className="pos-cash-row pos-cash-method-row"><span>UPI Sales</span><span>{fmtCurrency(upiSales)}</span></div>}
+                  </>}
                 </div>
-                <div className="pos-close-cash-section-title" style={{ marginTop: '0.75rem' }}>Cash Count</div>
-                <div className="pos-cash-summary">
-                  <div className="pos-cash-row"><span>Opening Balance</span><span>{fmtCurrency(activeSession.openingBalance)}</span></div>
-                  <div className="pos-cash-row"><span>Cash Sales</span><span>+ {fmtCurrency(cashSales)}</span></div>
-                  <div className="pos-cash-row pos-cash-expected"><span>Expected Closing</span><b>{fmtCurrency(expected)}</b></div>
-                </div>
+                {blind ? (
+                  <p className="pos-blind-note">Count every note and coin in the drawer and enter the total. The expected amount is checked after you close.</p>
+                ) : <>
+                  <div className="pos-close-cash-section-title" style={{ marginTop: '0.75rem' }}>Cash Count</div>
+                  <div className="pos-cash-summary">
+                    <div className="pos-cash-row"><span>Opening Balance</span><span>{fmtCurrency(activeSession.openingBalance)}</span></div>
+                    <div className="pos-cash-row"><span>Cash Sales</span><span>+ {fmtCurrency(cashSales)}</span></div>
+                    <div className="pos-cash-row pos-cash-expected"><span>Expected Closing</span><b>{fmtCurrency(expected)}</b></div>
+                  </div>
+                </>}
               </div>
               <label className="pos-cash-label">Actual cash counted (₹)</label>
               <input className="pos-cash-input" type="number" min={0} step={0.01}
                 placeholder="Enter the actual cash in drawer" value={closingBalance} autoFocus
                 onChange={e => setClosingBalance(e.target.value)}/>
-              {closingBalance !== '' && (
+              {closingBalance !== '' && !blind && (
                 <div className={`pos-cash-diff${diff < 0 ? ' neg' : diff > 0 ? ' pos' : ' exact'}`}>
                   <span className="pos-cash-diff-label">Difference</span>
                   <span className="pos-cash-diff-val">{diff > 0 ? '+' : diff < 0 ? '−' : ''}{fmtCurrency(Math.abs(diff))}</span>
                   <span className="pos-cash-diff-status">{diff < 0 ? '▼ Short' : diff > 0 ? '▲ Over' : '✓ Exact'}</span>
                 </div>
               )}
-              <label className="pos-cash-label" style={{ marginTop: 12 }}>Notes (optional)</label>
-              <input maxLength={2000} className="pos-cash-input" type="text" placeholder="Any discrepancy notes..."
-                value={sessionNotes} onChange={e => setSessionNotes(e.target.value)}/>
+              <label className="pos-cash-label" style={{ marginTop: 12 }}>
+                Notes {overLimit ? <span className="req">*</span> : '(optional)'}
+              </label>
+              <input maxLength={2000} className={`pos-cash-input${closeNoteErr ? ' input-error' : ''}`} type="text"
+                placeholder={overLimit ? 'Why the count is different…' : 'Any discrepancy notes...'}
+                value={sessionNotes} onChange={e => { setSessionNotes(e.target.value); setCloseNoteErr('') }}/>
+              {overLimit && (
+                <small className={closeNoteErr ? 'field-error' : 'pos-cash-hint'}>
+                  {closeNoteErr || (blind ? "The count doesn't match the register — add a note for the manager."
+                    : `The difference is more than ${fmtCurrency(settings.varianceLimit)} — add a note.`)}
+                </small>
+              )}
               <button className="pos-pay-confirm-btn" style={{ margin: '1rem 0 0' }} onClick={() => {
+                if (overLimit && !sessionNotes.trim()) { setCloseNoteErr('A note is required for this difference.'); return }
+                setCloseNoteErr('')
                 const updated = cashSessions.map(s =>
                   s.id === activeSession.id
                     ? { ...s, closedAt: new Date().toISOString(), closingBalance: closing, expectedBalance: expected, difference: diff, notes: sessionNotes, status: 'Closed' as const }
@@ -1705,7 +1337,7 @@ export default function POSPage({
                 setClosingBalance('')
                 setSessionNotes('')
                 setShowCloseCash(false)
-                onSuccess('Cash register closed. Difference: ' + (diff >= 0 ? '+' : '') + fmtCurrency(diff))
+                onSuccess(blind ? 'Cash register closed.' : 'Cash register closed. Difference: ' + (diff >= 0 ? '+' : '') + fmtCurrency(diff))
                 if (pendingExit.current) {
                   pendingExit.current = false
                   onModuleChange(workspaceMode ? 'workspace' : 'dashboard')
@@ -1719,111 +1351,67 @@ export default function POSPage({
       })()}
 
       {/* -------- EXIT WARNING (session still open) -------------------------- */}
-      {showExitWarning && (
-        <div className="pos-pay-overlay" onClick={() => setShowExitWarning(false)}>
-          <div className="pos-cash-modal" style={{ maxWidth: 380 }} onClick={e => e.stopPropagation()}>
-            <div className="pos-pay-modal-header">
-              <h3><IndianRupee size={15}/> Cash Session Still Open</h3>
-              <button className="pos-pay-close" onClick={() => setShowExitWarning(false)}><X size={16}/></button>
-            </div>
-            <div style={{ padding: '1rem 1.25rem', fontSize: '0.88rem', color: '#475569', lineHeight: 1.6 }}>
-              You have an <strong>open cash session</strong>. Please close the cash register before leaving the POS.
-            </div>
-            <div style={{ display: 'flex', gap: '0.6rem', padding: '0 1.25rem 1.25rem', justifyContent: 'flex-end' }}>
-              <button className="pos-pay-cancel-btn" onClick={() => setShowExitWarning(false)}>Stay in POS</button>
-              <button className="pos-pay-cancel-btn" style={{ color: '#dc2626', borderColor: '#fca5a5' }}
-                onClick={() => { setShowExitWarning(false); onModuleChange(workspaceMode ? 'workspace' : 'dashboard') }}>
-                Exit Anyway
-              </button>
-              <button className="pos-pay-confirm-btn" style={{ margin: 0 }}
-                onClick={() => { setShowExitWarning(false); pendingExit.current = true; setShowCloseCash(true) }}>
-                <IndianRupee size={13}/> Close Cash &amp; Exit
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* -------- RECEIPT MODAL -------------------------------------------- */}
-      {receiptOrder && (
-        <ReceiptModal order={receiptOrder} storeName={brandName} cashierName={cashierName} receiptFooter={posConfig.receiptFooter} onClose={() => setReceiptOrder(null)}/>
-      )}
-
-      {/* -------- RECEIPT PREVIEW MODAL ------------------------------------- */}
-      {showReceiptPreview && (() => {
-        const previewBody = (
-          <div className="pos-cfg-preview-body">
-            <div className="pos-receipt-preview">
-              {cfgShowHeader && <div className="prv-center prv-bold" style={{ fontSize: 13 }}>{brandName}</div>}
-              {cfgHeaderText && <div className="prv-center" style={{ fontSize: 11, color: '#666' }}>{cfgHeaderText}</div>}
-              <hr className="pos-receipt-divider"/>
-              <div className="prv-row" style={{ fontSize: 11 }}><span>Order</span><b>#TEST-001</b></div>
-              <div className="prv-row" style={{ fontSize: 11 }}><span>Cashier</span><b>{cashierName}</b></div>
-              <div className="prv-row" style={{ fontSize: 11 }}><span>Date</span><span>{new Date().toLocaleDateString()}</span></div>
-              <hr className="pos-receipt-divider"/>
-              <table style={{ width: '100%', fontSize: 11, borderCollapse: 'collapse' }}>
-                <thead><tr>
-                  <th style={{ textAlign: 'left' }}>Item</th>
-                  <th style={{ textAlign: 'right' }}>Qty</th>
-                  <th style={{ textAlign: 'right' }}>Amt</th>
-                </tr></thead>
-                <tbody>
-                  <tr><td>Sample Product</td><td style={{ textAlign: 'right' }}>2</td><td style={{ textAlign: 'right' }}>₹200.00</td></tr>
-                  <tr><td>Another Item</td><td style={{ textAlign: 'right' }}>1</td><td style={{ textAlign: 'right' }}>₹150.00</td></tr>
-                </tbody>
-              </table>
-              <hr className="pos-receipt-divider"/>
-              <div className="prv-row prv-bold" style={{ fontSize: 12 }}><span>TOTAL</span><span>₹350.00</span></div>
-              <div className="prv-row" style={{ fontSize: 11 }}><span>Cash</span><span>₹350.00</span></div>
-              <hr className="pos-receipt-divider"/>
-              <div className="pos-receipt-preview-barcode">
-                <BarcodeImg value="TEST-001" width={1.2} height={30}/>
-              </div>
-              <hr className="pos-receipt-divider"/>
-              <div className="prv-center" style={{ fontSize: 11, color: '#555' }}>{cfgFooter || 'Thank you for your purchase!'}</div>
-            </div>
-            <div className="pos-receipt-preview-label">{cfgPaperWidth} — {cfgPrinterType === 'browser' ? 'Browser print' : cfgPrinterType === 'thermal' ? 'Thermal (ESC/POS)' : 'No printer'}</div>
-          </div>
-        )
-
-        if (receiptPreviewFull) {
-          return (
-            <div style={{ position: 'fixed', inset: 0, zIndex: 1100, background: 'var(--bg)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', padding: '0.6rem 1.2rem', background: 'var(--surface)', borderBottom: '1px solid var(--border)', flexShrink: 0 }}>
-                <button className="coa-btn-outline" style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }} onClick={() => setShowReceiptPreview(false)}><X size={14}/> Close</button>
-                <h4 style={{ margin: 0, fontSize: '0.95rem', color: 'var(--text-primary)', fontWeight: 700, flex: 1 }}>Receipt Preview</h4>
-                <button className="pos-cfg-preview-act-btn accent" onClick={handlePrintTest}><Printer size={11}/> Print Test</button>
-                <button style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#64748b', padding: '0.25rem' }} title="Back to modal" onClick={() => setReceiptPreviewFull(false)}><Minimize2 size={14}/></button>
-              </div>
-              <div style={{ flex: 1, overflowY: 'auto', display: 'flex', justifyContent: 'center', paddingTop: '2rem' }}>
-                {previewBody}
-              </div>
-            </div>
-          )
-        }
-
+      {showExitWarning && (() => {
+        const open = cashSessions.find(s => s.tenantId === tenantId && s.status === 'Open')
+        const bills = open ? orders.filter(o => o.tenantId === tenantId && o.status === 'Paid' && new Date(o.date) >= new Date(open.openedAt)) : []
+        const sales = bills.reduce((t, o) => t + o.grandTotal, 0)
+        const cash = bills.reduce((t, o) => t + (paymentsOf(o).Cash ?? 0), 0)
+        // Cashiers who count blind don't see the drawer total here either
+        const blind = settings.blindClose && activeUser.role !== 'Admin' && activeUser.role !== 'Super Admin'
+        const mins = open ? Math.max(0, Math.round((Date.now() - new Date(open.openedAt).getTime()) / 60000)) : 0
+        const since = mins < 60 ? `${mins} min` : `${Math.floor(mins / 60)} h ${mins % 60} min`
+        const leave = () => { setShowExitWarning(false); onModuleChange(workspaceMode ? 'workspace' : 'dashboard') }
         return (
-          <div className="coa-modal-overlay" onClick={() => setShowReceiptPreview(false)}>
-            <div className="coa-modal" style={{ width: 'min(360px,95vw)' }} onClick={e => e.stopPropagation()}>
-              <div className="coa-modal-header">
-                <h4 style={{ margin: 0, color: '#fff', fontSize: '0.95rem', fontWeight: 700 }}><Receipt size={14} style={{ verticalAlign: 'middle', marginRight: 6 }}/>Receipt Preview</h4>
-                <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
-                  <button className="coa-modal-close" title="Print Test" onClick={handlePrintTest}><Printer size={13}/></button>
-                  <button className="coa-modal-close" title="Full Page" onClick={() => setReceiptPreviewFull(true)}><Maximize2 size={13}/></button>
-                  <button className="coa-modal-close" onClick={() => setShowReceiptPreview(false)}><X size={15}/></button>
-                </div>
+          <div className="pos-pay-overlay">
+            <div className="pos-exit-modal" role="alertdialog" aria-modal="true" aria-labelledby="pos-exit-title" aria-describedby="pos-exit-text">
+              <button className="pos-exit-x" onClick={() => setShowExitWarning(false)} aria-label="Stay in POS"><X size={16}/></button>
+              <div className="pos-exit-hero">
+                <span className="pos-exit-icon" aria-hidden><AlertTriangle size={22}/></span>
+                <h3 id="pos-exit-title">Your shift is still open</h3>
+                <p id="pos-exit-text">Close the register before you leave, so the cash count and the closing summary are recorded.</p>
               </div>
-              <div className="coa-modal-body" style={{ padding: '1rem', display: 'flex', flexDirection: 'column', alignItems: 'center', background: '#f8fafc', gap: '0.5rem' }}>
-                {previewBody}
+
+              {open && (
+                <div className="pos-exit-summary">
+                  <div className="pos-exit-summary-head">
+                    <span><CounterIcon size={13}/> {open.counterName || 'POS register'}</span>
+                    <span className="pos-exit-live"><i aria-hidden/> Open · {since}</span>
+                  </div>
+                  <dl className="pos-exit-stats">
+                    <div><dt>Cashier</dt><dd>{open.cashierName || '—'}</dd></div>
+                    <div><dt>Opened</dt><dd>{fmtDate(open.openedAt)}</dd></div>
+                    <div><dt>Bills</dt><dd>{bills.length}</dd></div>
+                    {!blind && <div><dt>Sales</dt><dd>{fmtCurrency(sales)}</dd></div>}
+                    {!blind && <div className="wide"><dt>Cash expected in drawer</dt><dd>{fmtCurrency(open.openingBalance + cash)}</dd></div>}
+                  </dl>
+                </div>
+              )}
+
+              <div className="pos-exit-actions">
+                <button className="pos-exit-primary" autoFocus
+                  onClick={() => { setShowExitWarning(false); pendingExit.current = true; setShowCloseCash(true) }}>
+                  <LogOut size={15}/> Close shift &amp; exit
+                </button>
+                <button className="pos-exit-secondary" onClick={() => setShowExitWarning(false)}>Stay in POS</button>
+              </div>
+              <div className="pos-exit-leave">
+                <button className="pos-exit-link" onClick={leave}>Leave without closing</button>
+                <span>The shift stays open — close it later from POS.</span>
               </div>
             </div>
           </div>
         )
       })()}
 
+      {/* -------- RECEIPT MODAL -------------------------------------------- */}
+      {receiptOrder && (
+        <ReceiptModal order={receiptOrder} storeName={brandName} cashierName={cashierName} receiptFooter={posConfig.receiptFooter}
+          settings={settings} autoPrint={settings.autoPrint && device.printer !== 'none'} onClose={() => setReceiptOrder(null)}/>
+      )}
+
       {/* -------- COUNTER SELECT MODAL ------------------------------------- */}
       {showCounterSelect && (
-        <div className="pos-pay-overlay" onClick={e => e.target === e.currentTarget && setShowCounterSelect(false)}>
+        <div className="pos-pay-overlay">
           <div className="pos-cash-modal">
             <div className="pos-pay-modal-header">
               <h3><CounterIcon size={15}/> Select Counter</h3>
@@ -1904,7 +1492,7 @@ export default function POSPage({
 
       {/* -------- QUICK-ADD CUSTOMER MODAL --------------------------------- */}
       {showAddCust && (
-        <div className="pos-modal-overlay" onClick={() => setShowAddCust(false)}>
+        <div className="pos-modal-overlay">
           <div className="pos-addcust-modal" onClick={e => e.stopPropagation()}>
             <div className="pos-addcust-header">
               <span className="pos-addcust-title"><User size={14}/> New Customer</span>

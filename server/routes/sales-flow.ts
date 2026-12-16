@@ -12,12 +12,14 @@
  * they must be cancelled, which reverses their stock / ledger effects.
  */
 import { Router } from 'express'
-import type { Request, Response, RequestHandler } from 'express'
+import type { Request, Response } from 'express'
 import type { PoolClient } from 'pg'
 import pool from '../db.js'
 import { crudRouter } from '../lib/crud.js'
 import { authenticate } from '../middleware/auth.js'
 import { toCamel, applyAliasToRow } from '../lib/transform.js'
+import { salesDiscountGuard } from '../lib/discountPolicy.js'
+import { assignDocNo } from '../lib/assignDocNo.js'
 import {
   postStockOut, reverseStockOut, hasStockOut, type StockLine,
   postInvoiceLedger, postInvoiceReceipt, reverseInvoiceReceipt,
@@ -66,25 +68,16 @@ router.patch('/proposals/:id/status', async (req: Request, res: Response, next) 
 })
 
 
-/**
- * preCreate guard for generic CRUD tables: the client numbers documents from the
- * live list only, which collides with soft-deleted rows. Swap in a free number.
- */
-function uniqueDocNo(table: string, column: string, bodyKey: string, prefix: string): RequestHandler {
-  return async (req, _res, next) => {
-    const client = await pool.connect()
-    try {
-      await client.query('BEGIN')
-      const body = req.body as Record<string, unknown>
-      body[bodyKey] = await nextDocNo(client, table, column, req.user!.tenantId, body[bodyKey], prefix)
-      await client.query('COMMIT')
-      next()
-    } catch (err) {
-      await client.query('ROLLBACK').catch(() => {})
-      next(err)
-    } finally { client.release() }
-  }
-}
+/** Numbered on the server from the organisation's number series (lib/assignDocNo.ts) */
+const uniqueDocNo = assignDocNo
+
+// Discount policy (Business Control → Discounts) on every save of a priced sales document
+router.post('/proposals', salesDiscountGuard('proposals'))
+router.put('/proposals/:id', salesDiscountGuard('proposals'))
+router.post('/proforma', salesDiscountGuard('proforma_invoices'))
+router.put('/proforma/:id', salesDiscountGuard('proforma_invoices'))
+router.post('/invoices', salesDiscountGuard('sales_invoices'))
+router.put('/invoices/:id', salesDiscountGuard('sales_invoices'))
 
 router.use('/proposals',        crudRouter({ table: 'proposals',         preCreate: uniqueDocNo('proposals', 'prop_no', 'proposalNo', 'SP-'), softDelete: true, orderBy: 'date DESC', searchColumns: ['prop_no', 'subject'], columnMap: { prop_no: 'proposalNo' } }))
 router.use('/packing-lists',    crudRouter({ table: 'packing_lists',     preCreate: uniqueDocNo('packing_lists', 'pl_no', 'plNo', 'PL-'), softDelete: true, orderBy: 'date DESC', searchColumns: ['pl_no', 'so_ref'], columnMap: { pl_no: 'plNo', customer_id: 'customerId', proposal_id: 'proposalId', branch_code: 'branchCode', so_ref: 'soRef', from_location_id: 'fromLocationId', delivery_address: 'deliveryAddress', tracking_no: 'trackingNo', packing_notes: 'packingNotes', total_packed_qty: 'totalPackedQty', total_weight_kg: 'totalWeightKg' } }))

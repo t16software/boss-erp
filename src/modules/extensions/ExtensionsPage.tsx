@@ -629,7 +629,7 @@ export default function ExtensionsPage({ onSuccess, syncInstalled, onInstall, on
 
       {/* ── Extension Config (Super Admin) — app-standard modal ─────────────── */}
       {adminMode && configExt && (
-        <div className="coa-modal-overlay" onClick={e => { if (e.target === e.currentTarget) closeConfig() }}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ width: 'min(640px, 96vw)' }} role="dialog" aria-modal="true" aria-label={`${configExt.name} settings`}>
 
             <div className="coa-modal-header">
@@ -741,7 +741,7 @@ export default function ExtensionsPage({ onSuccess, syncInstalled, onInstall, on
         const cfg = extCfg(ext.key)
         const displayPrice = cfg?.priceOverride ? cfg.priceOverride : ext.price
         return (
-          <div className="ext-det-overlay" onClick={e => { if (e.target === e.currentTarget) setDetailExt(null) }}>
+          <div className="ext-det-overlay">
             <div className="ext-det-drawer">
 
               {/* Header */}

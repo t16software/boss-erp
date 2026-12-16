@@ -127,7 +127,7 @@ export default function TenantControlsPanel({ tenant, summary, baseDomain, onSum
             <select className="coa-input" value={planId} onChange={e => setPlanId(e.target.value ? Number(e.target.value) : '')} aria-label="Plan">
               <option value="">Choose a plan…</option>
               {plans.filter(p => p.status === 'Active' || p.id === tenant.planId).map(p => (
-                <option key={p.id} value={p.id}>{p.name}{p.id === tenant.planId ? ' (current)' : ''} — {limitTxt(p.maxUsers)} users</option>
+                <option key={p.id} value={p.id}>{p.name}{p.isPlatform ? '' : ' (private)'}{p.id === tenant.planId ? ' (current)' : ''} — {limitTxt(p.maxUsers)} users</option>
               ))}
             </select>
             <input className="coa-input" placeholder="Note for the log (optional)" value={planNote} onChange={e => setPlanNote(e.target.value)} maxLength={200}/>
@@ -173,7 +173,7 @@ export default function TenantControlsPanel({ tenant, summary, baseDomain, onSum
 
       {/* Confirm */}
       {confirm && (
-        <div className="coa-modal-backdrop" onClick={() => !busy && setConfirm(null)}>
+        <div className="coa-modal-backdrop">
           <div className="coa-modal" style={{ width: 'min(420px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <span className="coa-form-title">{confirm.title}</span>
@@ -190,7 +190,7 @@ export default function TenantControlsPanel({ tenant, summary, baseDomain, onSum
 
       {/* Delete — type the code to confirm */}
       {delOpen && (
-        <div className="coa-modal-backdrop" onClick={() => setDelOpen(false)}>
+        <div className="coa-modal-backdrop">
           <div className="coa-modal" style={{ width: 'min(440px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <span className="coa-form-title">Delete {tenant.name}</span>

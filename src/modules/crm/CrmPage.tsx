@@ -498,7 +498,7 @@ export default function CrmPage({ canWrite, activeTab, onTabChange, customers = 
 
       {/* ── Delete confirm ── */}
       {confirmDelete && (
-        <div className="coa-modal-overlay" onClick={() => setConfirmDelete(null)}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ width: 'min(440px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header"><span>Delete</span><button className="coa-modal-close" onClick={() => setConfirmDelete(null)}><X size={16}/></button></div>
             <div className="coa-modal-body"><p>Delete <strong>{confirmDelete.name}</strong>? This cannot be undone.</p></div>
@@ -521,7 +521,7 @@ function FormModal({ title, saving, saveLabel = 'Save', onClose, onSave, childre
     return () => window.removeEventListener('keydown', k)
   }, [onClose, saving])
   return (
-    <div className="coa-modal-overlay" onClick={() => { if (!saving) onClose() }}>
+    <div className="coa-modal-overlay">
       <div className="coa-modal" style={{ width: 'min(600px,95vw)' }} onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={title}>
         <div className="coa-modal-header"><span>{title}</span><button className="coa-modal-close" onClick={onClose} disabled={saving}><X size={16}/></button></div>
         <form className="coa-modal-body" onSubmit={e => { e.preventDefault(); onSave() }}>

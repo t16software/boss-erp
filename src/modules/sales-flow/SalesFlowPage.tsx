@@ -20,6 +20,8 @@ import { localToday } from '../../services/dates'
 import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import { defaultBranch, canPickBranch, multiBranch } from '../../services/branchScope'
 import { usePageSize, RowsSelect } from '../shared/tableUtils'
+import { useDiscountPolicy, capDiscount } from '../../services/discountPolicy'
+import BranchTag from '../shared/BranchTag'
 
 const INR = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2 })
 const TODAY = () => localToday()
@@ -72,6 +74,8 @@ const EMPTY_PI: PIForm = { customerId: 0, date: TODAY(), proposalId: null, branc
 
 // ── SFItem editor ─────────────────────────────────────────────────────────────
 function SFItemEditor({ items, onChange }: { items: SFItem[]; onChange: (items: SFItem[]) => void }) {
+  // Business Control → Discounts: the Disc % field is hidden when discounts are off, and capped
+  const discPolicy = useDiscountPolicy()
   const addItem = () => {
     const id = (items.reduce((m, x) => Math.max(m, x.id), 0)) + 1
     const calc = calcSFItem({ qty: 1, unitPrice: 0, discountPct: 0, taxPct: 18 })
@@ -100,7 +104,7 @@ function SFItemEditor({ items, onChange }: { items: SFItem[]; onChange: (items: 
           <input className="po-item-input po-item-short" type="number" placeholder="Qty" value={item.qty} onChange={e => updateItem(item.id, 'qty', +e.target.value)} />
           <input maxLength={20} className="po-item-input po-item-short" placeholder="Unit" value={item.unit} onChange={e => updateItem(item.id, 'unit', e.target.value)} />
           <input className="po-item-input po-item-short" type="number" placeholder="Price" value={item.unitPrice} onChange={e => updateItem(item.id, 'unitPrice', +e.target.value)} />
-          <input className="po-item-input po-item-short" type="number" placeholder="Disc%" value={item.discountPct} onChange={e => updateItem(item.id, 'discountPct', +e.target.value)} />
+          {discPolicy.salesEnabled && <input className="po-item-input po-item-short" type="number" min={0} max={discPolicy.salesMaxPct} placeholder="Disc%" title={`Up to ${discPolicy.salesMaxPct}%`} value={item.discountPct} onChange={e => updateItem(item.id, 'discountPct', capDiscount(+e.target.value, discPolicy.salesMaxPct))} />}
           <input className="po-item-input po-item-short" type="number" placeholder="Tax%" value={item.taxPct} onChange={e => updateItem(item.id, 'taxPct', +e.target.value)} />
           <span className="po-item-total">{INR(item.total)}</span>
           <button type="button" className="coa-btn-icon" onClick={() => removeItem(item.id)}><X size={13}/></button>
@@ -371,13 +375,13 @@ export default function SalesFlowPage({ data, onUpdate, customers, branches, can
       <div className="coa-table-wrap">
         {tab === 'proposals' && (
           <table className="coa-table">
-            <thead><tr><th>Proposal No</th><th>Date</th><th>Valid Until</th><th>Customer</th><th>Branch</th><th>Grand Total</th><th>Status</th><th>Actions</th></tr></thead>
+            <thead><tr><th>Proposal No</th><th>Date</th><th>Valid Until</th><th>Customer</th><th>Grand Total</th><th>Status</th><th>Actions</th></tr></thead>
             <tbody>
               {(paged as Proposal[]).map(p => (
                 <tr key={p.id}>
-                  <td><strong>{p.propNo}</strong></td>
+                  <td><strong>{p.propNo}</strong><BranchTag code={p.branchCode}/></td>
                   <td>{p.date}</td><td>{p.validUntil}</td><td>{getCustomerName(customers, p.customerId)}</td>
-                  <td>{p.branchCode}</td><td>{INR(p.grandTotal)}</td><td>{badge(p.status)}</td>
+                  <td>{INR(p.grandTotal)}</td><td>{badge(p.status)}</td>
                   <td>
                     {canWrite && <div className="coa-act">
                       <button className="coa-btn-icon" title="Edit" onClick={() => openEditProp(p)}><Pencil size={13}/></button>
@@ -388,21 +392,21 @@ export default function SalesFlowPage({ data, onUpdate, customers, branches, can
                   </td>
                 </tr>
               ))}
-              {paged.length === 0 && <tr><td colSpan={8} className="coa-empty">No proposals found.</td></tr>}
+              {paged.length === 0 && <tr><td colSpan={7} className="coa-empty">No proposals found.</td></tr>}
             </tbody>
           </table>
         )}
 
         {tab === 'packingLists' && (
           <table className="coa-table">
-            <thead><tr><th>PL No</th><th>Date</th><th>Customer</th><th>Proposal Ref</th><th>Branch</th><th>Items</th><th>Status</th><th>Actions</th></tr></thead>
+            <thead><tr><th>PL No</th><th>Date</th><th>Customer</th><th>Proposal Ref</th><th>Items</th><th>Status</th><th>Actions</th></tr></thead>
             <tbody>
               {(paged as PackingList[]).map(pl => (
                 <tr key={pl.id}>
-                  <td><strong>{pl.plNo}</strong></td>
+                  <td><strong>{pl.plNo}</strong><BranchTag code={pl.branchCode}/></td>
                   <td>{pl.date}</td><td>{getCustomerName(customers, pl.customerId)}</td>
                   <td>{pl.proposalId ? data.proposals.find(p => p.id === pl.proposalId)?.propNo ?? '—' : '—'}</td>
-                  <td>{pl.branchCode}</td><td>{pl.items.length}</td><td>{badge(pl.status)}</td>
+                  <td>{pl.items.length}</td><td>{badge(pl.status)}</td>
                   <td>
                     {canWrite && <div className="coa-act">
                       <button className="coa-btn-icon" title="Edit" onClick={() => openEditPL(pl)}><Pencil size={13}/></button>
@@ -412,21 +416,21 @@ export default function SalesFlowPage({ data, onUpdate, customers, branches, can
                   </td>
                 </tr>
               ))}
-              {paged.length === 0 && <tr><td colSpan={8} className="coa-empty">No packing lists found.</td></tr>}
+              {paged.length === 0 && <tr><td colSpan={7} className="coa-empty">No packing lists found.</td></tr>}
             </tbody>
           </table>
         )}
 
         {tab === 'deliveryVouchers' && (
           <table className="coa-table">
-            <thead><tr><th>DV No</th><th>Date</th><th>Customer</th><th>PL Ref</th><th>Branch</th><th>Delivery Address</th><th>Status</th><th>Actions</th></tr></thead>
+            <thead><tr><th>DV No</th><th>Date</th><th>Customer</th><th>PL Ref</th><th>Delivery Address</th><th>Status</th><th>Actions</th></tr></thead>
             <tbody>
               {(paged as DeliveryVoucher[]).map(dv => (
                 <tr key={dv.id}>
-                  <td><strong>{dv.dvNo}</strong></td>
+                  <td><strong>{dv.dvNo}</strong><BranchTag code={dv.branchCode}/></td>
                   <td>{dv.date}</td><td>{getCustomerName(customers, dv.customerId)}</td>
                   <td>{dv.plId ? data.packingLists.find(pl => pl.id === dv.plId)?.plNo ?? '—' : '—'}</td>
-                  <td>{dv.branchCode}</td><td>{dv.deliveryAddress || '—'}</td><td>{badge(dv.status)}</td>
+                  <td>{dv.deliveryAddress || '—'}</td><td>{badge(dv.status)}</td>
                   <td>
                     {canWrite && <div className="coa-act">
                       <button className="coa-btn-icon" title="Edit" onClick={() => openEditDV(dv)}><Pencil size={13}/></button>
@@ -436,7 +440,7 @@ export default function SalesFlowPage({ data, onUpdate, customers, branches, can
                   </td>
                 </tr>
               ))}
-              {paged.length === 0 && <tr><td colSpan={8} className="coa-empty">No delivery vouchers found.</td></tr>}
+              {paged.length === 0 && <tr><td colSpan={7} className="coa-empty">No delivery vouchers found.</td></tr>}
             </tbody>
           </table>
         )}
@@ -523,7 +527,7 @@ export default function SalesFlowPage({ data, onUpdate, customers, branches, can
 
       {/* ── Proposal Form Modal ── */}
       {showPropForm && (
-        <div className="coa-modal-overlay" onClick={() => setShowPropForm(false)}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ width: 'min(720px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <h2>{editPropId !== null ? 'Edit' : 'New'} Proposal</h2>
@@ -557,7 +561,7 @@ export default function SalesFlowPage({ data, onUpdate, customers, branches, can
 
       {/* ── Packing List Form Modal ── */}
       {showPLForm && (
-        <div className="coa-modal-overlay" onClick={() => setShowPLForm(false)}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ width: 'min(720px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <h2>{editPLId !== null ? 'Edit' : 'New'} Packing List</h2>
@@ -594,7 +598,7 @@ export default function SalesFlowPage({ data, onUpdate, customers, branches, can
 
       {/* ── Delivery Voucher Form Modal ── */}
       {showDVForm && (
-        <div className="coa-modal-overlay" onClick={() => setShowDVForm(false)}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ width: 'min(700px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <h2>{editDVId !== null ? 'Edit' : 'New'} Delivery Voucher</h2>
@@ -631,7 +635,7 @@ export default function SalesFlowPage({ data, onUpdate, customers, branches, can
 
       {/* ── Sales Invoice Form Modal ── */}
       {showSInvForm && (
-        <div className="coa-modal-overlay" onClick={() => setShowSInvForm(false)}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ width: 'min(720px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <h2>{editSInvId !== null ? 'Edit' : 'New'} Sales Invoice</h2>
@@ -669,7 +673,7 @@ export default function SalesFlowPage({ data, onUpdate, customers, branches, can
 
       {/* ── Credit Note Form Modal ── */}
       {showCNForm && (
-        <div className="coa-modal-overlay" onClick={() => setShowCNForm(false)}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ width: 'min(700px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <h2>{editCNId !== null ? 'Edit' : 'New'} Credit Note</h2>
@@ -707,7 +711,7 @@ export default function SalesFlowPage({ data, onUpdate, customers, branches, can
 
       {/* ── Proforma Invoice Form Modal ── */}
       {showPIForm && (
-        <div className="coa-modal-overlay" onClick={() => setShowPIForm(false)}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ width: 'min(720px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <h2>{editPIId !== null ? 'Edit' : 'New'} Proforma Invoice</h2>

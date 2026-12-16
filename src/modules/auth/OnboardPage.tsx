@@ -444,7 +444,7 @@ export default function OnboardPage({ onBackToLogin, onLogin }: Props) {
 
         {/* ── Plan comparison modal ─────────────────────────────────────── */}
         {showCompare && (
-          <div className="ob-cmp-overlay" onClick={() => setShowCompare(false)}>
+          <div className="ob-cmp-overlay">
             <div className="ob-cmp-modal" onClick={e => e.stopPropagation()}>
               <div className="ob-cmp-header">
                 <LayoutList size={18} />
@@ -474,8 +474,8 @@ export default function OnboardPage({ onBackToLogin, onLogin }: Props) {
                       { label: 'Invoices / month', key: (p: Plan) => p.maxInvoices === -1 ? 'Unlimited' : String(p.maxInvoices) },
                       { label: 'Customers',        key: (p: Plan) => p.maxCustomers === -1 ? 'Unlimited' : String(p.maxCustomers) },
                       { label: 'Vendors',          key: (p: Plan) => p.maxVendors === -1 ? 'Unlimited' : String(p.maxVendors) },
-                      { label: 'Document Storage', key: (p: Plan) => p.documentStorageMb === 0 ? '—' : p.documentStorageMb >= 1024 ? `${p.documentStorageMb / 1024} GB` : `${p.documentStorageMb} MB` },
-                      { label: 'Free Extensions', key: (p: Plan) => String(p.freeExtensions) },
+                      { label: 'Document Storage', key: (p: Plan) => p.documentStorageMb === -1 ? 'Unlimited' : p.documentStorageMb === 0 ? '—' : p.documentStorageMb >= 1024 ? `${p.documentStorageMb / 1024} GB` : `${p.documentStorageMb} MB` },
+                      { label: 'Free Extensions', key: (p: Plan) => p.freeExtensions === -1 ? 'Unlimited' : String(p.freeExtensions) },
                       { label: 'Reports',          key: (p: Plan) => p.reportLevel },
                       { label: 'Support',          key: (p: Plan) => p.supportLevel },
                     ] as { label: string; key: (p: Plan) => string }[]).map(row => (
@@ -520,7 +520,7 @@ export default function OnboardPage({ onBackToLogin, onLogin }: Props) {
 
         {/* ── Enterprise contact modal ─────────────────────────────────── */}
         {showEnterprise && (
-          <div className="ob-ent-overlay" onClick={() => setShowEnterprise(false)}>
+          <div className="ob-ent-overlay">
             <div className="ob-ent-modal" onClick={e => e.stopPropagation()}>
               <div className="ob-ent-header">
                 <Building2 size={20} />

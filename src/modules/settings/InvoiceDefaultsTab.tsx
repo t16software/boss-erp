@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { FileText, Save, RotateCcw, ScrollText, Palette, ExternalLink } from 'lucide-react'
 import { api } from '../../services/api'
+import { useShell } from '../../contexts/ShellContext'
 
 export type InvoiceDefaults = {
   invoicePrefix: string
@@ -31,6 +32,7 @@ type Props = {
 
 export default function InvoiceDefaultsTab({ canEdit, onSuccess, onError }: Props) {
   const [saved, setSaved]   = useState<InvoiceDefaults | null>(null)
+  const { onSettingsTabChange } = useShell()
   const [draft, setDraft]   = useState<InvoiceDefaults | null>(null)
   const [saving, setSaving] = useState(false)
 
@@ -59,7 +61,6 @@ export default function InvoiceDefaultsTab({ canEdit, onSuccess, onError }: Prop
     }
   }
 
-  const example = `${draft.invoicePrefix || ''}0001`
 
   return (
     <>
@@ -69,12 +70,11 @@ export default function InvoiceDefaultsTab({ canEdit, onSuccess, onError }: Prop
           <span>Numbering, Dates &amp; Tax</span>
         </div>
         <div className="settings-grid-2">
-          <label className="settings-field">
-            <span>Invoice number prefix</span>
-            <input value={draft.invoicePrefix} maxLength={12} disabled={!canEdit}
-              onChange={e => set('invoicePrefix', e.target.value.toUpperCase())} placeholder="INV-"/>
-            <small className="inv-def-hint">Next numbers look like <b>{example}</b></small>
-          </label>
+          <div className="settings-field">
+            <span>Invoice numbers</span>
+            <button type="button" className="coa-btn-outline" style={{ alignSelf: 'flex-start' }} onClick={() => onSettingsTabChange('numbering')}>Set in Number Series →</button>
+            <small className="inv-def-hint">Prefix, digits and start number for invoices and every other document are set in Business Control → Number Series.</small>
+          </div>
           <label className="settings-field">
             <span>Payment due (days after invoice date)</span>
             <input type="number" min={0} max={365} value={draft.dueDays} disabled={!canEdit}

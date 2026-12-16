@@ -77,7 +77,7 @@ export function Modal({ title, width = 700, onClose, footer, children, expandabl
     )
   }
   return (
-    <div className="coa-modal-overlay" onClick={onClose} style={zIndex ? { zIndex } : undefined}>
+    <div className="coa-modal-overlay" style={zIndex ? { zIndex } : undefined}>
       <div className="coa-modal" style={{ width: `min(${width}px,95vw)` }} onClick={e => e.stopPropagation()}>
         <div className="coa-modal-header">
           <h4 className="coa-form-title">{title}</h4>

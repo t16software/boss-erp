@@ -9,6 +9,7 @@ import DataFileButton from '../shared/DataFileDialog'
 import { useFieldErrors, FieldError, EMAIL_RE, isPhone, GST_RE } from '../shared/fieldErrors'
 import DeletedRecords, { ShowDeletedToggle } from '../shared/DeletedRecords'
 import PhoneInput from '../shared/PhoneInput'
+import BranchTag, { branchOf } from '../shared/BranchTag'
 import { fromMax, clampFrom, clampTo, localToday } from '../../services/dates'
 
 const PAYMENT_TERMS = ['Immediate', '7 days', '15 days', '30 days', '45 days', '60 days', '90 days']
@@ -34,8 +35,9 @@ const EMPTY_FORM: FormDraft = {
 }
 
 type VendorGroupFormDraft = Omit<VendorGroupDef, 'id'>
+// A new group starts with no terms or limit chosen — the user picks them (payment terms are required)
 const EMPTY_GROUP: VendorGroupFormDraft = {
-  name: '', paymentTerms: '30 days', creditLimit: 100_000, color: '#3b82f6',
+  name: '', paymentTerms: '', creditLimit: 0, color: '#3b82f6',
   description: '', tenantId: 0, minPurchaseValue: 0, groupType: 'normal',
 }
 
@@ -301,7 +303,9 @@ export default function VendorsPage({ vendors, groups, onUpdate, onGroupsUpdate,
               <tr key={v.id} style={{ cursor: 'pointer' }} onClick={() => setShowDetail(v)}>
                 <td>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.1rem' }}>
-                    <span className="coa-code" style={{ fontSize: '0.72rem' }}>{v.code}</span>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                      <span className="coa-code" style={{ fontSize: '0.72rem' }}>{v.code}</span><BranchTag code={branchOf(v)}/>
+                    </span>
                     <span style={{ fontSize: '0.82rem', fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 200 }}>{v.name}</span>
                   </div>
                 </td>
@@ -360,7 +364,7 @@ export default function VendorsPage({ vendors, groups, onUpdate, onGroupsUpdate,
       {showDetail && (() => {
         const v = showDetail
         return (
-          <div className="coa-modal-overlay" onClick={() => setShowDetail(null)}>
+          <div className="coa-modal-overlay">
             <div className="coa-modal" style={{ width: 'min(560px,95vw)' }} onClick={e => e.stopPropagation()}>
               <div className="coa-modal-header">
                 <h4 className="coa-form-title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
@@ -473,7 +477,7 @@ export default function VendorsPage({ vendors, groups, onUpdate, onGroupsUpdate,
         }
 
         return (
-          <div className="coa-modal-overlay" onClick={closeForm}>
+          <div className="coa-modal-overlay">
             <div className="coa-modal" style={{ width: 'min(700px,95vw)' }} onClick={e => e.stopPropagation()}>
               <div className="coa-modal-header">
                 <span>{formTitle}</span>
@@ -491,7 +495,7 @@ export default function VendorsPage({ vendors, groups, onUpdate, onGroupsUpdate,
 
       {/* Delete Confirm */}
       {confirmDelete && (
-        <div className="coa-modal-overlay" onClick={() => setConfirmDelete(null)}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ width: 'min(420px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <span>Delete Vendor</span>
@@ -566,7 +570,10 @@ function VendorGroupsTab({ groups, allGroups, vendors, canWrite, tenantId, onGro
   const closeForm = () => setShowForm(false)
 
   const handleSave = () => {
-    if (!fe.validate({ name: !form.name.trim() && 'Group name is required.' })) return
+    if (!fe.validate({
+      name: !form.name.trim() && 'Group name is required.',
+      paymentTerms: (form.groupType ?? 'normal') === 'normal' && !form.paymentTerms && 'Select the default payment terms.',
+    })) return
     const payload: VendorGroupFormDraft = {
       ...form,
       groupType: form.groupType ?? 'normal',
@@ -707,7 +714,7 @@ function VendorGroupsTab({ groups, allGroups, vendors, canWrite, tenantId, onGro
 
       {/* Add/Edit Group modal */}
       {showForm && (
-        <div className="coa-modal-backdrop" onClick={closeForm}>
+        <div className="coa-modal-backdrop">
           <div className="coa-modal" style={{ width: 'min(520px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <span>{editId === null ? 'Add Group' : 'Edit Group'}</span>
@@ -757,14 +764,18 @@ function VendorGroupsTab({ groups, allGroups, vendors, canWrite, tenantId, onGro
                 {/* Payment Terms + Credit Limit for Normal groups */}
                 {(form.groupType ?? 'normal') === 'normal' && (<>
                   <label className="coa-label">
-                    Default Payment Terms
-                    <select className="coa-input" value={form.paymentTerms} onChange={e => setForm(p => ({ ...p, paymentTerms: e.target.value }))}>
-                      {GROUP_PAYMENT_TERMS.map(t => <option key={t}>{t}</option>)}
+                    Default Payment Terms <span className="req">*</span>
+                    <select className={fe.cls('paymentTerms', `coa-input${form.paymentTerms ? '' : ' is-placeholder'}`)} value={form.paymentTerms}
+                      onChange={e => setForm(p => ({ ...p, paymentTerms: e.target.value }))}>
+                      <option value="" disabled>Select payment terms</option>
+                      {[...new Set([...GROUP_PAYMENT_TERMS, ...(form.paymentTerms ? [form.paymentTerms] : [])])].map(t => <option key={t}>{t}</option>)}
                     </select>
+                    <FieldError msg={fe.errors.paymentTerms}/>
                   </label>
                   <label className="coa-label">
                     Default Credit Limit (₹)
-                    <input className="coa-input" type="number" min={0} value={form.creditLimit} onChange={e => setForm(p => ({ ...p, creditLimit: Number(e.target.value) }))}/>
+                    <input className="coa-input" type="number" min={0} value={form.creditLimit ? form.creditLimit : ''} placeholder="Enter limit — blank = no limit"
+                      onChange={e => setForm(p => ({ ...p, creditLimit: Math.max(0, Number(e.target.value) || 0) }))}/>
                   </label>
                 </>)}
 
@@ -810,7 +821,7 @@ function VendorGroupsTab({ groups, allGroups, vendors, canWrite, tenantId, onGro
 
       {/* Delete confirm */}
       {confirmDel && (
-        <div className="coa-modal-backdrop" onClick={() => setConfirmDel(null)}>
+        <div className="coa-modal-backdrop">
           <div className="coa-modal" style={{ width: 'min(420px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <span>Delete Group</span>

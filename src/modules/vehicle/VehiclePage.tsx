@@ -608,7 +608,7 @@ export default function VehiclePage({ canWrite, onSuccess, onError, activeTab, o
 
       {/* ── Add / edit modal ───────────────────────────────────────────── */}
       {formBody && (
-        <div className="coa-modal-overlay" onClick={closeForm}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ width: tForm ? 'min(860px,95vw)' : 'min(760px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <h4 className="coa-form-title">{formTitle}</h4>
@@ -625,7 +625,7 @@ export default function VehiclePage({ canWrite, onSuccess, onError, activeTab, o
 
       {/* ── Trip start / complete / cancel ─────────────────────────────── */}
       {tripAction && (
-        <div className="coa-modal-overlay" onClick={() => !saving && setTripAction(null)}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ width: 'min(420px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <h4 className="coa-form-title">{tripAction.kind === 'start' ? 'Start' : tripAction.kind === 'complete' ? 'Complete' : 'Cancel'} Trip {tripAction.trip.tripNo}</h4>
@@ -662,7 +662,7 @@ export default function VehiclePage({ canWrite, onSuccess, onError, activeTab, o
         const t = mapTrip.trip
         const stops: MapStop[] = (t.stops ?? []).filter(s => s.lat != null && s.lng != null).map(s => ({ name: s.name, lat: s.lat!, lng: s.lng! }))
         return (
-          <div className="coa-modal-overlay" onClick={() => setMapTrip(null)}>
+          <div className="coa-modal-overlay">
             <div className="coa-modal" style={{ width: 'min(900px,96vw)' }} onClick={e => e.stopPropagation()}>
               <div className="coa-modal-header">
                 <h4 className="coa-form-title">Trip {t.tripNo} · {t.pickup} → {t.dropoff || '…'}</h4>
@@ -692,7 +692,7 @@ export default function VehiclePage({ canWrite, onSuccess, onError, activeTab, o
         const link = `${window.location.origin}/track/${keyView.key}`
         const osmand = `${API_BASE.replace(/\/+$/, '')}/track/osmand`
         return (
-          <div className="coa-modal-overlay" onClick={() => setKeyView(null)}>
+          <div className="coa-modal-overlay">
             <div className="coa-modal" style={{ width: 'min(620px,95vw)' }} onClick={e => e.stopPropagation()}>
               <div className="coa-modal-header">
                 <h4 className="coa-form-title">{keyView.kind === 'driver' ? `Tracking link · ${keyView.name}` : `GPS device · ${keyView.name}`}</h4>
@@ -726,7 +726,7 @@ export default function VehiclePage({ canWrite, onSuccess, onError, activeTab, o
 
       {/* ── Delete confirm ─────────────────────────────────────────────── */}
       {confirmDelete && (
-        <div className="coa-modal-overlay" onClick={() => setConfirmDelete(null)}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ width: 'min(400px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <h4 className="coa-form-title">Delete {confirmDelete.kind === 'vehicle' ? 'Vehicle' : 'Driver'}</h4>

@@ -48,7 +48,7 @@ export function PlanLimitModal({
   }
 
   return (
-    <div className="plm-overlay" onClick={e => { if (e.target === e.currentTarget) onClose() }}>
+    <div className="plm-overlay">
       <div className="plm-box" role="dialog" aria-modal="true" aria-labelledby="plm-title">
         {/* Header */}
         <div className="plm-header">

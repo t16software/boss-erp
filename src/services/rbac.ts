@@ -54,8 +54,9 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   // ── Tenant / Brand Owner ─────────────────────────────────────────────────
   // Owns a single tenant (brand). Full access within that tenant.
   // Cannot manage other tenants, the platform config, or SaaS billing.
+  // The Extension Marketplace is the platform's: modules reach a tenant through its plan or
+  // the Super Admin (Organisations → Configure), so tenants have no ext:install.
   Admin: [
-    'ext:install',                         // tenant can install / uninstall extensions
     'branding:manage',                     // own tenant logo, theme, identity
     'branch:manage',
     'settings:manage',

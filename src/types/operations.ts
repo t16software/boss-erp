@@ -252,6 +252,36 @@ export type PosCashSession = {
   difference?: number; notes?: string; status: 'Open' | 'Closed'
 }
 
+/** POS → Config settings — defaults and rules in src/services/posSettings.ts (server: lib/posSettings.ts) */
+export type PosSettings = {
+  paymentMethods: PosPaymentMethod[]
+  defaultPaymentMethod: PosPaymentMethod
+  allowSplit: boolean
+  allowHold: boolean
+  /** Fixed note amounts for the quick-cash buttons; empty = smart round-ups */
+  quickCashNotes: number[]
+  defaultTheme: 'light' | 'dark'
+  gridDensity: 'compact' | 'comfortable' | 'large'
+  showStock: boolean
+  showProductCode: boolean
+  hideOutOfStock: boolean
+  beepOnAdd: boolean
+  paperWidth: '58mm' | '80mm'
+  showStoreName: boolean
+  headerText: string
+  showCashier: boolean
+  showCustomer: boolean
+  showTaxBreakup: boolean
+  showBarcode: boolean
+  autoPrint: boolean
+  blindClose: boolean
+  /** |counted − expected| above this needs a note at close; 0 = no limit */
+  varianceLimit: number
+  emailOnOpen: boolean
+  emailOnClose: boolean
+  extraEmails: string[]
+}
+
 export type PosConfig = {
   tenantId: number
   upi: PosUpiConfig
@@ -259,6 +289,7 @@ export type PosConfig = {
   allowCashDiscount: boolean
   requireCustomer: boolean
   counters?: PosCounter[]
+  settings?: PosSettings
 }
 
 export type PosCartItem = {

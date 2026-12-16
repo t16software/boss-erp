@@ -22,19 +22,13 @@ import {
   Warehouse, Map as MapIcon, LayoutPanelTop, Box, Handshake, Target, UserPlus, CalendarCheck, Radio, BarChart3, Car, Route, Plane, CarTaxiFront, TreePalm, BusFront, Wrench, Fuel, BellRing, CalendarRange, TicketPercent, Store, ScrollText, Link2, Bot, MessagesSquare, Megaphone, BellRing as BellIcon, MessageCircle as WaIcon, UsersRound, Banknote, UserCog, Factory, CalendarClock, Cog,
 } from 'lucide-react'
 
-/** POS opens in its own window sized to the screen (a fixed 1280×800 window is cut off on laptops) */
-function openPosWindow() {
-  const w = Math.max(800, window.screen.availWidth || 1280), h = Math.max(600, window.screen.availHeight || 800)
-  const win = window.open('/pos', 'pos-register', `popup,width=${w},height=${h},left=0,top=0`)
-  if (win) win.focus()
-  else window.location.assign('/pos')   // popups blocked → open POS in this tab instead
-}
 import { MODULE_ACCENTS, SCENE_CAPTIONS } from '../workspace/workspaceTheme'
 import { useTranslation } from 'react-i18next'
 import { useShell } from '../../contexts/ShellContext'
 import { BC_GROUPS, BC_MODULES, useBusinessControl } from './businessControl'
 import type { CustomerTab, VendorTab, CrmTab, FleetTab, TravelTab, HrTab, PayTab, MfgTab, EcomTab, ChatTab, WaTab, WarehouseTab, PurchaseTab, SalesTab, ProductTab, InventoryTab, ReportTab, GstTab } from '../../contexts/ShellContext'
 import type { ModuleKey } from '../../types'
+import { usePageAccess, SALES_TAB_PAGE, PURCHASE_TAB_PAGE } from '../../services/rolePermissions'
 
 /** Convert hyphenated module key to camelCase nav translation key */
 function navKey(key: string) {
@@ -106,6 +100,7 @@ export function AppSidebar() {
     onReportTabChange,
     gstTab,
     onGstTabChange,
+    posView,
     onPosViewChange,
     isSidebarOpen,
     isSidebarCollapsed,
@@ -116,9 +111,12 @@ export function AppSidebar() {
     brandName,
     workspaceMode,
     sysConfig,
+    activeUser,
   } = useShell()
 
   const { t } = useTranslation()
+  // Roles & Permissions: only the pages this role may open
+  const canPage = usePageAccess()
   const CRM_SECTIONS: { tab: CrmTab; label: string; icon: ReactNode }[] = [
     { tab: 'pipeline', label: 'Pipeline', icon: <Target size={15}/> },
     { tab: 'leads', label: 'Leads', icon: <UserPlus size={15}/> },
@@ -398,12 +396,14 @@ export function AppSidebar() {
       const tabs: PurchaseTab[] = ['request', 'quotation', 'order', 'grn', 'invoice', 'debit-note']
       const icons = [<ClipboardList size={15}/>, <FileQuestion size={15}/>, <ShoppingCart size={15}/>, <PackageCheck size={15}/>, <Receipt size={15}/>, <FileMinus size={15}/>]
       return labels.map((label, i) => ({ icon: icons[i], label, isActive: purchaseTab === tabs[i], enabled: moduleAccess['purchases'] ?? false, action: () => { onModuleChange('purchases'); onPurchaseTabChange(tabs[i]) } }))
+        .filter((_, i) => canPage(PURCHASE_TAB_PAGE[tabs[i]]))
     }
     if (effectiveModule === 'sales') {
       const labels = [t('subNav.saleProposal'), t('subNav.packingList'), t('subNav.delivery'), t('subNav.invoice'), t('subNav.creditNote'), t('subNav.proforma')]
       const tabs: SalesTab[] = ['proposal', 'packing-list', 'delivery', 'invoice', 'credit-note', 'proforma']
       const icons = [<FileSignature size={15}/>, <PackageOpen size={15}/>, <Truck size={15}/>, <Receipt size={15}/>, <FileMinus size={15}/>, <FileText size={15}/>]
       return labels.map((label, i) => ({ icon: icons[i], label, isActive: salesTab === tabs[i], enabled: moduleAccess['sales'] ?? false, action: () => { onModuleChange('sales'); onSalesTabChange(tabs[i]) } }))
+        .filter((_, i) => canPage(SALES_TAB_PAGE[tabs[i]]))
     }
     if (effectiveModule === 'products') {
       return [
@@ -439,8 +439,9 @@ export function AppSidebar() {
     }
     if (effectiveModule === 'pos') {
       return [
-        { icon: <Monitor size={15}/>,   label: t('subNav.openRegister'), isActive: false,                    enabled: moduleAccess['pos'] ?? false, action: () => openPosWindow() },
-        { icon: <Settings2 size={15}/>, label: t('subNav.posConfig'),    isActive: effectiveModule === 'pos', enabled: moduleAccess['pos'] ?? false, action: () => { onModuleChange('pos'); onPosViewChange('config') } },
+        // The register opens in this tab (no separate window)
+        { icon: <Monitor size={15}/>,   label: t('subNav.openRegister'), isActive: effectiveModule === 'pos' && posView === 'register', enabled: moduleAccess['pos'] ?? false, action: () => { onModuleChange('pos'); onPosViewChange('register') } },
+        { icon: <Settings2 size={15}/>, label: t('subNav.posConfig'),    isActive: effectiveModule === 'pos' && posView === 'config',   enabled: moduleAccess['pos'] ?? false, action: () => { onModuleChange('pos'); onPosViewChange('config') } },
       ]
     }
     if (BC_KEYS.includes(effectiveModule)) return bcItems
@@ -644,7 +645,7 @@ export function AppSidebar() {
                   { label: t('subNav.debitNote'),         tab: 'debit-note' },
                 ]
                 return renderSubmenu('purchases', <ShoppingCart size={18}/>, t('nav.purchases'), pActive, pEnabled,
-                  tabs.map(fi => ({ label: fi.label, enabled: pEnabled, isActive: pActive && purchaseTab === fi.tab, action: () => { onModuleChange('purchases'); onPurchaseTabChange(fi.tab) } })))
+                  tabs.filter(fi => canPage(PURCHASE_TAB_PAGE[fi.tab])).map(fi => ({ label: fi.label, enabled: pEnabled, isActive: pActive && purchaseTab === fi.tab, action: () => { onModuleChange('purchases'); onPurchaseTabChange(fi.tab) } })))
               }
               // -- Sales submenu -------------------------------------------
               if (item.key === 'sales') {
@@ -659,7 +660,7 @@ export function AppSidebar() {
                   { label: t('subNav.proforma'),     tab: 'proforma' },
                 ]
                 return renderSubmenu('sales', <Receipt size={18}/>, t('nav.sales'), sActive, sEnabled,
-                  tabs.map(fi => ({ label: fi.label, enabled: sEnabled, isActive: sActive && salesTab === fi.tab, action: () => { onModuleChange('sales'); onSalesTabChange(fi.tab) } })))
+                  tabs.filter(fi => canPage(SALES_TAB_PAGE[fi.tab])).map(fi => ({ label: fi.label, enabled: sEnabled, isActive: sActive && salesTab === fi.tab, action: () => { onModuleChange('sales'); onSalesTabChange(fi.tab) } })))
               }
               // -- Products submenu ----------------------------------------
               if (item.key === 'products') {
@@ -724,12 +725,12 @@ export function AppSidebar() {
                 return renderSubmenu('reports', <BarChart2 size={18}/>, t('nav.reports'), rActive, rEnabled,
                   tabs.map(fi => ({ label: fi.label, enabled: rEnabled, isActive: rActive && reportTab === fi.tab, action: () => { onModuleChange('reports'); onReportTabChange(fi.tab) } })))
               }
-              // -- POS submenu: Register (opens new tab) + Config ----------
+              // -- POS submenu: Register (in this tab) + Config ----------
               if (item.key === 'pos') {
                 const posEnabled = moduleAccess['pos']
                 return renderSubmenu('pos', <ShoppingBag size={18}/>, t('nav.pos'), effectiveModule === 'pos', posEnabled, [
-                  { label: t('subNav.openRegister'), enabled: posEnabled, isActive: false, action: () => openPosWindow() },
-                  { label: t('subNav.posConfig'),    enabled: posEnabled, isActive: false, action: () => { onModuleChange('pos'); onPosViewChange('config') } },
+                  { label: t('subNav.openRegister'), enabled: posEnabled, isActive: effectiveModule === 'pos' && posView === 'register', action: () => { onModuleChange('pos'); onPosViewChange('register') } },
+                  { label: t('subNav.posConfig'),    enabled: posEnabled, isActive: effectiveModule === 'pos' && posView === 'config', action: () => { onModuleChange('pos'); onPosViewChange('config') } },
                 ])
               }
               return (
@@ -760,8 +761,8 @@ export function AppSidebar() {
       </nav>
       )}
 
-      {/* -- Sidebar Footer: Extensions ---------------------------------- */}
-      {sysConfig.showExtensionsMenu !== false && (
+      {/* -- Sidebar Footer: Extensions (the marketplace is the platform's — Super Admin only) -- */}
+      {sysConfig.showExtensionsMenu !== false && activeUser?.role === 'Super Admin' && (
       <div className="sidebar-footer">
         <button className="sidebar-ext-launch-btn" onClick={() => window.open('/extensions', '_blank', 'noopener')} title={t('common.extensionsMarketplace')}>
           <LayoutGrid size={15} style={{ flexShrink: 0 }}/> <span className="nav-label">{t('common.marketplace')}</span>

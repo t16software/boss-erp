@@ -8,6 +8,7 @@ import { Badge, INR, Modal, Segmented, errMsg, fmtDate } from '../travel/travelU
 import { n, isLive, methodLabel, type Asset, type AssetDetail, type Category, type Lookups, type Maintenance } from './assetTypes'
 import { multiBranch } from '../../services/branchScope'
 import { usePagedRows } from '../shared/tableUtils'
+import BranchTag from '../shared/BranchTag'
 
 type Props = { canWrite: boolean; openId: number | null; setOpenId: (id: number | null) => void; onSuccess: (m: string) => void; onError: (m: string) => void }
 type Filter = 'live' | 'maint' | 'gone' | 'all'
@@ -129,7 +130,7 @@ export default function Register({ canWrite, openId, setOpenId, onSuccess, onErr
               <td><span className="coa-code">{a.assetCode}</span></td>
               <td><b style={{ fontSize: '0.84rem' }}>{a.name}</b>{(a.serialNo || a.makeModel) && <div style={{ fontSize: '0.72rem', color: '#94a3b8' }}>{[a.makeModel, a.serialNo && `S/N ${a.serialNo}`].filter(Boolean).join(' · ')}</div>}</td>
               <td style={{ fontSize: '0.8rem' }}>{a.categoryName}<div style={{ fontSize: '0.7rem', color: '#94a3b8' }}>{methodLabel(a)}</div></td>
-              <td style={{ fontSize: '0.8rem' }}>{[a.branchCode, a.location].filter(Boolean).join(' · ') || '—'}{a.custodianName && <div style={{ fontSize: '0.72rem', color: '#64748b' }}>{a.custodianName}</div>}</td>
+              <td style={{ fontSize: '0.8rem' }}>{a.branchCode && <BranchTag code={a.branchCode} always/>}{a.location && <span style={{ marginLeft: a.branchCode ? 6 : 0 }}>{a.location}</span>}{!a.branchCode && !a.location && '—'}{a.custodianName && <div style={{ fontSize: '0.72rem', color: '#64748b' }}>{a.custodianName}</div>}</td>
               <td style={{ fontSize: '0.8rem' }}>{fmtDate(a.inUseDate)}</td>
               <td style={{ textAlign: 'right' }}>{INR(a.cost)}</td>
               <td style={{ textAlign: 'right', color: '#64748b' }}>{INR(a.accumDep)}</td>

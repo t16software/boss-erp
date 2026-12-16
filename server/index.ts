@@ -57,6 +57,7 @@ import documentsRouter    from './routes/documents.js'
 import notificationsRouter from './routes/notifications.js'
 import configRouter       from './routes/config.js'
 import dataFileRouter     from './routes/dataFile.js'
+import bankAccountsRouter from './routes/bankAccounts.js'
 import rolesRouter        from './routes/roles.js'
 import plansRouter        from './routes/plans.js'
 import extensionsRouter   from './routes/extensions.js'
@@ -196,6 +197,7 @@ app.use('/api/documents',     documentsRouter)
 app.use('/api/notifications', notificationsRouter)
 app.use('/api/config',        configRouter)
 app.use('/api/data-file',     dataFileRouter)
+app.use('/api/bank-accounts', bankAccountsRouter)
 app.use('/api/roles',         rolesRouter)
 app.use('/api/plans',         plansRouter)
 app.use('/api/extensions',    extensionsRouter)

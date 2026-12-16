@@ -199,7 +199,7 @@ export default function HelpdeskPage({ canWrite, tenantId, onSuccess }: Props) {
 
       {/* New / Edit Ticket modal */}
       {modal?.open && (
-        <div className="coa-modal-overlay" onClick={e => { if (e.target === e.currentTarget) setModal(null) }}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal">
             <div className="coa-modal-header">
               <span>{modal.item.id ? 'Edit Ticket' : 'New Ticket'}</span>
@@ -249,7 +249,7 @@ export default function HelpdeskPage({ canWrite, tenantId, onSuccess }: Props) {
 
       {/* Delete confirm */}
       {deleteConfirm !== null && (
-        <div className="coa-modal-overlay" onClick={e => { if (e.target === e.currentTarget) setDeleteConfirm(null) }}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ maxWidth: 380 }}>
             <div className="coa-modal-header">
               <span>Confirm Delete</span>

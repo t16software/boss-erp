@@ -12,8 +12,10 @@ import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import ActivityLogViewer from '../shared/ActivityLogViewer'
 import PurchasePdfViewer, { type PurchasePdfDoc } from '../shared/PurchasePdfViewer'
 import { useSentMailCheck } from '../shared/SentMailCheck'
+import { usePageAccess, PURCHASE_TAB_PAGE } from '../../services/rolePermissions'
 import { logActivity, buildDiff, buildSummary, type DocType } from '../../services/activity-log'
 import { useTableSort, applySortFilter, SortTh, usePageSize, RowsSelect } from '../shared/tableUtils'
+import BranchTag, { branchOf } from '../shared/BranchTag'
 import { localToday, fromMax, clampFrom, clampTo } from '../../services/dates'
 import { defaultBranch, canPickBranch, multiBranch } from '../../services/branchScope'
 
@@ -155,13 +157,6 @@ function calcItem(
   if (taxMode === 'inclusive') { const tax = amount * it.taxPct / (100 + it.taxPct); return { amount, taxAmount: tax, total: amount } }
   const taxAmount = amount * it.taxPct / 100
   return { amount, taxAmount, total: amount + taxAmount }
-}
-
-function nextDocNo(docs: PurchaseDoc[], prefix: string): string {
-  const nums = docs
-    .map(d => parseInt(d.docNo.replace(/[^0-9]/g, ''), 10))
-    .filter(n => !isNaN(n))
-  return `${prefix}-${String((nums.length > 0 ? Math.max(...nums) : 0) + 1).padStart(4, '0')}`
 }
 
 function pageNums(cur: number, total: number): (number | '...')[] {
@@ -490,9 +485,8 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
         })
         onSuccess(`${updated.docNo} updated`)
       } else {
-        const fresh   = await api.get<PurchaseDoc[]>(tab.endpoint)
-        const docNo   = nextDocNo(fresh, tab.prefix)
-        const created = await api.post<PurchaseDoc>(tab.endpoint, { ...payload, docNo })
+        // Numbered on the server from the organisation's number series (Business Control → Number Series)
+        const created = await api.post<PurchaseDoc>(tab.endpoint, payload)
         setDocs(prev => [...prev, created])
         if (emailAfter) emailThenMark(created)
         void logActivity({ tenantId, docType: DOC_TYPE_MAP[tab.key], docId: created.id, docNo: created.docNo, action: 'created',
@@ -816,7 +810,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
                   <td>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.15rem' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                        <span className="coa-code" style={{ fontSize: '0.72rem', textDecoration: isDeleted ? 'line-through' : undefined }}>{d.docNo}</span>
+                        <span className="coa-code" style={{ fontSize: '0.72rem', textDecoration: isDeleted ? 'line-through' : undefined }}>{d.docNo}</span><BranchTag code={branchOf(d)}/>
                         {isDeleted && <span style={{ fontSize: '0.65rem', background: '#fef2f2', color: '#dc2626', borderRadius: 999, padding: '0 5px', fontWeight: 700, border: '1px solid #fca5a5' }}>Deleted</span>}
                       </div>
                       <span style={{ fontSize: '0.82rem', fontWeight: 500, color: '#1e293b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 210 }}>
@@ -924,7 +918,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
               <span style={{ fontSize: '0.7rem', fontWeight: 700, borderRadius: 99, padding: '2px 10px', border: '1.5px solid', ...statusStyle(d.status) }}>{d.status}</span>
               <span><strong>Date:</strong> {new Date(d.date).toLocaleDateString('en-IN')}</span>
               {d.dueDate && <span><strong>Due:</strong> {new Date(d.dueDate).toLocaleDateString('en-IN')}</span>}
-              {d.branchCode && <span><strong>Branch:</strong> {d.branchCode}</span>}
+              {d.branchCode && <span className="branch-meta"><strong>Branch:</strong> <BranchTag code={d.branchCode} always/></span>}
               {tab.hasVendor && d.vendorId && <span><strong>Vendor:</strong> {vendorName(d.vendorId)}</span>}
             </div>
             {(d.requester || d.department) && (
@@ -1048,7 +1042,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
         }
 
         return (
-          <div className="coa-modal-overlay" onClick={closeDetail}>
+          <div className="coa-modal-overlay">
             <div className="coa-modal" style={{ width: 'min(680px,95vw)' }} onClick={e => e.stopPropagation()}>
               <div className="coa-modal-header">
                 <h4 className="coa-form-title">
@@ -1084,7 +1078,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
           )
         }
         return (
-          <div className="coa-modal-overlay" onClick={() => { setShowForm(false); setFormFull(false) }}>
+          <div className="coa-modal-overlay">
             <div className="coa-modal" style={{ width: 'min(700px,95vw)' }} onClick={e => e.stopPropagation()}>
               <div className="coa-modal-header">
                 <h4 className="coa-form-title">{title}</h4>
@@ -1102,7 +1096,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
 
       {/* Delete Confirm */}
       {confirmDelete && (
-        <div className="coa-modal-overlay" onClick={() => setConfirmDelete(null)}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ width: 'min(400px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <h4 className="coa-form-title">Delete {tab.prefix}</h4>
@@ -1163,6 +1157,7 @@ type Props = {
 
 export default function PurchasesPage({ vendors, branches, products, canWrite, tenantId, activeTab, onTabChange, onError, onSuccess, gstEnabled = true, onGoToVendors }: Props) {
   const currentTab = PURCHASE_TABS.find(t => t.key === activeTab) ?? PURCHASE_TABS[0]
+  const canPage = usePageAccess()
   const [quotationPrefill, setQuotationPrefill] = useState<PurchaseDoc | null>(null)
   const [orderPrefill,     setOrderPrefill]     = useState<PurchaseDoc | null>(null)
   const [grnPrefill,       setGrnPrefill]       = useState<PurchaseDoc | null>(null)
@@ -1182,6 +1177,14 @@ export default function PurchasesPage({ vendors, branches, products, canWrite, t
     request: 'request', quotation: 'quotation', order: 'purchase order',
     grn: 'GRN', invoice: 'invoice', 'debit-note': 'debit note',
   }
+
+  // Roles & Permissions: only the documents this role may open — move to the first one it may
+  const allowedTabs = Object.keys(PURCHASE_TAB_PAGE).filter(t => canPage(PURCHASE_TAB_PAGE[t]))
+  const tabAllowed = allowedTabs.includes(activeTab)
+  useEffect(() => { if (!tabAllowed && allowedTabs[0]) onTabChange(allowedTabs[0]) }, [tabAllowed, allowedTabs[0], onTabChange]) // eslint-disable-line react-hooks/exhaustive-deps
+  if (!tabAllowed) return (
+      <div className="coa-page"><p className="notice">Your role doesn't include any purchase pages. Ask an Admin to change the role in Business Control → Roles &amp; Permissions.</p></div>
+  )
 
   return (
     <div className="coa-page">

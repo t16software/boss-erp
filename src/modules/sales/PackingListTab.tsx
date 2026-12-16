@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect } from 'react'
 import { Plus, Search, Pencil, Trash2, ChevronLeft, ChevronRight, X, Package, Truck, Maximize2, Minimize2, ArrowLeft, FileText, Printer, Clock, RotateCcw, CalendarDays } from 'lucide-react'
 import { statusOptions, formStatusOptions, isLocked, canDelete, lockedReason } from './salesFlow'
 import { SalesTable, SalesRow, DocCell, DateCell, TextCell, ItemsCell, NumCell, StatusCell, ActionsCell, RowAction, EmptyRow } from './SalesTable'
+import { branchOf } from '../shared/BranchTag'
 import { SortTh, useTableSort, applySortFilter, pageNums, PAGE_SIZES, type PageSize } from '../shared/tableUtils'
 import type { Customer, Branch, Product, StockLocation, InventoryData } from '../../types'
 import { api } from '../../services/api'
@@ -13,6 +14,7 @@ import { logActivity, buildDiff, buildSummary } from '../../services/activity-lo
 import { localToday, fromMax, clampFrom, clampTo } from '../../services/dates'
 import { defaultBranch, canPickBranch, multiBranch } from '../../services/branchScope'
 import { fromSource, withSource, lockedTip, LOCKED_FIELDS, type SourcedLine } from './lineSource'
+import BranchTag from '../shared/BranchTag'
 
 type PLStatus = 'Draft' | 'Packed' | 'Dispatched' | 'Cancelled'
 const STATUSES: PLStatus[] = ['Draft', 'Packed', 'Dispatched', 'Cancelled']
@@ -75,14 +77,6 @@ const EMPTY_FORM: FormDraft = {
   customerId: 0, soRef: '', proposalId: null, fromLocationId: 0, date: today(), branchCode: '',
   deliveryAddress: '', carrier: '', trackingNo: '',
   status: 'Draft', items: [], packingNotes: '', notes: '',
-}
-
-function nextPlNo(lists: PLDoc[]): string {
-  const nums = lists
-    .map(l => parseInt(l.plNo.replace(/[^0-9]/g, ''), 10))
-    .filter(n => !isNaN(n))
-  const max = nums.length > 0 ? Math.max(...nums) : 0
-  return `PL-${String(max + 1).padStart(4, '0')}`
 }
 
 type Props = {
@@ -290,8 +284,8 @@ export default function PackingListTab({ customers, branches, products, location
           ]) || undefined,
         })
       } else {
-        const plNo = nextPlNo(lists)
-        const created = await api.post<PLDoc>('/sales-flow/packing-lists', { ...cleanForm, ...totals, plNo, tenantId })
+        // Numbered on the server from the organisation's number series (Business Control → Number Series)
+        const created = await api.post<PLDoc>('/sales-flow/packing-lists', { ...cleanForm, ...totals, plNo: undefined, tenantId })
         setLists(prev => [...prev, created])
         onSuccess(`${created.plNo} created`)
         void logActivity({ tenantId, docType: 'packing-list', docId: created.id, docNo: created.plNo, action: 'created',
@@ -438,7 +432,7 @@ export default function PackingListTab({ customers, branches, products, location
             const ref = [l.soRef, l.carrier].filter(Boolean).join(' · ')
             return (
               <SalesRow key={l.id} deleted={isDeleted} onOpen={() => setShowDetail(l)}>
-                <DocCell party={customerName(l.customerId)} no={l.plNo} deleted={isDeleted} sub={ref || 'No reference'}/>
+                <DocCell party={customerName(l.customerId)} no={l.plNo} branch={branchOf(l)} deleted={isDeleted} sub={ref || 'No reference'}/>
                 <DateCell date={l.date}/>
                 <TextCell text={l.deliveryAddress}/>
                 <ItemsCell count={l.items.length}/>
@@ -498,7 +492,7 @@ export default function PackingListTab({ customers, branches, products, location
             <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', marginBottom: '0.75rem', fontSize: '0.82rem', color: '#475569' }}>
               {statusBadge(l.status)}
               <span><strong>Date:</strong> {new Date(l.date).toLocaleDateString('en-IN')}</span>
-              <span><strong>Branch:</strong> {l.branchCode}</span>
+              {l.branchCode && <span className="branch-meta"><strong>Branch:</strong> <BranchTag code={l.branchCode} always/></span>}
               {l.soRef && <span><strong>Ref:</strong> {l.soRef}</span>}
               {l.fromLocationId ? <span><strong>Warehouse:</strong> {locations.find(loc => loc.id === l.fromLocationId)?.name ?? l.fromLocationId}</span> : null}
               {l.carrier && <span><strong>Carrier:</strong> {l.carrier}</span>}
@@ -586,7 +580,7 @@ export default function PackingListTab({ customers, branches, products, location
         }
 
         return (
-          <div className="coa-modal-overlay" onClick={closeDetail}>
+          <div className="coa-modal-overlay">
             <div className="coa-modal" style={{ width: 'min(760px,95vw)' }} onClick={e => e.stopPropagation()}>
               <div className="coa-modal-header">
                 <h4 className="coa-form-title">{l.plNo} — {customerName(l.customerId)}</h4>
@@ -777,7 +771,7 @@ export default function PackingListTab({ customers, branches, products, location
         }
 
         return (
-          <div className="coa-modal-overlay" onClick={closeForm}>
+          <div className="coa-modal-overlay">
             <div className="coa-modal" style={{ width: 'min(800px,95vw)' }} onClick={e => e.stopPropagation()}>
               {formHeader}
               {formBody}
@@ -791,7 +785,7 @@ export default function PackingListTab({ customers, branches, products, location
       {logDoc && <ActivityLogViewer docType="packing-list" docId={logDoc.id} docNo={logDoc.plNo} onClose={() => setLogDoc(null)} />}
 
       {confirmDelete && (
-        <div className="coa-modal-overlay" onClick={() => setConfirmDelete(null)}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ width: 'min(400px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <h4 className="coa-form-title">Delete Packing List</h4>

@@ -114,7 +114,7 @@ export default function WebsiteDialog({ canEdit, onClose, onSuccess, onError, on
   const host = (u?: string | null) => { try { return u ? new URL(u).hostname.replace(/^www\./, '') : '' } catch { return u ?? '' } }
 
   return (
-    <div className="coa-modal-overlay" onClick={e => { if (e.target === e.currentTarget) onClose() }}>
+    <div className="coa-modal-overlay">
       <div className="coa-modal web-dlg" role="dialog" aria-modal="true" aria-label="Website">
         <div className="coa-modal-header">
           <h4 className="coa-form-title web-dlg-title">

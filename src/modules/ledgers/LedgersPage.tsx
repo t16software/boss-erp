@@ -6,6 +6,7 @@ import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import { defaultBranch, canPickBranch, multiBranch } from '../../services/branchScope'
 import { fromMax, clampFrom, clampTo, localToday } from '../../services/dates'
 import { usePageSize, RowsSelect } from '../shared/tableUtils'
+import BranchTag from '../shared/BranchTag'
 
 type Tab = 'journal' | 'gl' | 'soa'
 type CoaType = 'Asset' | 'Liability' | 'Equity' | 'Income' | 'Expense'
@@ -608,7 +609,7 @@ export default function LedgersPage({
                       <span className="ldg-coa-pill">{e.coaCode}</span>
                       {acct && <span className="ldg-acct-name">{acct.name}</span>}
                     </td>
-                    <td><span className="ldg-branch-tag">{e.branchCode}</span></td>
+                    <td><BranchTag code={e.branchCode} always/></td>
                     <td className="ldg-th-right">
                       {e.debit > 0
                         ? <span className="ldg-debit">{INR(e.debit)}</span>
@@ -1016,7 +1017,7 @@ export default function LedgersPage({
           MODAL: POST ENTRY
           ---------------------------------------------- */}
       {showForm && canWrite && (
-        <div className="coa-modal-overlay" onClick={e => { if (e.target === e.currentTarget) setShowForm(false) }}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal ldg-modal ldg-voucher-modal">
             <div className="coa-modal-header">
               <h4 className="coa-form-title">New Journal Voucher</h4>

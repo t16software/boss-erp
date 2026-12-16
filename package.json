@@ -13,6 +13,7 @@
     "server:start": "tsx server/index.ts",
     "build:server": "tsc -p tsconfig.server.json",
     "start:server": "node dist-server/index.js",
+    "pos:dark": "node scripts/gen-pos-dark.mjs",
     "migrate": "tsx server/migrate.ts",
     "migrate:rollback": "tsx server/migrate.ts --rollback",
     "tenants:split": "tsx server/split-tenants.ts",

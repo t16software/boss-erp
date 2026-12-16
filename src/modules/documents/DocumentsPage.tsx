@@ -422,7 +422,7 @@ export default function DocumentsPage({
 
       {/* ── Upload Modal ── */}
       {showUpload && (
-        <div className="coa-modal-overlay" onClick={() => setShowUpload(false)}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ maxWidth: 540 }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <span>Upload File</span>
@@ -490,7 +490,7 @@ export default function DocumentsPage({
 
       {/* ── New Folder Modal ── */}
       {showNewFolder && (
-        <div className="coa-modal-overlay" onClick={() => setShowNewFolder(false)}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ maxWidth: 400 }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <span>New Folder</span>
@@ -551,7 +551,7 @@ export default function DocumentsPage({
 
       {/* ── Confirm delete: file ── */}
       {delDoc && (
-        <div className="coa-modal-overlay" onClick={() => setDelDoc(null)}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ width: 'min(440px, 95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header"><span>Delete file</span><button className="coa-modal-close" onClick={() => setDelDoc(null)}><X size={16}/></button></div>
             <div className="coa-modal-body"><p>Permanently delete <b>{delDoc.name}</b>? The stored file is removed and cannot be recovered.</p></div>
@@ -565,7 +565,7 @@ export default function DocumentsPage({
 
       {/* ── Confirm delete: folder ── */}
       {delFolder && (
-        <div className="coa-modal-overlay" onClick={() => setDelFolder(null)}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ width: 'min(440px, 95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header"><span>Delete folder</span><button className="coa-modal-close" onClick={() => setDelFolder(null)}><X size={16}/></button></div>
             <div className="coa-modal-body"><p>Delete the folder <b>{delFolder.name}</b> and its sub-folders? The {countFiles(delFolder.id)} file(s) inside are kept and move to My Drive.</p></div>
@@ -653,7 +653,7 @@ function DocPreview({ doc, onClose, onDownload, canDelete, onDelete }: {
   const csv = kind === 'csv' && state.text !== undefined ? parseCsv(state.text) : null
 
   return (
-    <div className="coa-modal-overlay" onClick={onClose}>
+    <div className="coa-modal-overlay">
       <div className="coa-modal doc-preview-modal" onClick={e => e.stopPropagation()}>
         <div className="coa-modal-header">
           <span className="doc-preview-title" title={doc.name}>{doc.name}</span>

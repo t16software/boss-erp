@@ -239,7 +239,7 @@ export default function TenantUsersPanel({ tenant, summary, onSummaryChange, onS
 
       {/* ── Add / edit user ──────────────────────────────────────────────── */}
       {editing && (
-        <div className="coa-modal-backdrop" onClick={() => !busy && setEditing(null)}>
+        <div className="coa-modal-backdrop">
           <div className="coa-modal" style={{ width: 'min(500px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <span className="coa-form-title">{editing === 'new' ? `Add user to ${tenant.name}` : `Edit ${editing.name}`}</span>
@@ -297,7 +297,7 @@ export default function TenantUsersPanel({ tenant, summary, onSummaryChange, onS
 
       {/* ── Reset password ───────────────────────────────────────────────── */}
       {resetFor && (
-        <div className="coa-modal-backdrop" onClick={() => !busy && setResetFor(null)}>
+        <div className="coa-modal-backdrop">
           <div className="coa-modal" style={{ width: 'min(440px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <span className="coa-form-title">Reset password — {resetFor.name}</span>
@@ -329,7 +329,7 @@ export default function TenantUsersPanel({ tenant, summary, onSummaryChange, onS
 
       {/* ── Remove user ──────────────────────────────────────────────────── */}
       {deleteFor && (
-        <div className="coa-modal-backdrop" onClick={() => !busy && setDeleteFor(null)}>
+        <div className="coa-modal-backdrop">
           <div className="coa-modal" style={{ width: 'min(420px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <span className="coa-form-title">Remove user</span>

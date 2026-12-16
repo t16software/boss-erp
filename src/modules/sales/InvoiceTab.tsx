@@ -6,6 +6,7 @@ import {
 import { statusOptions, formStatusOptions, isLocked, canDelete, lockedReason, isPastDue } from './salesFlow'
 import type { InvoiceDefaults } from '../settings/InvoiceDefaultsTab'
 import { SalesTable, SalesRow, DocCell, DateCell, ItemsCell, AmountCell, StatusCell, ActionsCell, RowAction, EmptyRow, TotalsRow, fmtMoney } from './SalesTable'
+import { branchOf } from '../shared/BranchTag'
 import type { Customer, Branch, Product } from '../../types'
 import { api, decodeJwt, getToken } from '../../services/api'
 import SearchCombo from '../shared/SearchCombo'
@@ -14,9 +15,11 @@ import SalesPdfViewer, { type PdfDocData } from '../shared/SalesPdfViewer'
 import ActivityLogViewer from '../shared/ActivityLogViewer'
 import { logActivity, buildDiff, buildSummary } from '../../services/activity-log'
 import { SortTh, useTableSort, applySortFilter, pageNums, PAGE_SIZES, type PageSize } from '../shared/tableUtils'
+import { useDiscountPolicy, capDiscount } from '../../services/discountPolicy'
 import { localToday, fromMax, clampFrom, clampTo } from '../../services/dates'
 import { defaultBranch, canPickBranch, multiBranch } from '../../services/branchScope'
 import { fromSource, lockedTip, LOCKED_TAX_FIELDS, taxLocked, lockedGst, type SourcedLine } from './lineSource'
+import BranchTag from '../shared/BranchTag'
 
 type InvStatus = 'Draft' | 'Posted' | 'Paid' | 'Cancelled'
 const INV_STATUSES: InvStatus[] = ['Draft', 'Posted', 'Paid', 'Cancelled']
@@ -101,11 +104,6 @@ function calcItem(raw: typeof EMPTY_ITEM_BASE, taxMode: 'exclusive' | 'inclusive
 const today = () => localToday()
 const INR   = (n: number) => (Number(n) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })
 
-function nextInvNo(docs: InvoiceDoc[]): string {
-  const nums = docs.map(d => parseInt(d.docNo.replace(/[^0-9]/g, ''), 10)).filter(n => !isNaN(n))
-  return `SINV-${String((nums.length > 0 ? Math.max(...nums) : 0) + 1).padStart(4, '0')}`
-}
-
 function currentUserEmail(): string {
   const token = getToken()
   if (!token) return ''
@@ -154,6 +152,8 @@ type Props = {
 }
 
 export default function InvoiceTab({ customers, branches, products, tenantId, canWrite, gstEnabled = true, onError, onSuccess, onCreateCreditNote, seed, onSeedConsumed, onCountsChange, highlightId: highlightIdProp }: Props) {
+  // Business Control → Discounts: the Disc % field is hidden when discounts are off, and capped
+  const discPolicy = useDiscountPolicy()
   const [docs, setDocs]                 = useState<InvoiceDoc[]>([])
   const [loading, setLoading]           = useState(false)
   const [saving, setSaving]             = useState(false)
@@ -426,9 +426,8 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
           ]) || undefined,
         })
       } else {
-        const freshDocs = await api.get<InvoiceDoc[]>('/sales-flow/invoices')
-        const docNo     = nextInvNo(freshDocs)
-        const created   = await api.post<InvoiceDoc>('/sales-flow/invoices', { ...payload, docNo })
+        // Numbered on the server from the organisation's number series (Business Control → Number Series)
+        const created   = await api.post<InvoiceDoc>('/sales-flow/invoices', payload)
         setDocs(prev => [...prev, created])
         onSuccess(`${created.docNo} created`)
         void logActivity({ tenantId, docType: 'invoice', docId: created.id, docNo: created.docNo, action: 'created',
@@ -570,6 +569,7 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
               <SalesRow key={d.id} deleted={isDeleted} highlighted={d.id === highlightId} onOpen={() => setShowDetail(d)}>
                 <DocCell party={d.partyId ? customerName(d.partyId) : 'Walk-in customer'}
                   no={d.docNo}
+                  branch={branchOf(d)}
                   deleted={isDeleted}
                   tags={<>
                     {d.posOrderId && <span className="sl-tag sl-tag--warning">POS</span>}
@@ -650,7 +650,7 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
               <span className={badgeClass(d.status)}>{d.status}</span>
               <span><strong>Date:</strong> {new Date(d.date).toLocaleDateString('en-IN')}</span>
               {d.dueDate && <span><strong>Due:</strong> {new Date(d.dueDate).toLocaleDateString('en-IN')}</span>}
-              {d.branchCode && <span><strong>Branch:</strong> {d.branchCode}</span>}
+              {d.branchCode && <span className="branch-meta"><strong>Branch:</strong> <BranchTag code={d.branchCode} always/></span>}
               {d.updatedBy && <span style={{ color: '#94a3b8' }}>by {d.updatedBy.replace(/@.*/, '')}</span>}
             </div>
             {(d.billTo || d.shipTo) && (
@@ -749,7 +749,7 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
         }
 
         return (
-          <div className="coa-modal-overlay" onClick={closeDetail}>
+          <div className="coa-modal-overlay">
             <div className="coa-modal" style={{ width: 'min(700px,95vw)' }} onClick={e => e.stopPropagation()}>
               <div className="coa-modal-header">
                 <h4 className="coa-form-title">{d.docNo} — {customerName(d.partyId)}</h4>
@@ -876,7 +876,7 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
                 <span style={{ flex: '0 0 58px' }}>Qty</span>
                 <span style={{ flex: '0 0 58px' }}>Unit</span>
                 <span style={{ flex: '1 0 80px', minWidth: 80 }}>Unit Price</span>
-                <span style={{ flex: '0 0 55px' }}>Disc%</span>
+                {discPolicy.salesEnabled && <span style={{ flex: '0 0 55px' }} title={`Up to ${discPolicy.salesMaxPct}%`}>Disc%</span>}
                 <span style={{ flex: '0 0 55px' }}>Tax%</span>
                 <span style={{ flex: '0 0 70px', textAlign: 'right' }}>Total</span>
                 <span style={{ width: '24px' }}/>
@@ -907,7 +907,7 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
                 <input className="po-item-input" style={{ flex: '0 0 58px' }} type="number" min={0.01} step={0.01} placeholder="Qty"   value={it.qty}         onChange={e => updateItem(idx, 'qty',         Number(e.target.value))}/>
                 <input readOnly={fromSource(it)} title={fromSource(it) ? lockedTip(it) : undefined} maxLength={20} className={`po-item-input${fromSource(it) ? ' is-locked' : ''}`} style={{ flex: '0 0 58px' }}                              placeholder="Unit"            value={it.unit}        onChange={e => updateItem(idx, 'unit',        e.target.value)}/>
                 <input className="po-item-input" style={{ flex: '1 0 80px' }} type="number" min={0}       step={0.01} placeholder="Price" value={it.unitPrice}   onChange={e => updateItem(idx, 'unitPrice',   Number(e.target.value))}/>
-                <input className="po-item-input" style={{ flex: '0 0 55px' }} type="number" min={0} max={100} placeholder="0"          value={it.discountPct} onChange={e => updateItem(idx, 'discountPct', Number(e.target.value))}/>
+                {discPolicy.salesEnabled && <input className="po-item-input" style={{ flex: '0 0 55px' }} type="number" min={0} max={discPolicy.salesMaxPct} placeholder="0" title={`Up to ${discPolicy.salesMaxPct}%`} value={it.discountPct} onChange={e => updateItem(idx, 'discountPct', capDiscount(Number(e.target.value), discPolicy.salesMaxPct))}/>}
                 <input readOnly={fromSource(it)} title={fromSource(it) ? lockedTip(it) : undefined} className={`po-item-input${fromSource(it) ? ' is-locked' : ''}`} style={{ flex: '0 0 55px' }} type="number" min={0} max={100} placeholder="0"          value={it.taxPct}      onChange={e => updateItem(idx, 'taxPct',      Number(e.target.value))}/>
                 <span className="po-item-total" style={{ flex: '0 0 70px' }}>{INR(it.total)}</span>
                 <button className="coa-btn-edit" style={{ color: '#dc2626', flexShrink: 0 }} onClick={() => removeItem(idx)}><X size={12}/></button>
@@ -960,7 +960,7 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
         }
 
         return (
-          <div className="coa-modal-overlay" onClick={closeForm}>
+          <div className="coa-modal-overlay">
             <div className="coa-modal" style={{ width: 'min(900px,97vw)' }} onClick={e => e.stopPropagation()}>
               <div className="coa-modal-header">
                 <h4 className="coa-form-title">{editId ? 'Edit Invoice' : 'New Sales Invoice'}</h4>
@@ -982,7 +982,7 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
       {logDoc && <ActivityLogViewer docType="invoice" docId={logDoc.id} docNo={logDoc.docNo} onClose={() => setLogDoc(null)} />}
 
       {confirmDelete && (
-        <div className="coa-modal-overlay" onClick={() => setConfirmDelete(null)}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ width: 'min(400px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <h4 className="coa-form-title">Delete Invoice</h4>

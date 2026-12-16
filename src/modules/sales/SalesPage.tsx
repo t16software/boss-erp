@@ -12,6 +12,7 @@ import ProformaTab, { type ProformaDoc } from './ProformaTab'
 import { isPastDue } from './salesFlow'
 import { withSource } from './lineSource'
 import { localDay } from '../../services/sales-flow.service'
+import { usePageAccess, SALES_TAB_PAGE } from '../../services/rolePermissions'
 import './SalesPage.css'
 
 
@@ -144,6 +145,15 @@ export default function SalesPage({ customers, branches, products, inventoryData
 
   const inr = (v: number) => '₹' + v.toLocaleString('en-IN', { maximumFractionDigits: 0 })
   const step = flow.steps.find(st => st.key === activeTab)
+
+  // Roles & Permissions: only the documents this role may open — move to the first one it may
+  const canPage = usePageAccess()
+  const allowedTabs = Object.keys(SALES_TAB_PAGE).filter(t => canPage(SALES_TAB_PAGE[t]))
+  const tabAllowed = allowedTabs.includes(activeTab)
+  useEffect(() => { if (!tabAllowed && allowedTabs[0]) onTabChange(allowedTabs[0]) }, [tabAllowed, allowedTabs[0], onTabChange]) // eslint-disable-line react-hooks/exhaustive-deps
+  if (!tabAllowed) return (
+      <div className="coa-page"><p className="notice">Your role doesn't include any sales pages. Ask an Admin to change the role in Business Control → Roles &amp; Permissions.</p></div>
+  )
 
   return (
     <div className="coa-page sl">

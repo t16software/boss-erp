@@ -5,6 +5,7 @@ import * as UserService from '../../services/user.service'
 import { useFieldErrors, FieldError, EMAIL_RE } from '../shared/fieldErrors'
 import { multiBranch } from '../../services/branchScope'
 import { usePageSize, RowsSelect } from '../shared/tableUtils'
+import BranchTag from '../shared/BranchTag'
 
 function pageNums(cur: number, total: number): (number | '…')[] {
   if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1)
@@ -43,19 +44,22 @@ type Props = {
   canWrite: boolean
   tenantId: number
   currentUserRole?: string
+  /** The organisation's custom roles (Business Control → Roles & Permissions) */
+  customRoles?: string[]
   onError: (msg: string) => void
   onSuccess: (msg: string) => void
 }
 
-export default function UsersPage({ users, branches = [], onUpdate, onAdd, canWrite, tenantId, currentUserRole, onError, onSuccess }: Props) {
+export default function UsersPage({ users, branches = [], onUpdate, onAdd, canWrite, tenantId, currentUserRole, customRoles = [], onError, onSuccess }: Props) {
   const [pageSize, setPageSize] = usePageSize()
   const mainBranch = branches.find(b => b.isMain)?.code ?? branches[0]?.code ?? ''
-  const branchName = (code?: string) => branches.find(b => b.code === code)?.name ?? code ?? '—'
   const isSuperAdmin = currentUserRole === 'Super Admin'
   // Roles the current user is allowed to assign
-  const assignableRoles: Role[] = isSuperAdmin
-    ? ROLES
-    : ROLES.filter(r => r !== 'Super Admin')
+  // Built-in roles, then the organisation's custom roles (Business Control → Roles & Permissions)
+  const assignableRoles: Role[] = [
+    ...(isSuperAdmin ? ROLES : ROLES.filter(r => r !== 'Super Admin')),
+    ...customRoles.filter(r => !ROLES.includes(r as Role)).map(r => r as Role),
+  ]
   const [search, setSearch]           = useState('')
   const [roleFilter, setRoleFilter]   = useState<Role | 'All'>('All')
   const [statusFilter, setStatus]     = useState<AppUser['status'] | 'All'>('All')
@@ -229,7 +233,7 @@ export default function UsersPage({ users, branches = [], onUpdate, onAdd, canWr
                 <td style={{ fontWeight: 500 }}>{u.name}</td>
                 <td style={{ color: '#475569' }}>{u.email}</td>
                 <td><span className={ROLE_BADGE_CLASS[u.role]}>{u.role}</span></td>
-                <td style={{ fontSize: '0.8rem', color: '#475569' }} title={branchName(u.branchCode)}>{u.branchCode || '—'}</td>
+                <td>{u.branchCode ? <BranchTag code={u.branchCode} always/> : <span style={{ color: '#94a3b8' }}>—</span>}</td>
                 <td>
                   {canWrite ? (
                     <button
@@ -293,7 +297,7 @@ export default function UsersPage({ users, branches = [], onUpdate, onAdd, canWr
 
       {/* ── Add / Edit Modal ───────────────────────────────────────── */}
       {showForm && (
-        <div className="coa-modal-overlay" onClick={closeForm}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ width: 'min(500px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <h4 className="coa-form-title">{editId === null ? 'Add User' : 'Edit User'}</h4>
@@ -376,7 +380,7 @@ export default function UsersPage({ users, branches = [], onUpdate, onAdd, canWr
 
       {/* ── Delete Confirm ─────────────────────────────────────────── */}
       {confirmDelete && (
-        <div className="coa-modal-overlay" onClick={() => setConfirmDelete(null)}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ width: 'min(400px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <h4 className="coa-form-title">Delete User</h4>

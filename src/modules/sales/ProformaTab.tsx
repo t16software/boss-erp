@@ -5,9 +5,11 @@ import {
 } from 'lucide-react'
 import { statusOptions, formStatusOptions, isLocked, canDelete, lockedReason } from './salesFlow'
 import { SalesTable, SalesRow, DocCell, DateCell, ItemsCell, AmountCell, StatusCell, ActionsCell, RowAction, EmptyRow, TotalsRow } from './SalesTable'
+import { branchOf } from '../shared/BranchTag'
 import { SortTh, useTableSort, applySortFilter, pageNums, PAGE_SIZES, type PageSize } from '../shared/tableUtils'
 import type { Customer, Branch, Product } from '../../types'
 import { api } from '../../services/api'
+import { useDiscountPolicy, capDiscount } from '../../services/discountPolicy'
 import SearchCombo from '../shared/SearchCombo'
 import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import SalesPdfViewer, { type PdfDocData } from '../shared/SalesPdfViewer'
@@ -16,6 +18,7 @@ import ActivityLogViewer from '../shared/ActivityLogViewer'
 import { logActivity, buildDiff, buildSummary } from '../../services/activity-log'
 import { localToday, fromMax, clampFrom, clampTo } from '../../services/dates'
 import { defaultBranch, canPickBranch, multiBranch } from '../../services/branchScope'
+import BranchTag from '../shared/BranchTag'
 
 type PIStatus = 'Draft' | 'Sent' | 'Converted' | 'Cancelled'
 const PI_STATUSES: PIStatus[] = ['Draft', 'Sent', 'Converted', 'Cancelled']
@@ -84,11 +87,6 @@ function calcItem(
 const today = () => localToday()
 const INR   = (n: number) => (Number(n) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })
 
-function nextPINo(docs: ProformaDoc[]): string {
-  const nums = docs.map(d => parseInt(d.docNo.replace(/[^0-9]/g, ''), 10)).filter(n => !isNaN(n))
-  return `PI-${String((nums.length > 0 ? Math.max(...nums) : 0) + 1).padStart(4, '0')}`
-}
-
 type FormDraft = {
   partyId: number
   date: string
@@ -120,6 +118,8 @@ type Props = {
 }
 
 export default function ProformaTab({ customers, branches, products, tenantId, canWrite, gstEnabled = true, onError, onSuccess, onConvertToInvoice, onCountsChange }: Props) {
+  // Business Control → Discounts: the Disc % field is hidden when discounts are off, and capped
+  const discPolicy = useDiscountPolicy()
   const [docs, setDocs]                 = useState<ProformaDoc[]>([])
   const [loading, setLoading]           = useState(false)
   const [saving, setSaving]             = useState(false)
@@ -296,9 +296,8 @@ export default function ProformaTab({ customers, branches, products, tenantId, c
           ]) || undefined,
         })
       } else {
-        const freshDocs = await api.get<ProformaDoc[]>('/sales-flow/proforma')
-        const docNo     = nextPINo(freshDocs)
-        const created   = await api.post<ProformaDoc>('/sales-flow/proforma', { ...payload, docNo })
+        // Numbered on the server from the organisation's number series (Business Control → Number Series)
+        const created   = await api.post<ProformaDoc>('/sales-flow/proforma', payload)
         setDocs(prev => [...prev, created])
         if (emailAfter) emailThenMark(created)
         onSuccess(`${created.docNo} created`)
@@ -450,7 +449,7 @@ export default function ProformaTab({ customers, branches, products, tenantId, c
             const isDeleted = !!d.deletedAt
             return (
               <SalesRow key={d.id} deleted={isDeleted} onOpen={() => setShowDetail(d)}>
-                <DocCell party={customerName(d.partyId)} no={d.docNo} deleted={isDeleted}/>
+                <DocCell party={customerName(d.partyId)} no={d.docNo} branch={branchOf(d)} deleted={isDeleted}/>
                 <DateCell date={d.date}/>
                 <td className="sl-c-text">
                   {d.taxMode === 'inclusive' ? <span className="sl-tag sl-tag--info">Tax inclusive</span>
@@ -522,7 +521,7 @@ export default function ProformaTab({ customers, branches, products, tenantId, c
             <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', marginBottom: '0.75rem', fontSize: '0.82rem', color: '#475569', alignItems: 'center' }}>
               <span className={badgeClass(d.status)}>{d.status}</span>
               <span><strong>Date:</strong> {new Date(d.date).toLocaleDateString('en-IN')}</span>
-              {d.branchCode && <span><strong>Branch:</strong> {d.branchCode}</span>}
+              {d.branchCode && <span className="branch-meta"><strong>Branch:</strong> <BranchTag code={d.branchCode} always/></span>}
               {taxBadge && (
                 <span style={{ fontSize: '0.72rem', background: taxBadge.bg, color: taxBadge.color, borderRadius: 999, padding: '1px 8px', fontWeight: 700 }}>{taxBadge.text}</span>
               )}
@@ -610,7 +609,7 @@ export default function ProformaTab({ customers, branches, products, tenantId, c
         }
 
         return (
-          <div className="coa-modal-overlay" onClick={closeDetail}>
+          <div className="coa-modal-overlay">
             <div className="coa-modal" style={{ width: 'min(700px,95vw)' }} onClick={e => e.stopPropagation()}>
               <div className="coa-modal-header">
                 <h4 className="coa-form-title">{d.docNo} — {customerName(d.partyId)}</h4>
@@ -707,7 +706,7 @@ export default function ProformaTab({ customers, branches, products, tenantId, c
                 <span style={{ flex: '0 0 58px' }}>Qty</span>
                 <span style={{ flex: '0 0 58px' }}>Unit</span>
                 <span style={{ flex: '1 0 80px', minWidth: 80 }}>Unit Price{form.taxMode === 'inclusive' ? ' (incl. tax)' : ''}</span>
-                <span style={{ flex: '0 0 55px' }}>Disc%</span>
+                {discPolicy.salesEnabled && <span style={{ flex: '0 0 55px' }} title={`Up to ${discPolicy.salesMaxPct}%`}>Disc%</span>}
                 <span style={{ flex: '0 0 55px' }}>{form.taxMode === 'exempt' ? 'Tax%' : 'Tax%'}</span>
                 <span style={{ flex: '0 0 70px', textAlign: 'right' }}>Total</span>
                 <span style={{ width: '24px' }}/>
@@ -734,7 +733,7 @@ export default function ProformaTab({ customers, branches, products, tenantId, c
                   <input className="po-item-input" style={{ flex: '0 0 58px' }} type="number" min={0.01} step={0.01} placeholder="Qty"   value={it.qty}         onChange={e => updateItem(idx, 'qty',         Number(e.target.value))}/>
                   <input maxLength={20} className="po-item-input" style={{ flex: '0 0 58px' }}                              placeholder="Unit"            value={it.unit}        onChange={e => updateItem(idx, 'unit',        e.target.value)}/>
                   <input className="po-item-input" style={{ flex: '1 0 80px' }} type="number" min={0}       step={0.01} placeholder="Price" value={it.unitPrice}   onChange={e => updateItem(idx, 'unitPrice',   Number(e.target.value))}/>
-                  <input className="po-item-input" style={{ flex: '0 0 55px' }} type="number" min={0} max={100} placeholder="0"          value={it.discountPct} onChange={e => updateItem(idx, 'discountPct', Number(e.target.value))}/>
+                  {discPolicy.salesEnabled && <input className="po-item-input" style={{ flex: '0 0 55px' }} type="number" min={0} max={discPolicy.salesMaxPct} placeholder="0" title={`Up to ${discPolicy.salesMaxPct}%`} value={it.discountPct} onChange={e => updateItem(idx, 'discountPct', capDiscount(Number(e.target.value), discPolicy.salesMaxPct))}/>}
                   <input className="po-item-input" style={{ flex: '0 0 55px' }} type="number" min={0} max={100} placeholder="0"          value={it.taxPct}      onChange={e => updateItem(idx, 'taxPct',      Number(e.target.value))} disabled={form.taxMode === 'exempt'}/>
                   <span className="po-item-total" style={{ flex: '0 0 70px' }}>{INR(it.total)}</span>
                   <button className="coa-btn-edit" style={{ color: '#dc2626', flexShrink: 0 }} onClick={() => removeItem(idx)}><X size={12}/></button>
@@ -787,7 +786,7 @@ export default function ProformaTab({ customers, branches, products, tenantId, c
         }
 
         return (
-          <div className="coa-modal-overlay" onClick={closeForm}>
+          <div className="coa-modal-overlay">
             <div className="coa-modal" style={{ width: 'min(900px,97vw)' }} onClick={e => e.stopPropagation()}>
               <div className="coa-modal-header">
                 <h4 className="coa-form-title">{editId ? 'Edit Proforma' : 'New Proforma Invoice'}</h4>
@@ -812,7 +811,7 @@ export default function ProformaTab({ customers, branches, products, tenantId, c
       {logDoc && <ActivityLogViewer docType="proforma" docId={logDoc.id} docNo={logDoc.docNo} onClose={() => setLogDoc(null)} />}
 
       {confirmDelete && (
-        <div className="coa-modal-overlay" onClick={() => setConfirmDelete(null)}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ width: 'min(400px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <h4 className="coa-form-title">Delete Proforma</h4>

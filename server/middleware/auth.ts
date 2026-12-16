@@ -4,6 +4,7 @@
 import type { Request, Response, NextFunction } from 'express'
 import jwt from 'jsonwebtoken'
 import { runWithTenant, masterPool, poolForTenant, PLATFORM_TENANT_ID, type BranchScope } from '../db.js'
+import { enforceRolePermissions, customRolePasses } from '../lib/permissions.js'
 
 export interface AuthPayload {
   userId: number
@@ -71,8 +72,9 @@ export function authenticate(req: Request, res: Response, next: NextFunction): v
     user.branchCode = access.branch
     user.branchScope = scope.branch
     // Route every `pool` query for the rest of this request to the tenant's own database,
-    // limited to the user's branch (row-level security) unless they work across branches
-    runWithTenant(user.tenantId, next, scope)
+    // limited to the user's branch (row-level security) unless they work across branches —
+    // then check the role's module × event permissions (lib/permissions.ts)
+    runWithTenant(user.tenantId, () => { void enforceRolePermissions(req, res, next) }, scope)
   })
 }
 
@@ -133,7 +135,7 @@ async function hasAccess(tenantId: number, userId: number): Promise<Access> {
 
 export function requireRole(...roles: string[]) {
   return (req: Request, res: Response, next: NextFunction): void => {
-    if (!req.user || !roles.includes(req.user.role)) {
+    if (!req.user || (!roles.includes(req.user.role) && !customRolePasses(req, roles))) {
       res.status(403).json({ error: 'Insufficient permissions' })
       return
     }

@@ -195,7 +195,7 @@ export default function RecruitmentPage({ canWrite, tenantId, onSuccess }: Props
       )}
 
       {jobModal?.open && (
-        <div className="recruitment-overlay" onClick={e => { if (e.target === e.currentTarget) setJobModal(null) }}>
+        <div className="recruitment-overlay">
           <div className="recruitment-modal">
             <div className="recruitment-modal-hd"><span>{jobModal.item.id ? 'Edit Job Opening' : 'New Job Opening'}</span><button className="coa-modal-close" onClick={() => setJobModal(null)}><X size={15}/></button></div>
             <div className="recruitment-modal-body">
@@ -225,7 +225,7 @@ export default function RecruitmentPage({ canWrite, tenantId, onSuccess }: Props
       )}
 
       {appModal?.open && (
-        <div className="recruitment-overlay" onClick={e => { if (e.target === e.currentTarget) setAppModal(null) }}>
+        <div className="recruitment-overlay">
           <div className="recruitment-modal">
             <div className="recruitment-modal-hd"><span>{appModal.item.id ? 'Edit Applicant' : 'Add Applicant'}</span><button className="coa-modal-close" onClick={() => setAppModal(null)}><X size={15}/></button></div>
             <div className="recruitment-modal-body">
@@ -254,7 +254,7 @@ export default function RecruitmentPage({ canWrite, tenantId, onSuccess }: Props
       )}
 
       {deleteConfirm && (
-        <div className="recruitment-overlay" onClick={e => { if (e.target === e.currentTarget) setDeleteConfirm(null) }}>
+        <div className="recruitment-overlay">
           <div className="recruitment-modal recruitment-modal-sm">
             <div className="recruitment-modal-hd"><span>Confirm Delete</span><button className="coa-modal-close" onClick={() => setDeleteConfirm(null)}><X size={15}/></button></div>
             <div className="recruitment-modal-body"><p style={{ color: '#475569', margin: 0 }}>Delete this record?</p></div>

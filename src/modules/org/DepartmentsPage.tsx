@@ -202,7 +202,7 @@ export default function DepartmentsPage({ canWrite, tenantId, onError, onSuccess
 
       {/* Add / Edit modal */}
       {showForm && (
-        <div className="coa-modal-overlay" onClick={() => setShowForm(false)}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <h4 className="coa-form-title">{editId ? 'Edit Department' : 'Add Department'}</h4>
@@ -236,7 +236,7 @@ export default function DepartmentsPage({ canWrite, tenantId, onError, onSuccess
 
       {/* Delete confirm */}
       {confirmDelete && (
-        <div className="coa-modal-overlay" onClick={() => setConfirmDelete(null)}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ width: 'min(400px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <h4 className="coa-form-title">Delete Department</h4>

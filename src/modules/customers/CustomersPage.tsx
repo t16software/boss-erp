@@ -20,6 +20,7 @@ import { localToday, fromMax, clampFrom, clampTo } from '../../services/dates'
 import { useFieldErrors, FieldError, scrollToFirstError } from '../shared/fieldErrors'
 import DeletedRecords, { ShowDeletedToggle } from '../shared/DeletedRecords'
 import PhoneInput from '../shared/PhoneInput'
+import BranchTag, { branchOf } from '../shared/BranchTag'
 
 const PAYMENT_TERMS = CustomerService.PAYMENT_TERMS
 const { contactsOf, emptyContact } = CustomerService
@@ -300,10 +301,22 @@ export default function CustomersPage({
   }
   const makePrimary = (i: number) => setContacts(contactRows.map((k, j) => ({ ...k, isPrimary: j === i })))
 
-  const handleSave = () => {
+  const [savingCustomer, setSavingCustomer] = useState(false)
+  const handleSave = async () => {
+    if (savingCustomer) return
     const errs = CustomerService.validateCustomer(form, true)
     if (form.group && !groupRule(form.group)) errs.group = `"${form.group}" no longer exists — pick another group or none.`
     if (Object.keys(errs).length > 0) { setErrors(errs); scrollToFirstError(); return }
+    // The code may belong to a customer this list doesn't show (deleted, or in another branch) — ask the server first
+    const before = editId !== null ? customers.find(c => c.id === editId) : undefined
+    if (form.code.trim() && form.code.trim().toUpperCase() !== (before?.code ?? '').toUpperCase()) {
+      setSavingCustomer(true)
+      try {
+        const r = await api.get<{ error: string | null }>(`/customers/code-check?code=${encodeURIComponent(form.code.trim())}&id=${editId ?? 0}`)
+        if (r.error) { setErrors({ code: r.error }); scrollToFirstError(); return }
+      } catch { /* the server checks again when saving */ }
+      finally { setSavingCustomer(false) }
+    }
     // A grouped customer always carries the group's current payment terms and credit limit
     const rule = groupRule(form.group)
     const data = rule ? { ...form, paymentTerms: rule.paymentTerms, creditLimit: num(rule.creditLimit) } : form
@@ -514,7 +527,7 @@ export default function CustomersPage({
                     <td>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.1rem' }}>
                         <span style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                          <span className="coa-code" style={{ fontSize: '0.72rem' }}>{c.code}</span>
+                          <span className="coa-code" style={{ fontSize: '0.72rem' }}>{c.code}</span><BranchTag code={branchOf(c)}/>
                           {isDeleted && <span className="cu-deleted-tag">Deleted</span>}
                         </span>
                         <span style={{ fontSize: '0.82rem', fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 220 }}>{c.name}</span>
@@ -708,7 +721,7 @@ export default function CustomersPage({
           )
         }
         return (
-          <div className="coa-modal-overlay" onClick={closeView}>
+          <div className="coa-modal-overlay">
             <div className="coa-modal" style={{ width: 'min(760px, 96vw)' }} onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={`${c.name} details`}>
               <div className="coa-modal-header">
                 <h4 className="coa-form-title">{c.name}</h4>
@@ -807,7 +820,7 @@ export default function CustomersPage({
                       </div>
                       <div className="cu-form-grid">
                         <label className="coa-label">
-                          Name <span className="req">*</span>
+                          Name
                           <input maxLength={120} className={`coa-input${ce.name ? ' input-error' : ''}`} value={k.name} onChange={e => setContact(i, { name: e.target.value })} placeholder="Full name"/>
                           {ce.name && <span className="field-error">{ce.name}</span>}
                         </label>
@@ -890,7 +903,7 @@ export default function CustomersPage({
         )
         const footer = (<>
           <button className="cu-btn outline" onClick={closeForm}>Cancel</button>
-          <button className="cu-btn primary" onClick={handleSave}>{editId === null ? 'Add customer' : 'Save changes'}</button>
+          <button className="cu-btn primary" onClick={() => void handleSave()} disabled={savingCustomer}>{savingCustomer ? 'Checking…' : editId === null ? 'Add customer' : 'Save changes'}</button>
         </>)
 
         if (formFullPage) {
@@ -907,9 +920,9 @@ export default function CustomersPage({
           )
         }
         return (
-          <div className="coa-modal-overlay" onClick={closeForm}>
+          <div className="coa-modal-overlay">
             <div className="coa-modal cu-modal" style={{ width: 'min(640px, 95vw)' }} onClick={e => e.stopPropagation()}
-              onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) handleSave() }}>
+              onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) void handleSave() }}>
               <div className="coa-modal-header">
                 <span>{title}</span>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
@@ -928,7 +941,7 @@ export default function CustomersPage({
       {confirmDelete && (() => {
         const l = ledgerOf(confirmDelete.id)
         return (
-          <div className="coa-modal-overlay" onClick={() => setConfirmDelete(null)}>
+          <div className="coa-modal-overlay">
             <div className="coa-modal" style={{ width: 'min(420px,95vw)' }} onClick={e => e.stopPropagation()}>
               <div className="coa-modal-header">
                 <span>Delete customer</span>
@@ -972,8 +985,9 @@ type GroupTabProps = {
 }
 
 type GroupFormDraft = Omit<CustomerGroupDef, 'id'>
+// A new group starts with no terms or limit chosen — the user picks them (payment terms are required)
 const EMPTY_GROUP: GroupFormDraft = {
-  name: '', paymentTerms: '30 days', creditLimit: 100000, color: '#3b82f6', description: '', tenantId: 0, minPurchaseValue: 0, groupType: 'normal',
+  name: '', paymentTerms: '', creditLimit: 0, color: '#3b82f6', description: '', tenantId: 0, minPurchaseValue: 0, groupType: 'normal',
 }
 const PRESET_COLORS = ['#3b82f6','#8b5cf6','#025864','#f59e0b','#ec4899','#10b981','#ef4444','#6366f1','#f97316','#94a3b8']
 
@@ -1010,6 +1024,7 @@ function GroupsTab({ groups, allGroups, customers, canWrite, tenantId, onGroupsU
     const type = form.groupType ?? 'normal'
     if (!fe.validate({
       name: !form.name.trim() && 'Group name is required.',
+      paymentTerms: type === 'normal' && !form.paymentTerms && 'Select the default payment terms.',
       minPurchaseValue: type === 'auto' && !(num(form.minPurchaseValue) > 0) && 'Auto groups need a minimum purchase value above 0.',
     })) return
     const payload: GroupFormDraft = { ...form, groupType: type, minPurchaseValue: type === 'auto' ? num(form.minPurchaseValue) : 0 }
@@ -1145,7 +1160,7 @@ function GroupsTab({ groups, allGroups, customers, canWrite, tenantId, onGroupsU
 
       {/* Add / Edit group */}
       {showForm && (
-        <div className="coa-modal-overlay" onClick={closeForm}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal cu-modal" style={{ width: 'min(520px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <span>{editId === null ? 'New group' : 'Edit group'}</span>
@@ -1183,14 +1198,17 @@ function GroupsTab({ groups, allGroups, customers, canWrite, tenantId, onGroupsU
 
                 {(form.groupType ?? 'normal') === 'normal' ? (<>
                   <label className="coa-label">
-                    Default payment terms
-                    <select className="coa-input" value={form.paymentTerms} onChange={e => setForm(p => ({ ...p, paymentTerms: e.target.value }))}>
-                      {PAYMENT_TERMS.map(t => <option key={t}>{t}</option>)}
+                    Default payment terms <span className="req">*</span>
+                    <select className={fe.cls('paymentTerms', `coa-input${form.paymentTerms ? '' : ' is-placeholder'}`)} value={form.paymentTerms}
+                      onChange={e => setForm(p => ({ ...p, paymentTerms: e.target.value }))}>
+                      <option value="" disabled>Select payment terms</option>
+                      {[...new Set([...PAYMENT_TERMS, ...(form.paymentTerms ? [form.paymentTerms] : [])])].map(t => <option key={t}>{t}</option>)}
                     </select>
+                    <FieldError msg={fe.errors.paymentTerms}/>
                   </label>
                   <label className="coa-label">
                     Default credit limit (₹)
-                    <input className="coa-input" type="number" min={0} value={form.creditLimit}
+                    <input className="coa-input" type="number" min={0} value={form.creditLimit ? form.creditLimit : ''} placeholder="Enter limit — blank = no limit"
                       onChange={e => setForm(p => ({ ...p, creditLimit: Math.max(0, Number(e.target.value) || 0) }))}/>
                   </label>
                 </>) : (
@@ -1230,7 +1248,7 @@ function GroupsTab({ groups, allGroups, customers, canWrite, tenantId, onGroupsU
       )}
 
       {confirmDel && (
-        <div className="coa-modal-overlay" onClick={() => setConfirmDel(null)}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ width: 'min(420px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <span>Delete group</span>

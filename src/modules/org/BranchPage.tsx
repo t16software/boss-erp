@@ -230,7 +230,7 @@ export default function BranchPage({ branches, onUpdate, canWrite, tenantId, onE
 
       {/* ── Add / Edit Modal ───────────────────────────────────────── */}
       {showForm && (
-        <div className="coa-modal-overlay" onClick={closeForm}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ width: 'min(480px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <h4 className="coa-form-title">{editId === null ? 'Add Branch' : 'Edit Branch'}</h4>
@@ -288,7 +288,7 @@ export default function BranchPage({ branches, onUpdate, canWrite, tenantId, onE
 
       {/* ── Delete Confirm ─────────────────────────────────────────── */}
       {confirmDelete && (
-        <div className="coa-modal-overlay" onClick={() => setConfirmDelete(null)}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ width: 'min(400px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <h4 className="coa-form-title">Delete Branch</h4>

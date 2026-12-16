@@ -45,6 +45,8 @@ const EMPTY_FORM: Omit<CoaAccount, 'id' | 'active' | 'tenantId'> = {
 type Props = {
   accounts: CoaAccount[]
   onUpdate: (accounts: CoaAccount[]) => void
+  /** Show accounts the server has already saved (install defaults / import) — no sync back */
+  onReplace?: (accounts: CoaAccount[]) => void
   canWrite: boolean
   tenantId: number
   onError: (msg: string) => void
@@ -54,7 +56,7 @@ type Props = {
   showVouchers?: boolean
 }
 
-export default function CoaPage({ accounts, onUpdate, canWrite, tenantId, onError, onSuccess}: Props) {
+export default function CoaPage({ accounts, onUpdate, onReplace, canWrite, tenantId, onError, onSuccess}: Props) {
   const [pageSize, setPageSize] = usePageSize()
   const [installing, setInstalling] = useState(false)
   const [search, setSearch]         = useState('')
@@ -144,7 +146,7 @@ export default function CoaPage({ accounts, onUpdate, canWrite, tenantId, onErro
     const file = e.target.files?.[0]
     if (!file) return
     const reader = new FileReader()
-    reader.onload = (ev) => {
+    reader.onload = async (ev) => {
       const text = ev.target?.result as string
       const lines = text.split('\n').map(l => l.trim()).filter(Boolean)
       if (lines.length < 2) { onError('CSV file has no data rows'); return }
@@ -167,8 +169,18 @@ export default function CoaPage({ accounts, onUpdate, canWrite, tenantId, onErro
         })
       }
       if (imported.length === 0) { onError('No valid rows found — check code and name columns'); return }
-      onUpdate([...accounts, ...imported])
-      onSuccess?.(`Imported ${imported.length} account${imported.length !== 1 ? 's' : ''}`)
+      // Each row is saved on the server (headings before their sub-accounts); then the saved list is shown
+      const ordered = [...imported].sort((a, b) => Number(!!a.parentCode) - Number(!!b.parentCode))
+      let saved = 0
+      const failed: string[] = []
+      for (const { id: _id, ...row } of ordered) {
+        if (accounts.some(a => a.code === row.code)) { failed.push(`${row.code}: already exists`); continue }
+        try { await api.post('/coa', row); saved++ }
+        catch (err) { failed.push(`${row.code}: ${err instanceof Error ? err.message : 'not saved'}`) }
+      }
+      try { onReplace?.(await api.get<CoaAccount[]>('/coa')) } catch { /* the list refreshes on the next visit */ }
+      if (saved) onSuccess?.(`Imported ${saved} account${saved !== 1 ? 's' : ''}`)
+      if (failed.length) onError(`${failed.length} row${failed.length !== 1 ? 's' : ''} not imported — ${failed.slice(0, 3).join('; ')}${failed.length > 3 ? '…' : ''}`)
       setShowImport(false)
     }
     reader.readAsText(file)
@@ -191,7 +203,9 @@ export default function CoaPage({ accounts, onUpdate, canWrite, tenantId, onErro
     setInstalling(true)
     try {
       const installed = await api.post<CoaAccount[]>('/coa/install-defaults', {})
-      onUpdate(installed)
+      // Already saved by the server — show them as they are (syncing would post them a second time)
+      if (onReplace) onReplace(installed)
+      else onUpdate(installed)
       onSuccess?.(`Installed ${installed.length} default accounts`)
     } catch (e: unknown) {
       onError(e instanceof Error ? e.message : String(e))
@@ -249,7 +263,7 @@ export default function CoaPage({ accounts, onUpdate, canWrite, tenantId, onErro
         </div>
         {/* Add form modal (for Add Manually path) */}
         {showForm && canWrite && (
-          <div className="coa-modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) { setShowForm(false); setEditId(null) } }}>
+          <div className="coa-modal-overlay">
             <div className="coa-modal">
               <div className="coa-modal-header">
                 <h4 className="coa-form-title">New Account</h4>
@@ -436,7 +450,7 @@ export default function CoaPage({ accounts, onUpdate, canWrite, tenantId, onErro
 
       {/* Add / Edit form modal */}
       {showForm && canWrite && (
-        <div className="coa-modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) { setShowForm(false); setEditId(null) } }}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal">
             <div className="coa-modal-header">
               <h4 className="coa-form-title">{editId ? 'Edit Account' : 'New Account'}</h4>

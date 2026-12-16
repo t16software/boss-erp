@@ -203,7 +203,7 @@ export default function ErrorLogsPage({ onError, onSuccess }: { onError: (m: str
       </div>
 
       {confirmClear && (
-        <div className="coa-modal-overlay" onClick={() => setConfirmClear(false)}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ width: 'min(440px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header"><span>Clear resolved errors</span><button className="coa-modal-close" onClick={() => setConfirmClear(false)}><X size={16}/></button></div>
             <div className="coa-modal-body"><p>Permanently remove the {summary?.resolved} resolved entr{summary?.resolved === 1 ? 'y' : 'ies'}? Open errors are kept.</p></div>

@@ -20,6 +20,7 @@ import { localToday, fromMax, clampFrom, clampTo } from '../../services/dates'
 import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import { defaultBranch, canPickBranch, multiBranch } from '../../services/branchScope'
 import { usePageSize, RowsSelect } from '../shared/tableUtils'
+import BranchTag from '../shared/BranchTag'
 
 const INR = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2 })
 const TODAY = () => localToday()
@@ -532,12 +533,12 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
       <div className="coa-table-wrap">
         {tab === 'requests' && (
           <table className="coa-table">
-            <thead><tr><th>PR No</th><th>Date</th><th>Requested By</th><th>Department</th><th>Branch</th><th>Items</th><th>Status</th><th>Actions</th></tr></thead>
+            <thead><tr><th>PR No</th><th>Date</th><th>Requested By</th><th>Department</th><th>Items</th><th>Status</th><th>Actions</th></tr></thead>
             <tbody>
               {(paged as PurchaseRequest[]).map(r => (
                 <tr key={r.id}>
-                  <td><strong>{r.prNo}</strong></td>
-                  <td>{r.date}</td><td>{r.requestedBy}</td><td>{r.department}</td><td>{r.branchCode}</td>
+                  <td><strong>{r.prNo}</strong><BranchTag code={r.branchCode}/></td>
+                  <td>{r.date}</td><td>{r.requestedBy}</td><td>{r.department}</td>
                   <td>{r.items.length}</td><td>{badge(r.status)}</td>
                   <td>
                     {canWrite && <div className="coa-act">
@@ -548,21 +549,21 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
                   </td>
                 </tr>
               ))}
-              {paged.length === 0 && <tr><td colSpan={8} className="coa-empty">No purchase requests found.</td></tr>}
+              {paged.length === 0 && <tr><td colSpan={7} className="coa-empty">No purchase requests found.</td></tr>}
             </tbody>
           </table>
         )}
 
         {tab === 'quotations' && (
           <table className="coa-table">
-            <thead><tr><th>PQ No</th><th>Date</th><th>Vendor</th><th>PR Ref</th><th>Branch</th><th>Grand Total</th><th>Status</th><th>Actions</th></tr></thead>
+            <thead><tr><th>PQ No</th><th>Date</th><th>Vendor</th><th>PR Ref</th><th>Grand Total</th><th>Status</th><th>Actions</th></tr></thead>
             <tbody>
               {(paged as PurchaseQuotation[]).map(q => (
                 <tr key={q.id}>
-                  <td><strong>{q.pqNo}</strong></td>
+                  <td><strong>{q.pqNo}</strong><BranchTag code={q.branchCode}/></td>
                   <td>{q.date}</td><td>{getVendorName(vendors, q.vendorId)}</td>
                   <td>{q.prId ? data.requests.find(r => r.id === q.prId)?.prNo ?? '—' : '—'}</td>
-                  <td>{q.branchCode}</td><td>{INR(q.grandTotal)}</td><td>{badge(q.status)}</td>
+                  <td>{INR(q.grandTotal)}</td><td>{badge(q.status)}</td>
                   <td>
                     {canWrite && <div className="coa-act">
                       <button className="coa-btn-icon" title="Edit" onClick={() => openEditPQ(q)}><Pencil size={13}/></button>
@@ -572,21 +573,21 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
                   </td>
                 </tr>
               ))}
-              {paged.length === 0 && <tr><td colSpan={8} className="coa-empty">No quotations found.</td></tr>}
+              {paged.length === 0 && <tr><td colSpan={7} className="coa-empty">No quotations found.</td></tr>}
             </tbody>
           </table>
         )}
 
         {tab === 'orders' && (
           <table className="coa-table">
-            <thead><tr><th>PO No</th><th>Date</th><th>Vendor</th><th>PQ Ref</th><th>Branch</th><th>Grand Total</th><th>Status</th><th>Actions</th></tr></thead>
+            <thead><tr><th>PO No</th><th>Date</th><th>Vendor</th><th>PQ Ref</th><th>Grand Total</th><th>Status</th><th>Actions</th></tr></thead>
             <tbody>
               {(paged as PurchaseFlowOrder[]).map(o => (
                 <tr key={o.id}>
-                  <td><strong>{o.pfPoNo}</strong></td>
+                  <td><strong>{o.pfPoNo}</strong><BranchTag code={o.branchCode}/></td>
                   <td>{o.date}</td><td>{getVendorName(vendors, o.vendorId)}</td>
                   <td>{o.pqId ? data.quotations.find(q => q.id === o.pqId)?.pqNo ?? '—' : '—'}</td>
-                  <td>{o.branchCode}</td><td>{INR(o.grandTotal)}</td><td>{badge(o.status)}</td>
+                  <td>{INR(o.grandTotal)}</td><td>{badge(o.status)}</td>
                   <td>
                     {canWrite && <div className="coa-act">
                       <button className="coa-btn-icon" title="Edit" onClick={() => openEditPFO(o)}><Pencil size={13}/></button>
@@ -596,21 +597,21 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
                   </td>
                 </tr>
               ))}
-              {paged.length === 0 && <tr><td colSpan={8} className="coa-empty">No purchase orders found.</td></tr>}
+              {paged.length === 0 && <tr><td colSpan={7} className="coa-empty">No purchase orders found.</td></tr>}
             </tbody>
           </table>
         )}
 
         {tab === 'grns' && (
           <table className="coa-table">
-            <thead><tr><th>GRN No</th><th>Date</th><th>Vendor</th><th>PO Ref</th><th>Branch</th><th>Items</th><th>Status</th><th>Actions</th></tr></thead>
+            <thead><tr><th>GRN No</th><th>Date</th><th>Vendor</th><th>PO Ref</th><th>Items</th><th>Status</th><th>Actions</th></tr></thead>
             <tbody>
               {(paged as GoodsReceiveNote[]).map(g => (
                 <tr key={g.id}>
-                  <td><strong>{g.grnNo}</strong></td>
+                  <td><strong>{g.grnNo}</strong><BranchTag code={g.branchCode}/></td>
                   <td>{g.date}</td><td>{getVendorName(vendors, g.vendorId)}</td>
                   <td>{g.pfPoId ? data.orders.find(o => o.id === g.pfPoId)?.pfPoNo ?? '—' : '—'}</td>
-                  <td>{g.branchCode}</td><td>{g.items.length}</td><td>{badge(g.status)}</td>
+                  <td>{g.items.length}</td><td>{badge(g.status)}</td>
                   <td>
                     {canWrite && <div className="coa-act">
                       <button className="coa-btn-icon" title="Edit" onClick={() => openEditGRN(g)}><Pencil size={13}/></button>
@@ -620,7 +621,7 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
                   </td>
                 </tr>
               ))}
-              {paged.length === 0 && <tr><td colSpan={8} className="coa-empty">No GRNs found.</td></tr>}
+              {paged.length === 0 && <tr><td colSpan={7} className="coa-empty">No GRNs found.</td></tr>}
             </tbody>
           </table>
         )}
@@ -683,7 +684,7 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
 
       {/* ── PR Form Modal ── */}
       {showPRForm && (
-        <div className="coa-modal-overlay" onClick={() => setShowPRForm(false)}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ width: 'min(700px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <h2>{editPRId !== null ? 'Edit' : 'New'} Purchase Request</h2>
@@ -714,7 +715,7 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
 
       {/* ── PQ Form Modal ── */}
       {showPQForm && (
-        <div className="coa-modal-overlay" onClick={() => setShowPQForm(false)}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ width: 'min(720px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <h2>{editPQId !== null ? 'Edit' : 'New'} Purchase Quotation</h2>
@@ -751,7 +752,7 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
 
       {/* ── PO Form Modal ── */}
       {showPFOForm && (
-        <div className="coa-modal-overlay" onClick={() => setShowPFOForm(false)}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ width: 'min(720px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <h2>{editPFOId !== null ? 'Edit' : 'New'} Purchase Order</h2>
@@ -788,7 +789,7 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
 
       {/* ── GRN Form Modal ── */}
       {showGRNForm && (
-        <div className="coa-modal-overlay" onClick={() => setShowGRNForm(false)}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ width: 'min(720px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <h2>{editGRNId !== null ? 'Edit' : 'New'} Goods Receive Note</h2>
@@ -825,7 +826,7 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
 
       {/* ── Invoice Form Modal ── */}
       {showPInvForm && (
-        <div className="coa-modal-overlay" onClick={() => setShowPInvForm(false)}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ width: 'min(720px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <h2>{editPInvId !== null ? 'Edit' : 'New'} Purchase Invoice</h2>
@@ -863,7 +864,7 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
 
       {/* ── Debit Note Form Modal ── */}
       {showDNForm && (
-        <div className="coa-modal-overlay" onClick={() => setShowDNForm(false)}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ width: 'min(700px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <h2>{editDNId !== null ? 'Edit' : 'New'} Debit Note</h2>
@@ -900,7 +901,7 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
       )}
 
       {confirmDelete && (
-        <div className="coa-modal-overlay" onClick={() => setConfirmDelete(null)}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ width: 'min(400px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <h4 className="coa-form-title">Confirm Delete</h4>

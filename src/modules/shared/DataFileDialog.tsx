@@ -9,6 +9,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowDownUp, CheckCircle2, Download, FileJson, Upload, X } from 'lucide-react'
 import { api } from '../../services/api'
+import { usePageAccess } from '../../services/rolePermissions'
 import {
   Contents, Problems, SectionPicker, fileSections, readConfig, saveJson, summaryText, CONFIG_FORMAT,
   type ConfigFile, type ImportSummary, type SectionKey,
@@ -28,8 +29,21 @@ type Props = {
 }
 
 /** Toolbar button + its dialog */
+/** Section → the page whose import / export events decide it */
+const SECTION_PAGE: Record<string, string> = {
+  customers: 'customers.list', customerGroups: 'customers.groups', vendors: 'vendors.list', vendorGroups: 'vendors.groups',
+  products: 'products.list', productCategories: 'products.categories',
+}
+
 export default function DataFileButton(props: Props) {
   const [open, setOpen] = useState(false)
+  // Roles & Permissions: the main section's page needs Export to see the button, Import to import
+  const canPage = usePageAccess()
+  const main = SECTION_PAGE[props.sections[props.sections.length - 1]] ?? ''
+  const canExport = !main || canPage(main, 'export')
+  const canImportHere = props.canImport && (!main || canPage(main, 'import'))
+  if (!canExport && !canImportHere) return null
+  props = { ...props, canImport: canImportHere }
   return (
     <>
       <button type="button" className="coa-btn-outline" style={{ flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
@@ -100,7 +114,7 @@ function DataFileDialog({ title, sections, canImport, onImported, onSuccess, onE
   }
 
   return (
-    <div className="coa-modal-overlay" onClick={() => !busy && onClose()}>
+    <div className="coa-modal-overlay">
       <div className="coa-modal" style={{ width: 'min(620px, 95vw)' }} role="dialog" aria-modal="true" aria-label={`${title} import / export`} onClick={e => e.stopPropagation()}>
         <div className="coa-modal-header">
           <span className="coa-form-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><FileJson size={15}/> {title} — {canImport ? 'Import / Export' : 'Export'}</span>

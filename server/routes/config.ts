@@ -6,6 +6,8 @@ import { encryptSecret } from '../lib/secrets.js'
 import { detectMailProvider } from '../lib/mailDetect.js'
 import { EMAIL_DEFAULTS, EMAIL_RE, loadEmail, makeTransport, mailFrom, mailErrorMessage, type EmailSettings } from '../lib/orgMailer.js'
 import { TEMPLATE_TYPES, cleanDocTemplate } from '../lib/docTemplateClean.js'
+import { loadDiscountPolicy, cleanPolicy } from '../lib/discountPolicy.js'
+import { SERIES, PREFIX_RE, effectiveSeries, nextSeriesNo, type SeriesConfig } from '../lib/numberSeries.js'
 
 const router = Router()
 router.use(authenticate)
@@ -326,6 +328,76 @@ router.post('/email/test', requireRole('Super Admin', 'Admin'), async (req, res)
   } catch (err) {
     res.status(400).json({ error: mailErrorMessage(err) })
   } finally { transport.close() }
+})
+
+// ── Business Control → Number Series ──────────────────────────────────────────
+/** Every series with its settings and the number the next record will get */
+async function seriesList(tenantId: number) {
+  const c = await pool.connect()
+  try {
+    await c.query('BEGIN')
+    const { rows: [r] } = await c.query('SELECT number_series FROM system_config WHERE tenant_id = $1', [tenantId])
+    const saved = (r?.number_series ?? {}) as Record<string, SeriesConfig>
+    const out = []
+    for (const def of SERIES) {
+      const eff = effectiveSeries(def, saved[def.key])
+      let next = ''
+      await c.query('SAVEPOINT s')
+      try { next = await nextSeriesNo(c, def, tenantId); await c.query('RELEASE SAVEPOINT s') }
+      catch { next = ''; await c.query('ROLLBACK TO SAVEPOINT s') }   // a module's table may be missing
+      out.push({ key: def.key, label: def.label, group: def.group, modules: def.modules, defaultPrefix: def.prefix, defaultDigits: def.digits, ...eff, next, custom: !!saved[def.key] })
+    }
+    await c.query('COMMIT')
+    return out
+  } catch (err) { await c.query('ROLLBACK').catch(() => {}); throw err } finally { c.release() }
+}
+
+/** GET /api/config/number-series */
+router.get('/number-series', async (req, res) => { res.json(await seriesList(req.user!.tenantId)) })
+
+/** PUT /api/config/number-series — { <key>: { prefix, digits, start } | null (back to the original format) } (Admins) */
+router.put('/number-series', requireRole('Super Admin', 'Admin'), async (req, res) => {
+  const tenantId = req.user!.tenantId
+  const body = (req.body ?? {}) as Record<string, unknown>
+  await ensureConfigRow(tenantId)
+  const { rows: [r] } = await pool.query('SELECT number_series FROM system_config WHERE tenant_id = $1', [tenantId])
+  const saved = { ...((r?.number_series ?? {}) as Record<string, SeriesConfig>) }
+  for (const [key, v] of Object.entries(body)) {
+    const def = SERIES.find(s => s.key === key)
+    if (!def) { res.status(400).json({ error: `Unknown number series "${key}".` }); return }
+    if (v === null) { delete saved[key]; continue }
+    const o = (v ?? {}) as Record<string, unknown>
+    const prefix = String(o.prefix ?? '').trim()
+    const digits = Number(o.digits), start = Number(o.start ?? 1)
+    if (!PREFIX_RE.test(prefix)) { res.status(400).json({ error: `${def.label}: the prefix may use letters, numbers, / . _ - and {FY} {YYYY} {YY} {MM} (up to 24 characters).` }); return }
+    if (!Number.isInteger(digits) || digits < 1 || digits > 10) { res.status(400).json({ error: `${def.label}: digits must be 1 to 10.` }); return }
+    if (!Number.isInteger(start) || start < 1 || start > 999_999_999) { res.status(400).json({ error: `${def.label}: the start number must be 1 or more.` }); return }
+    // Same as the original format → stored as "not customised"
+    if (prefix === def.prefix && digits === def.digits && start === 1) delete saved[key]
+    else saved[key] = { prefix, digits, start }
+  }
+  await pool.query('UPDATE system_config SET number_series = $2::jsonb, updated_at = NOW() WHERE tenant_id = $1', [tenantId, JSON.stringify(saved)])
+  res.json(await seriesList(tenantId))
+})
+
+// ── Business Control → Discounts ───────────────────────────────────────────────
+/** GET /api/config/discounts — the organisation's discount policy (every signed-in user: forms follow it) */
+router.get('/discounts', async (req, res) => {
+  res.json(await loadDiscountPolicy(req.user!.tenantId))
+})
+
+/** PUT /api/config/discounts — { salesEnabled, salesMaxPct, posEnabled, posMaxLinePct, posMaxBillPct } (Admins) */
+router.put('/discounts', requireRole('Super Admin', 'Admin'), async (req, res) => {
+  const b = (req.body ?? {}) as Record<string, unknown>
+  for (const k of ['salesMaxPct', 'posMaxLinePct', 'posMaxBillPct']) {
+    if (b[k] !== undefined && !(Number(b[k]) >= 0 && Number(b[k]) <= 100)) { res.status(400).json({ error: 'Maximum discount must be between 0 and 100%.' }); return }
+  }
+  const policy = cleanPolicy({ ...(await loadDiscountPolicy(req.user!.tenantId)), ...b })
+  await ensureConfigRow(req.user!.tenantId)
+  await pool.query('UPDATE system_config SET discount_policy = $2::jsonb, updated_at = NOW() WHERE tenant_id = $1', [req.user!.tenantId, JSON.stringify(policy)])
+  // Keep POS Config's own switch in step (older screens read it)
+  await pool.query('UPDATE pos_config SET allow_cash_discount = $2 WHERE tenant_id = $1', [req.user!.tenantId, policy.posEnabled]).catch(() => {})
+  res.json(policy)
 })
 
 // ── Business Control → Templates (document designs) ───────────────────────────

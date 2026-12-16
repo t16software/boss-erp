@@ -12,6 +12,7 @@
  */
 import { useEffect, useState } from 'react'
 import { api, decodeJwt, getToken } from './api'
+import { listBankAccounts, formatBankAccount, type BankAccount } from './bankAccounts'
 
 export type TemplateType = 'sales' | 'purchase' | 'letterpad' | 'payslip'   // payslip: only with the Payroll extension
 export type LayoutStyle  = 'modern' | 'classic'
@@ -129,13 +130,19 @@ export function loadTemplateData(): Promise<TemplateData> {
     api.get<SavedTemplates>('/config/doc-templates').catch(() => ({} as SavedTemplates)),
     api.get<(Tenant & { id?: number })[]>('/tenants').catch(() => [] as (Tenant & { id?: number })[]),
     api.get<{ theme?: { logoUrl?: string; primaryColor?: string } }>('/config').catch(() => null),
-  ]).then(([saved, tenants, config]) => {
+    listBankAccounts().catch(() => [] as BankAccount[]),
+  ]).then(([saved, tenants, config, banks]) => {
     const list = Array.isArray(tenants) ? tenants : []
     const t = list.find(x => x.id === tid) ?? list[0] ?? {}
     const theme = { ...(config?.theme ?? {}), ...(t.theme ?? {}) }
+    const defaultBank = (Array.isArray(banks) ? banks : []).find(b => b.isDefault && b.status === 'Active')
     const data: TemplateData = {
       saved: saved ?? {},
-      company: { companyName: t.name ?? '', gstNumber: t.gstNo ?? '', phone: t.phone ?? '', address: t.address ?? '', email: t.email ?? '', website: t.website ?? '', tagline: t.tagline ?? '' },
+      company: {
+        companyName: t.name ?? '', gstNumber: t.gstNo ?? '', phone: t.phone ?? '', address: t.address ?? '', email: t.email ?? '', website: t.website ?? '', tagline: t.tagline ?? '',
+        // Settings → Finance → Bank Accounts: the default account is what documents print (else the Brand Kit text)
+        ...(defaultBank ? { bankDetails: formatBankAccount(defaultBank) } : {}),
+      },
       base: { logoUrl: theme.logoUrl ?? '', ...(theme.primaryColor ? { primaryColor: theme.primaryColor } : {}) },
     }
     if (tid) rememberTemplateData(tid, data)

@@ -83,7 +83,7 @@ export default function ProfileModal({ user, tenants, onClose, onSave, onSuccess
     : 'This session'
 
   return (
-    <div className="prof-overlay" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
+    <div className="prof-overlay">
       <div className="prof-modal" role="dialog" aria-modal="true" aria-label="My Profile">
 
         {/* Header */}

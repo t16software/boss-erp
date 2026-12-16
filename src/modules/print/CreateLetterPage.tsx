@@ -586,7 +586,7 @@ export default function CreateLetterPage() {
       </div>
 
       {showList && (
-        <div className="coa-modal-overlay" onMouseDown={e => { if (e.target === e.currentTarget) setShowList(false) }}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ width: 'min(620px, 96vw)' }} role="dialog" aria-modal="true" aria-label="Saved letters">
             <div className="coa-modal-header">
               <h4 className="coa-form-title">Saved letters</h4>

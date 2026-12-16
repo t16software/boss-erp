@@ -573,7 +573,7 @@ export default function WarehousePage({ data, onDirectUpdate, canWrite, tenantId
       }
 
       {showForm && (
-        <div className="coa-modal-overlay" onClick={() => setShowForm(false)}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ width:'min(520px,96vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <span className="coa-form-title">{editId !== null ? 'Edit' : 'Create'} {tab === 'locations' ? 'Location' : tab === 'zones' ? 'Zone' : tab === 'aisles' ? 'Aisle' : tab === 'racks' ? 'Rack / Shelf' : 'Bin'}</span>
@@ -632,7 +632,7 @@ export default function WarehousePage({ data, onDirectUpdate, canWrite, tenantId
       {logItem && <ActivityLogViewer docType={tabDocType(tab)} docId={logItem.id} docNo={logItem.code} onClose={() => setLogItem(null)} />}
 
       {deleteId !== null && (
-        <div className="coa-modal-overlay" onClick={() => setDeleteId(null)}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ width:'min(400px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <h4 className="coa-form-title">Delete {tab === 'locations' ? 'Location' : tab === 'zones' ? 'Zone' : tab === 'aisles' ? 'Aisle' : tab === 'racks' ? 'Rack' : 'Bin'}</h4>

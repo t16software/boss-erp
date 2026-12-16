@@ -570,7 +570,7 @@ export default function VouchersPage({ canWrite, coaList, tenantId, companyName,
 
       {/* New voucher — modal */}
       {showForm && (
-        <div className="coa-modal-overlay" onClick={closeForm}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ width: 'min(860px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <h4 className="coa-form-title">New {def.label} Voucher</h4>
@@ -587,7 +587,7 @@ export default function VouchersPage({ canWrite, coaList, tenantId, companyName,
 
       {/* Detail */}
       {detail && (
-        <div className="coa-modal-overlay" onClick={() => setDetail(null)}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ width: 'min(760px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <h4 className="coa-form-title">{typeDef(detail.type).label} Voucher · {detail.voucherNo}</h4>
@@ -649,7 +649,7 @@ export default function VouchersPage({ canWrite, coaList, tenantId, companyName,
 
       {/* Confirm cancel */}
       {cancelTarget && (
-        <div className="coa-modal-overlay" onClick={() => !cancelling && setCancelTarget(null)} style={{ zIndex: 1050 }}>
+        <div className="coa-modal-overlay" style={{ zIndex: 1050 }}>
           <div className="coa-modal" style={{ width: 'min(400px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <h4 className="coa-form-title">Cancel Voucher</h4>

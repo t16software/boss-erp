@@ -560,7 +560,7 @@ export function WonDialog({ deal, contacts, customers, onClose, onDone, onError 
   }
 
   return (
-    <div className="coa-modal-overlay" onClick={() => { if (!saving) onClose() }}>
+    <div className="coa-modal-overlay">
       <div className="coa-modal" style={{ width: 'min(560px,95vw)' }} onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Deal won">
         <div className="coa-modal-header"><span>Deal won — add the customer</span><button className="coa-modal-close" onClick={onClose} disabled={saving}><X size={16}/></button></div>
         <div className="coa-modal-body">
@@ -620,7 +620,7 @@ export function LostDialog({ deal, onClose, onConfirm }: { deal: Deal; onClose: 
     })) onConfirm(final)
   }
   return (
-    <div className="coa-modal-overlay" onClick={onClose}>
+    <div className="coa-modal-overlay">
       <div className="coa-modal" style={{ width: 'min(480px,95vw)' }} onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Mark deal as lost">
         <div className="coa-modal-header"><span>Mark “{deal.title}” as lost</span><button className="coa-modal-close" onClick={onClose}><X size={16}/></button></div>
         <div className="coa-modal-body">

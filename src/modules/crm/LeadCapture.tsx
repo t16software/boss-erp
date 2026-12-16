@@ -359,7 +359,7 @@ export function LeadCapturePanel({ canWrite, channels, setChannels, leads, owner
       {importing && <ImportCsv owners={owners} onClose={() => setImporting(false)} onError={onError}
         onDone={msg => { onSuccess(msg); onLeadsChanged(); void loadLog() }}/>}
       {delCh && (
-        <div className="coa-modal-overlay" onClick={() => setDelCh(null)}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ width: 'min(460px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header"><span>Remove channel</span><button className="coa-modal-close" onClick={() => setDelCh(null)}><X size={16}/></button></div>
             <div className="coa-modal-body"><p>Remove <strong>{delCh.name}</strong>? Its link stops working at once. Leads it already brought in are kept.</p></div>
@@ -393,7 +393,7 @@ function ChannelForm({ kind, ch, owners, onClose, onSaved, onError }: {
     finally { setSaving(false) }
   }
   return (
-    <div className="coa-modal-overlay" onClick={() => { if (!saving) onClose() }}>
+    <div className="coa-modal-overlay">
       <div className="coa-modal" style={{ width: 'min(560px,95vw)' }} onClick={e => e.stopPropagation()} role="dialog" aria-modal="true">
         <div className="coa-modal-header"><span>{ch ? 'Edit channel' : `Connect ${KINDS[kind].label}`}</span><button className="coa-modal-close" onClick={onClose} disabled={saving}><X size={16}/></button></div>
         <form className="coa-modal-body" onSubmit={e => { e.preventDefault(); void save() }}>
@@ -539,7 +539,7 @@ function SetupGuide({ ch, canWrite, log, onClose, onChanged, onTested, onError, 
   const curl = `curl -X POST '${ch.endpoint}' \\\n  -H 'Content-Type: application/json' \\\n  -d '{"name":"Ravi Kumar","phone":"+91 98400 00000","email":"ravi@example.com","source":"WhatsApp","message":"Need a quote"}'`
 
   return (
-    <div className="coa-modal-overlay" onClick={onClose}>
+    <div className="coa-modal-overlay">
       <div className="coa-modal crm-setup" onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={`Set up ${ch.name}`}>
         <div className="coa-modal-header"><span>Set up · {ch.name}</span><button className="coa-modal-close" onClick={onClose}><X size={16}/></button></div>
         <div className="coa-modal-body crm-setup-body">
@@ -683,7 +683,7 @@ function ImportCsv({ owners, onClose, onDone, onError }: { owners: string[]; onC
   }
 
   return (
-    <div className="coa-modal-overlay" onClick={() => { if (!busy) onClose() }}>
+    <div className="coa-modal-overlay">
       <div className="coa-modal crm-import" onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Import leads">
         <div className="coa-modal-header"><span>Import leads from CSV</span><button className="coa-modal-close" onClick={onClose} disabled={busy}><X size={16}/></button></div>
         <div className="coa-modal-body">

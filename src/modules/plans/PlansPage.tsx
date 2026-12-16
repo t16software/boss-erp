@@ -283,7 +283,6 @@ export default function PlansPage({ plans, onUpdate, onSuccess }: Props) {
       {showForm && (
         <div
           className={fullPage ? 'plan-fp-shell' : 'plan-overlay'}
-          onClick={e => { if (!fullPage && e.target === e.currentTarget) closeForm() }}
         >
           <div className={fullPage ? 'plan-form-inner plan-form-inner--fp' : 'plan-form-inner plan-form-inner--modal'}>
 
@@ -378,7 +377,7 @@ export default function PlansPage({ plans, onUpdate, onSuccess }: Props) {
                         <div className="plan-fp-toggle-item">
                           <div>
                             <div className="plan-label">Show on Signup Page</div>
-                            <div className="plan-hint">Visible to new tenants during self-signup</div>
+                            <div className="plan-hint">Visible to tenants on sign-up and the Upgrade page. Off = private: never shown to tenants, only Super Admin assigns it</div>
                           </div>
                           <label className="plan-toggle">
                             <input type="checkbox" checked={!!form.isPlatform} onChange={e => setField('isPlatform', e.target.checked)} />
@@ -445,7 +444,7 @@ export default function PlansPage({ plans, onUpdate, onSuccess }: Props) {
               {activeTab === 'access' && (
                 <div className="plan-fp-section">
                   <div className="plan-fp-section-hd-row">
-                    <div className="plan-hint">{form.includedModules.length} of {ALL_MODULES.length} modules enabled<FieldError msg={fe.errors.includedModules}/></div>
+                    <div className="plan-hint">{ALL_MODULES.filter(m => form.includedModules.includes(m.key)).length} of {ALL_MODULES.length} modules enabled<FieldError msg={fe.errors.includedModules}/></div>
                     <div className="plan-access-actions">
                       <button className="plan-access-action-btn" onClick={() => setField('includedModules', ALL_MODULES.map(m => m.key))}>Select All</button>
                       <button className="plan-access-action-btn" onClick={() => setField('includedModules', [])}>Clear All</button>
@@ -504,8 +503,8 @@ export default function PlansPage({ plans, onUpdate, onSuccess }: Props) {
                       { k: 'maxInvoices'       as const, label: 'Invoices / month',  hint: '-1 = unlimited' },
                       { k: 'maxCustomers'      as const, label: 'Customers',         hint: '-1 = unlimited' },
                       { k: 'maxVendors'        as const, label: 'Vendors',           hint: '-1 = unlimited' },
-                      { k: 'documentStorageMb' as const, label: 'Document Storage (MB)', hint: '0 = no storage' },
-                      { k: 'freeExtensions'    as const, label: 'Free Extensions',   hint: '0 = none' },
+                      { k: 'documentStorageMb' as const, label: 'Document Storage (MB)', hint: '-1 = unlimited, 0 = none' },
+                      { k: 'freeExtensions'    as const, label: 'Free Extensions',   hint: '-1 = unlimited, 0 = none' },
                     ] as const).map(({ k, label, hint }) => (
                       <div key={k}>
                         <label className="plan-label">{label}</label>
@@ -647,7 +646,7 @@ export default function PlansPage({ plans, onUpdate, onSuccess }: Props) {
 
                   {/* Modules */}
                   <div className="plan-prev-section-title">
-                    Modules <span className="plan-prev-count">{form.includedModules.length}/{ALL_MODULES.length}</span>
+                    Modules <span className="plan-prev-count">{ALL_MODULES.filter(m => form.includedModules.includes(m.key)).length}/{ALL_MODULES.length}</span>
                   </div>
                   <div className="plan-prev-module-cats">
                     {MODULE_CATEGORIES.map(cat => {
@@ -693,7 +692,7 @@ export default function PlansPage({ plans, onUpdate, onSuccess }: Props) {
 
       {/* Delete confirm */}
       {confirmDelete && (
-        <div className="plan-overlay" onClick={e => { if (e.target === e.currentTarget) setConfirmDelete(null) }}>
+        <div className="plan-overlay">
           <div className="plan-confirm-modal">
             <div className="plan-confirm-icon">&#x1F5D1;&#xFE0F;</div>
             <div className="plan-confirm-title">Delete &ldquo;{confirmDelete.name}&rdquo;?</div>

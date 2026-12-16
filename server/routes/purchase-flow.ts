@@ -16,6 +16,7 @@ import type { Request, Response } from 'express'
 import type { PoolClient } from 'pg'
 import pool from '../db.js'
 import { crudRouter } from '../lib/crud.js'
+import { assignDocNo } from '../lib/assignDocNo.js'
 import { authenticate } from '../middleware/auth.js'
 import { toCamel } from '../lib/transform.js'
 import {
@@ -31,9 +32,9 @@ import {
 const router = Router()
 router.use(authenticate)
 
-router.use('/requests',    crudRouter({ table: 'purchase_requests',    softDelete: true, orderBy: 'date DESC', searchColumns: ['pr_no'],    columnMap: { pr_no: 'docNo', requested_by: 'requester', branch_code: 'branchCode', total_tax: 'totalTax', grand_total: 'grandTotal', gst_type: 'gstType' } }))
-router.use('/quotations',  crudRouter({ table: 'purchase_quotations',  softDelete: true, orderBy: 'date DESC', searchColumns: ['pq_no'],    columnMap: { pq_no: 'docNo', vendor_id: 'vendorId', branch_code: 'branchCode', total_tax: 'totalTax', grand_total: 'grandTotal', gst_type: 'gstType' } }))
-router.use('/orders',      crudRouter({ table: 'purchase_flow_orders', softDelete: true, orderBy: 'date DESC', searchColumns: ['pf_po_no'], columnMap: { pf_po_no: 'docNo', vendor_id: 'vendorId', branch_code: 'branchCode', total_tax: 'totalTax', grand_total: 'grandTotal', gst_type: 'gstType' } }))
+router.use('/requests',    crudRouter({ table: 'purchase_requests',    preCreate: assignDocNo('purchase_requests', 'pr_no', 'docNo', 'PR-'), softDelete: true, orderBy: 'date DESC', searchColumns: ['pr_no'],    columnMap: { pr_no: 'docNo', requested_by: 'requester', branch_code: 'branchCode', total_tax: 'totalTax', grand_total: 'grandTotal', gst_type: 'gstType' } }))
+router.use('/quotations',  crudRouter({ table: 'purchase_quotations',  preCreate: assignDocNo('purchase_quotations', 'pq_no', 'docNo', 'RFQ-'), softDelete: true, orderBy: 'date DESC', searchColumns: ['pq_no'],    columnMap: { pq_no: 'docNo', vendor_id: 'vendorId', branch_code: 'branchCode', total_tax: 'totalTax', grand_total: 'grandTotal', gst_type: 'gstType' } }))
+router.use('/orders',      crudRouter({ table: 'purchase_flow_orders', preCreate: assignDocNo('purchase_flow_orders', 'pf_po_no', 'docNo', 'PO-'), softDelete: true, orderBy: 'date DESC', searchColumns: ['pf_po_no'], columnMap: { pf_po_no: 'docNo', vendor_id: 'vendorId', branch_code: 'branchCode', total_tax: 'totalTax', grand_total: 'grandTotal', gst_type: 'gstType' } }))
 
 // ── Lifecycle rules ───────────────────────────────────────────────────────────
 

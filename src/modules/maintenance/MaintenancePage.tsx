@@ -172,7 +172,7 @@ export default function MaintenancePage({ canWrite, tenantId, onSuccess }: Props
       )}
 
       {modal?.open && (
-        <div className="maintenance-overlay" onClick={e => { if (e.target === e.currentTarget) setModal(null) }}>
+        <div className="maintenance-overlay">
           <div className="maintenance-modal">
             <div className="maintenance-modal-hd"><span>{modal.item.id ? 'Edit Request' : 'New Maintenance Request'}</span><button className="coa-modal-close" onClick={() => setModal(null)}><X size={15}/></button></div>
             <div className="maintenance-modal-body">
@@ -207,7 +207,7 @@ export default function MaintenancePage({ canWrite, tenantId, onSuccess }: Props
       )}
 
       {deleteConfirm !== null && (
-        <div className="maintenance-overlay" onClick={e => { if (e.target === e.currentTarget) setDeleteConfirm(null) }}>
+        <div className="maintenance-overlay">
           <div className="maintenance-modal maintenance-modal-sm">
             <div className="maintenance-modal-hd"><span>Confirm Delete</span><button className="coa-modal-close" onClick={() => setDeleteConfirm(null)}><X size={15}/></button></div>
             <div className="maintenance-modal-body"><p style={{ color: '#475569', margin: 0 }}>Delete this maintenance request?</p></div>

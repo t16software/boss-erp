@@ -5,6 +5,7 @@ import {
 } from 'lucide-react'
 import { statusOptions, formStatusOptions, isLocked, canDelete, lockedReason } from './salesFlow'
 import { SalesTable, SalesRow, DocCell, DateCell, TextCell, ItemsCell, AmountCell, StatusCell, ActionsCell, RowAction, EmptyRow, TotalsRow } from './SalesTable'
+import { branchOf } from '../shared/BranchTag'
 import { SortTh, useTableSort, applySortFilter, pageNums, PAGE_SIZES, type PageSize, type SortState } from '../shared/tableUtils'
 import type { Customer, Branch, Product } from '../../types'
 import { api, decodeJwt, getToken } from '../../services/api'
@@ -16,6 +17,7 @@ import { logActivity, buildDiff, buildSummary } from '../../services/activity-lo
 import { localToday, fromMax, clampFrom, clampTo } from '../../services/dates'
 import { defaultBranch, canPickBranch, multiBranch } from '../../services/branchScope'
 import { fromSource, lockedTip, LOCKED_TAX_FIELDS, lockedGst, type SourcedLine } from './lineSource'
+import BranchTag from '../shared/BranchTag'
 
 type CNStatus = 'Draft' | 'Issued' | 'Settled' | 'Cancelled'
 const CN_STATUSES: CNStatus[] = ['Draft', 'Issued', 'Settled', 'Cancelled']
@@ -83,11 +85,6 @@ function calcItem(raw: typeof EMPTY_ITEM_BASE): { amount: number; discountAmount
 
 const today = () => localToday()
 const INR   = (n: number) => (Number(n) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })
-function nextCNNo(docs: CNDoc[]): string {
-  const nums = docs.map(d => parseInt(d.docNo.replace(/[^0-9]/g, ''), 10)).filter(n => !isNaN(n))
-  return `CN-${String((nums.length > 0 ? Math.max(...nums) : 0) + 1).padStart(4, '0')}`
-}
-
 function currentUserEmail(): string {
   const token = getToken()
   if (!token) return ''
@@ -332,9 +329,8 @@ export default function CreditNoteTab({ customers, branches, products, tenantId,
           ]) || undefined,
         })
       } else {
-        const freshDocs = await api.get<CNDoc[]>('/sales-flow/credit-notes')
-        const docNo     = nextCNNo(freshDocs)
-        const created   = await api.post<CNDoc>('/sales-flow/credit-notes', { ...payload, docNo })
+        // Numbered on the server from the organisation's number series (Business Control → Number Series)
+        const created   = await api.post<CNDoc>('/sales-flow/credit-notes', payload)
         setDocs(prev => [...prev, created])
         onSuccess(`${created.docNo} created`)
         void logActivity({ tenantId, docType: 'credit-note', docId: created.id, docNo: created.docNo, action: 'created',
@@ -498,7 +494,7 @@ export default function CreditNoteTab({ customers, branches, products, tenantId,
             const isDeleted = !!d.deletedAt
             return (
               <SalesRow key={d.id} deleted={isDeleted} onOpen={() => setShowDetail(d)}>
-                <DocCell party={customerName(d.partyId)} no={d.docNo} deleted={isDeleted}/>
+                <DocCell party={customerName(d.partyId)} no={d.docNo} branch={branchOf(d)} deleted={isDeleted}/>
                 <DateCell date={d.date}/>
                 <TextCell text={d.reason}/>
                 <ItemsCell count={Array.isArray(d.items) ? d.items.length : 0}/>
@@ -565,7 +561,7 @@ export default function CreditNoteTab({ customers, branches, products, tenantId,
             <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', marginBottom: '0.75rem', fontSize: '0.82rem', color: '#475569', alignItems: 'center' }}>
               <span className={badgeClass(d.status)}>{d.status}</span>
               <span><strong>Date:</strong> {new Date(d.date).toLocaleDateString('en-IN')}</span>
-              {d.branchCode && <span><strong>Branch:</strong> {d.branchCode}</span>}
+              {d.branchCode && <span className="branch-meta"><strong>Branch:</strong> <BranchTag code={d.branchCode} always/></span>}
               {d.updatedBy && <span style={{ color: '#94a3b8' }}>by {d.updatedBy.replace(/@.*/, '')}</span>}
             </div>
             {d.reason && (
@@ -647,7 +643,7 @@ export default function CreditNoteTab({ customers, branches, products, tenantId,
         }
 
         return (
-          <div className="coa-modal-overlay" onClick={closeDetail}>
+          <div className="coa-modal-overlay">
             <div className="coa-modal" style={{ width: 'min(640px,95vw)' }} onClick={e => e.stopPropagation()}>
               <div className="coa-modal-header">
                 <h4 className="coa-form-title">{d.docNo} — {customerName(d.partyId)}</h4>
@@ -824,7 +820,7 @@ export default function CreditNoteTab({ customers, branches, products, tenantId,
         }
 
         return (
-          <div className="coa-modal-overlay" onClick={closeForm}>
+          <div className="coa-modal-overlay">
             <div className="coa-modal" style={{ width: 'min(900px,97vw)' }} onClick={e => e.stopPropagation()}>
               <div className="coa-modal-header">
                 <h4 className="coa-form-title">{editId ? 'Edit Credit Note' : 'New Credit Note'}</h4>
@@ -846,7 +842,7 @@ export default function CreditNoteTab({ customers, branches, products, tenantId,
       {logDoc && <ActivityLogViewer docType="credit-note" docId={logDoc.id} docNo={logDoc.docNo} onClose={() => setLogDoc(null)} />}
 
       {confirmDelete && (
-        <div className="coa-modal-overlay" onClick={() => setConfirmDelete(null)}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ width: 'min(400px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <h4 className="coa-form-title">Delete Credit Note</h4>

@@ -367,7 +367,8 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
   const userPermissions = useMemo(() => {
     const fixed = ROLE_PERMISSIONS[activeUser.role] ?? []
     if (activeUser.role === 'Super Admin' || activeUser.role === 'Admin') return fixed
-    return roleRecords.find(r => r.name === activeUser.role && !r.isCustom)?.permissions ?? fixed
+    // Built-in staff roles and the organisation's custom roles (Business Control → Roles)
+    return roleRecords.find(r => r.name === activeUser.role)?.permissions ?? fixed
   }, [activeUser.role, roleRecords])
   const userCan = (p: Parameters<typeof can>[1]) => userPermissions.includes(p)
 
@@ -437,6 +438,9 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
     flyoutCloseTimer.current = setTimeout(() => setOpenFlyoutKey(null), 200)
   }
   const [enabledModules, setEnabledModules] = useState<Record<ModuleKey, boolean>>(DEFAULT_ENABLED)
+  // Roles & Permissions: the modules a role can be given (on for this organisation), and the custom roles users can get
+  const roleModuleKeys = useMemo(() => (Object.keys(enabledModules) as ModuleKey[]).filter(k => enabledModules[k] && isModuleAvailable(k)), [enabledModules])
+  const customRoleNames = useMemo(() => roleRecords.filter(r => r.isCustom).map(r => r.name), [roleRecords])
 
   // ── Menus: the few things that decide the sidebar load first, on their own ──────
   const menuCacheKey = `boss_menu_${activeUser.tenantId}_${activeUser.id}_${activeUser.role}`
@@ -711,6 +715,7 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
             allowCashDiscount: (r.allowCashDiscount ?? true) as boolean,
             requireCustomer:   (r.requireCustomer ?? false) as boolean,
             counters,
+            settings:          (r.settings ?? undefined) as PosConfig['settings'],
           })
         }
         if (apiPosSessions.status === 'fulfilled') setPosCashSessions(coerceSessions(apiPosSessions.value))
@@ -933,6 +938,18 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
       api.get<PosCashSession[]>('/pos/sessions')
         .then(all => setPosCashSessions(coerceSessions(all)))
         .catch(console.error)
+    // The server says whether the Admins get the shift email — and why not when they don't
+    type Notify = { send: boolean; to: number; reason?: string } | null | undefined
+    const mailToast = (notify: Notify, what: string) => {
+      if (!notify) return
+      if (notify.send) addToast('info', `${what} is being emailed to ${notify.to === 1 ? 'the Admin' : `${notify.to} recipients`}.`)
+      else addToast('info', `${what} not emailed — ${notify.reason}.`)
+    }
+    // A shift the server refused must not look open / closed here
+    const failed = (action: string) => (err: unknown) => {
+      addToast('error', `${action}: ${err instanceof Error ? err.message : 'request failed'}`)
+      refreshSessions()
+    }
 
     if (newSessions.length > prev.length) {
       // New session opened
@@ -944,7 +961,8 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
           openingBalance: added.openingBalance,
           counterId: added.counterId ?? null,
           counterName: added.counterName ?? null,
-        }).then(() => refreshSessions()).catch(console.error)
+        }).then(r => { mailToast((r as PosCashSession & { notify?: Notify }).notify, 'Shift opening'); refreshSessions() })
+          .catch(failed('Shift not opened'))
       }
     } else {
       // Session closed
@@ -957,7 +975,8 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
           closingBalance: closedSession.closingBalance ?? 0,
           expectedBalance: closedSession.expectedBalance ?? 0,
           notes: closedSession.notes ?? '',
-        }).then(() => refreshSessions()).catch(console.error)
+        }).then(r => { mailToast((r as { notify?: Notify }).notify, 'Closing summary'); refreshSessions() })
+          .catch(failed('Shift not closed'))
       }
     }
   }
@@ -992,6 +1011,7 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
       allowCashDiscount: posConfig.allowCashDiscount,
       requireCustomer: posConfig.requireCustomer,
       counters: posConfig.counters ?? [],
+      settings: posConfig.settings,
     }).catch(console.error)
   }, [posConfig])
 
@@ -1313,6 +1333,7 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
               : <CoaPage
                   accounts={coaList}
                   onUpdate={newArr => apiSync.sync('/coa', coaList, newArr, setCoaList)}
+                  onReplace={setCoaList}
                   canWrite={userCan('coa:write')}
                   tenantId={activeUser.tenantId}
                   onError={msg => addToast('error', msg)}
@@ -1560,6 +1581,7 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
               canWrite={userCan('users:write')}
               tenantId={activeUser.tenantId}
               currentUserRole={activeUser.role}
+              customRoles={customRoleNames}
               onError={msg => addToast('error', msg)}
               onSuccess={msg => addToast('success', msg)}
             />
@@ -1571,6 +1593,7 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
               currentUserRole={activeUser.role}
               roleRecords={roleRecords}
               onRolesUpdate={setRoleRecords}
+              visibleModules={roleModuleKeys}
             />
           )}/>
 
@@ -1732,7 +1755,7 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
                 />
           )}/>
 
-          <Route path="/extensions" element={(
+          <Route path="/extensions" element={activeUser.role !== 'Super Admin' ? <Navigate to="/" replace/> : (
             <ExtensionsPage
               activeUser={activeUser}
               onSuccess={msg => addToast('success', msg)}
@@ -1949,7 +1972,7 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
 
       {/* ── Workspace / App Mode confirm modal ── */}
       {modeConfirm && (
-        <div className="mode-confirm-overlay" onClick={() => setModeConfirm(null)}>
+        <div className="mode-confirm-overlay">
           <div className="mode-confirm-modal" onClick={e => e.stopPropagation()}>
             <div className="mode-confirm-header">
               <div className="mode-confirm-icon">

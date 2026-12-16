@@ -41,7 +41,7 @@ export function useSentMailCheck() {
   }, [ask])
 
   const prompt = ask && (
-    <div className="coa-modal-overlay" onClick={() => answer('cancel')}>
+    <div className="coa-modal-overlay">
       <div className="coa-modal" style={{ width: 'min(460px, 95vw)' }} role="dialog" aria-modal="true" aria-label="Not emailed yet" onClick={e => e.stopPropagation()}>
         <div className="coa-modal-header">
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Mail size={15}/> Not emailed yet</span>

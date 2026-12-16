@@ -13,6 +13,7 @@ import EmailDocumentDialog from '../shared/EmailDocumentDialog'
 import { documentHtml } from '../../services/mailDoc'
 import './QuickInvoicePage.css'
 import { Watermark } from '../shared/DocTemplateParts'
+import { usePageAccess, DOC_PAGE } from '../../services/rolePermissions'
 
 export type InvoiceStyle = 'modern' | 'classic'
 export type TaxTreatment = 'intra' | 'inter' | 'lut'
@@ -354,7 +355,11 @@ export function InvoiceSheetViewer({ data, onClose, toolbarTitle, kind = 'sales'
 }) {
   const branding = useInvoiceBranding(kind)
   const deskRef = useRef<HTMLElement>(null)
-  const [emailing, setEmailing] = useState(!!autoEmail)
+  // Roles & Permissions: Print / Email only when the role has those events on this document's page
+  const canPage = usePageAccess()
+  const page = DOC_PAGE[docType ?? '']
+  const canPrint = !page || canPage(page, 'print'), canEmail = !page || canPage(page, 'email')
+  const [emailing, setEmailing] = useState(!!autoEmail && canEmail)
   const number = docNo ?? data.details[0]?.[1] ?? ''
   const date = data.details[1]?.[1]
   const summary = [date && `dated ${date}`, data.grandTotal ? `for ₹ ${money(data.grandTotal)}` : ''].filter(Boolean).join(' ')
@@ -376,8 +381,8 @@ export function InvoiceSheetViewer({ data, onClose, toolbarTitle, kind = 'sales'
         </div>
         <div className="qi-toolbar-actions">
           <button type="button" className="qi-btn" onClick={onClose}>← Back</button>
-          <button type="button" className="qi-btn" onClick={() => setEmailing(true)} disabled={!branding}>✉ Email</button>
-          <button type="button" className="qi-btn qi-btn--primary" onClick={print} disabled={!branding}>Print / Save PDF</button>
+          {canEmail && <button type="button" className="qi-btn" onClick={() => setEmailing(true)} disabled={!branding}>✉ Email</button>}
+          {canPrint && <button type="button" className="qi-btn qi-btn--primary" onClick={print} disabled={!branding}>Print / Save PDF</button>}
         </div>
       </header>
       <main className="qi-desk" ref={deskRef}>

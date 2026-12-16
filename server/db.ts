@@ -51,7 +51,7 @@ export const masterPool = new Pool({
 masterPool.on('error', (err) => {
   console.error('[DB] Unexpected pool error:', err)
 })
-branchScoped(masterPool)
+branchScoped(masterPool, PLATFORM_TENANT_ID)
 
 function safeTenantId(tenantId: number): number {
   const id = Math.floor(Number(tenantId))
@@ -85,7 +85,7 @@ export function poolForTenant(tenantId: number): pg.Pool {
       ssl,
     })
     p.on('error', (err) => console.error(`[DB tenant ${id}] Unexpected pool error:`, err))
-    branchScoped(p)
+    branchScoped(p, id)
     tenantPools.set(id, p)
   }
   return p
@@ -140,26 +140,35 @@ async function restrictedRoleMode(c: pg.PoolClient): Promise<'role' | 'direct'> 
   return roleMode
 }
 
-async function primeBranchScope(c: ScopedClient): Promise<void> {
+/**
+ * app.current_tenant is the pool's own organisation: the older per-tenant row policies (tenant_id =
+ * app.current_tenant, on products, customers, ledger_entries, coa_accounts …) apply whenever a
+ * branch-restricted request runs as erp_branch_scope — without it those users saw no rows and
+ * could not save (e.g. installing the chart of accounts with a branch picked).
+ */
+async function primeBranchScope(c: ScopedClient, tenantId: number): Promise<void> {
   const ctx = tenantContext.getStore()
-  const branch = ctx?.branch ?? ''
-  const def = ctx?.branchDefault ?? ''
+  // A request's branch only limits its own organisation's database — not the platform database it
+  // reads plans / sign-in directory from, nor another organisation's (Super Admin tools)
+  const own = ctx?.tenantId === tenantId
+  const branch = own ? ctx?.branch ?? '' : ''
+  const def = own ? ctx?.branchDefault ?? '' : ''
   const role = branch && await restrictedRoleMode(c) === 'role' ? 'erp_branch_scope' : 'none'
-  const key = `${branch}|${def}|${role}`
+  const key = `${tenantId}|${branch}|${def}|${role}`
   if (c.__erpScope === key) return
   c.__erpScope = undefined   // unknown until the SET succeeds
   await c.query(
-    `SELECT set_config('app.branch', $1, false), set_config('app.branch_default', $2, false), set_config('role', $3, false)`,
-    [branch, def, role])
+    `SELECT set_config('app.current_tenant', $1, false), set_config('app.branch', $2, false), set_config('app.branch_default', $3, false), set_config('role', $4, false)`,
+    [String(tenantId), branch, def, role])
   c.__erpScope = key
 }
 
 /** Wrap a pool so every query / checkout runs with the current request's branch scope (fails closed). */
-function branchScoped(p: pg.Pool): void {
+function branchScoped(p: pg.Pool, tenantId: number): void {
   const rawConnect = p.connect.bind(p) as () => Promise<pg.PoolClient>
   const connect = async (): Promise<pg.PoolClient> => {
     const c = await rawConnect()
-    try { await primeBranchScope(c) } catch (err) { c.release(err as Error); throw err }
+    try { await primeBranchScope(c, tenantId) } catch (err) { c.release(err as Error); throw err }
     return c
   }
   const query = async (...args: unknown[]) => {

@@ -9,6 +9,7 @@ import type { Product } from '../../types'
 import { amountInWords, loadInvoiceBranding, peekInvoiceBranding, sheetVars, type InvoiceBranding } from './InvoiceSheet'
 import { Watermark } from '../shared/DocTemplateParts'
 import EmailDocumentDialog from '../shared/EmailDocumentDialog'
+import { listBankAccounts, formatBankAccount, bankAccountName, type BankAccount } from '../../services/bankAccounts'
 import { documentHtml } from '../../services/mailDoc'
 import './QuickInvoicePage.css'
 import PhoneInput from '../shared/PhoneInput'
@@ -164,6 +165,24 @@ export default function QuickInvoicePage() {
   const [terms, setTerms]             = useState(startTerms(initialBrand, isQuote))
   const [notes, setNotes]             = useState('')
   const [bank, setBank]               = useState(type === 'purchase' ? '' : initialBrand.bank)
+  /** Settings → Finance → Bank Accounts: the default prints; another can be picked for this document */
+  const [banks, setBanks]             = useState<BankAccount[]>([])
+  const [bankId, setBankId]           = useState<number | ''>('')
+  useEffect(() => {
+    if (type === 'purchase') return
+    listBankAccounts().then(list => {
+      const active = list.filter(b => b.status === 'Active')
+      setBanks(active)
+      const def = active.find(b => b.isDefault)
+      // Selected only when the template prints bank details (Show bank details on)
+      if (def && initialBrand.bank) setBankId(def.id)
+    }).catch(() => {})
+  }, [type, initialBrand.bank])
+  const pickBank = (v: string) => {
+    if (v === '') { setBankId(''); setBank(''); return }
+    const a = banks.find(b => b.id === Number(v))
+    if (a) { setBankId(a.id); setBank(formatBankAccount(a)) }
+  }
 
   /** Start (or restart) the form from the tenant's invoice defaults */
   const [brand, setBrand] = useState<InvoiceBranding>(initialBrand)
@@ -185,14 +204,13 @@ export default function QuickInvoicePage() {
     Promise.all([
       get('/api/config/invoice-defaults'),
       get(type === 'purchase' ? '/api/vendors' : '/api/customers'),
-      type === 'sales' ? get('/api/sales-flow/invoices') : isQuote ? get('/api/sales-flow/proposals') : Promise.resolve(null),
+      type === 'purchase' ? Promise.resolve(null) : get('/api/config/number-series'),
       loadInvoiceBranding(brandKind),
-    ]).then(([defs, partyList, docs, b]) => {
+    ]).then(([defs, partyList, series, b]) => {
       const d: InvoiceDefaults = { ...FALLBACK_DEFAULTS, ...(defs ?? {}) }
-      // Suggest the next number in the tenant's series, e.g. INV-0006 / QT-0004
-      const count = Array.isArray(docs) ? docs.length : 0
-      const prefix = isQuote ? 'QT-' : type === 'sales' ? d.invoicePrefix : null
-      const number = prefix === null ? '' : `${prefix}${String(count + 1).padStart(4, '0')}`
+      // Suggest the next number of the organisation's series (Business Control → Number Series)
+      const key = isQuote ? 'proposal' : 'salesInvoice'
+      const number = Array.isArray(series) ? String((series as { key: string; next: string }[]).find(s => s.key === key)?.next ?? '') : ''
       setDefaults(d); setNextNo(number); setBrand(b); setCompany(b.company)
       applyDefaults(d, number, b)
       if (Array.isArray(partyList)) setParties((partyList as Party[]).filter(p => !p.deletedAt && p.status !== 'Inactive'))
@@ -360,6 +378,13 @@ export default function QuickInvoicePage() {
           {!isQuote && (
             <select className="qi-select" value={copyLabel} onChange={e => setCopyLabel(e.target.value)} aria-label="Copy">
               {COPY_LABELS.map(c => <option key={c} value={c}>{c}</option>)}
+            </select>
+          )}
+          {banks.length > 0 && (
+            <select className="qi-select" value={bankId} onChange={e => pickBank(e.target.value)} aria-label="Bank account printed"
+              title="Bank account printed on this document (Settings → Finance → Bank Accounts)">
+              {banks.map(b => <option key={b.id} value={b.id}>Bank: {bankAccountName(b)}{b.isDefault ? ' (default)' : ''}</option>)}
+              <option value="">No bank details</option>
             </select>
           )}
           <div className="qi-seg" role="radiogroup" aria-label="Tax treatment">

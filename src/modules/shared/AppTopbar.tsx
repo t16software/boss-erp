@@ -353,7 +353,7 @@ export function AppTopbar() {
       />
     )}
     {showLogoutConfirm && (
-      <div className="coa-modal-overlay" onClick={() => setShowLogoutConfirm(false)}>
+      <div className="coa-modal-overlay">
         <div className="coa-modal logout-confirm-dialog" style={{ width: 'min(380px, 94vw)' }} onClick={e => e.stopPropagation()}>
           <div className="coa-modal-header">
             <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 700, fontSize: '0.95rem', color: '#0f172a' }}>

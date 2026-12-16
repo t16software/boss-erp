@@ -10,6 +10,7 @@ import { useTableSort, applySortFilter, SortTh, usePageSize, RowsSelect } from '
 import DataFileButton from '../shared/DataFileDialog'
 import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import DeletedRecords, { ShowDeletedToggle } from '../shared/DeletedRecords'
+import BranchTag, { branchOf } from '../shared/BranchTag'
 import { fromMax, clampFrom, clampTo, localToday } from '../../services/dates'
 import { csvRow } from '../../services/csv'
 
@@ -448,7 +449,7 @@ export default function ProductsPage({
                     <td>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.1rem' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                          <span className="coa-code" style={{ fontSize: '0.72rem', textDecoration: isDeleted ? 'line-through' : undefined }}>{p.code}</span>
+                          <span className="coa-code" style={{ fontSize: '0.72rem', textDecoration: isDeleted ? 'line-through' : undefined }}>{p.code}</span><BranchTag code={branchOf(p)}/>
                           {isDeleted && <span style={{ fontSize: '0.65rem', background: '#fef2f2', color: '#dc2626', borderRadius: 999, padding: '0 5px', fontWeight: 700, border: '1px solid #fca5a5' }}>Deleted</span>}
                         </div>
                         <span style={{ fontSize: '0.82rem', fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 220 }}>{p.name}</span>
@@ -635,7 +636,7 @@ export default function ProductsPage({
         const p = showDetail
         const cat = p.categoryId != null ? catById[p.categoryId] : null
         return (
-          <div className="coa-modal-overlay" onClick={() => setShowDetail(null)}>
+          <div className="coa-modal-overlay">
             <div className="coa-modal" style={{ width: 'min(580px,95vw)' }} onClick={e => e.stopPropagation()}>
               <div className="coa-modal-header">
                 <h4 className="coa-form-title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
@@ -784,7 +785,7 @@ export default function ProductsPage({
         }
 
         return (
-          <div className="coa-modal-overlay" onClick={closeForm}>
+          <div className="coa-modal-overlay">
             <div className="coa-modal" style={{ width: 'min(720px,95vw)' }} onClick={e => e.stopPropagation()}>
               <div className="coa-modal-header">
                 <span>{formTitle}</span>
@@ -848,7 +849,7 @@ export default function ProductsPage({
         }
 
         return (
-          <div className="coa-modal-overlay" onClick={closeCatForm}>
+          <div className="coa-modal-overlay">
             <div className="coa-modal" style={{ width: 'min(500px,95vw)' }} onClick={e => e.stopPropagation()}>
               <div className="coa-modal-header">
                 <span>{catFormTitle}</span>
@@ -866,7 +867,7 @@ export default function ProductsPage({
 
       {/* Delete Product Confirm */}
       {confirmDelete && (
-        <div className="coa-modal-overlay" onClick={() => setConfirmDelete(null)}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ width: 'min(420px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <span>Delete Product</span>
@@ -885,7 +886,7 @@ export default function ProductsPage({
 
       {/* Delete Category Confirm */}
       {confirmDeleteCat && (
-        <div className="coa-modal-overlay" onClick={() => setConfirmDeleteCat(null)}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ width: 'min(420px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <span>Delete Category</span>
@@ -906,7 +907,7 @@ export default function ProductsPage({
       )}
       {/* Import Result Modal */}
       {importResult && (
-        <div className="coa-modal-overlay" onClick={() => setImportResult(null)}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ width: 'min(480px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <span>Import Result</span>

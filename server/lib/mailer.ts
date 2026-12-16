@@ -30,6 +30,12 @@ function createTransporter() {
 
 const FROM = process.env.SMTP_FROM ?? 'BOSS ERP <noreply@freerp.app>'
 
+/** The platform's own SMTP (.env SMTP_*) for system notifications, or null when it isn't set */
+export function platformMailer(): { transport: nodemailer.Transporter; from: string } | null {
+  const transport = createTransporter()
+  return transport ? { transport, from: FROM } : null
+}
+
 /** What the platform mailer is set to (never the password) — for the Super Admin's Email screen */
 export function platformMailStatus() {
   return {

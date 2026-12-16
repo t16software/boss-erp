@@ -36,6 +36,7 @@ import { masterPool, poolForTenant } from '../db.js'
 import { syncTenantRow } from './tenant-db.js'
 import { TEMPLATE_TYPES, cleanDocTemplate } from './docTemplateClean.js'
 import { createTenantUser, USER_EMAIL_RE } from './tenantUsers.js'
+import { seriesByKey, nextSeriesNo } from './numberSeries.js'
 
 export const CONFIG_FORMAT = 'boss-erp-tenant-config'
 const MAX_ROWS = 5000
@@ -532,7 +533,8 @@ async function importParties(c: PoolClient, table: 'customers' | 'vendors', tena
     })
     if (hit) { await upsert(c, table, tenantId, hit.id, cols); count.updated++ }
     else {
-      const code = r.code ?? await nextCode(c, table, tenantId, isCustomer ? 'C' : 'V', codes)
+      // Customers follow the organisation's customer code series; vendors V001 …
+      const code = r.code ?? (isCustomer ? await nextSeriesNo(c, seriesByKey('customer')!, tenantId) : await nextCode(c, table, tenantId, 'V', codes))
       // Group is optional: a new row without one gets none (not a column default such as 'Retail')
       await upsert(c, table, tenantId, null, [['code', code], ...(group === undefined ? [[groupCol, ''] as [string, unknown]] : []), ...cols])
       count.created++

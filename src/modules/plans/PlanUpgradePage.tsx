@@ -212,8 +212,8 @@ export default function PlanUpgradePage({ currentRole, tenantId, tenants, onSucc
                       <li><UserCheck size={11}/> {fmtLimit(plan.maxCustomers)} customers</li>
                       <li><Truck size={11}/> {fmtLimit(plan.maxVendors)} vendors</li>
                       <li><Receipt size={11}/> {fmtLimit(plan.maxInvoices)} invoices/mo</li>
-                      <li><HardDrive size={11}/> {plan.documentStorageMb === 0 ? 'No storage' : `${plan.documentStorageMb} MB storage`}</li>
-                      <li><Puzzle size={11}/> {plan.freeExtensions} free extensions</li>
+                      <li><HardDrive size={11}/> {plan.documentStorageMb === -1 ? 'Unlimited storage' : plan.documentStorageMb === 0 ? 'No storage' : `${plan.documentStorageMb} MB storage`}</li>
+                      <li><Puzzle size={11}/> {plan.freeExtensions === -1 ? 'Every extension free' : `${plan.freeExtensions} free extensions`}</li>
                       <li><BarChart2 size={11}/> {plan.reportLevel} reports</li>
                       <li><Headphones size={11}/> {plan.supportLevel} support</li>
                     </ul>
@@ -270,8 +270,8 @@ export default function PlanUpgradePage({ currentRole, tenantId, tenants, onSucc
                 <div className="pup-confirm-limit-item"><Check size={12}/> <span>Customers</span> <strong>{fmtLimit(selectedPlan.maxCustomers)}</strong></div>
                 <div className="pup-confirm-limit-item"><Check size={12}/> <span>Vendors</span> <strong>{fmtLimit(selectedPlan.maxVendors)}</strong></div>
                 <div className="pup-confirm-limit-item"><Check size={12}/> <span>Invoices/mo</span> <strong>{fmtLimit(selectedPlan.maxInvoices)}</strong></div>
-                <div className="pup-confirm-limit-item"><Check size={12}/> <span>Storage</span> <strong>{selectedPlan.documentStorageMb === 0 ? 'None' : `${selectedPlan.documentStorageMb} MB`}</strong></div>
-                <div className="pup-confirm-limit-item"><Check size={12}/> <span>Extensions</span> <strong>{selectedPlan.freeExtensions} free</strong></div>
+                <div className="pup-confirm-limit-item"><Check size={12}/> <span>Storage</span> <strong>{selectedPlan.documentStorageMb === -1 ? 'Unlimited' : selectedPlan.documentStorageMb === 0 ? 'None' : `${selectedPlan.documentStorageMb} MB`}</strong></div>
+                <div className="pup-confirm-limit-item"><Check size={12}/> <span>Extensions</span> <strong>{selectedPlan.freeExtensions === -1 ? 'All free' : `${selectedPlan.freeExtensions} free`}</strong></div>
                 <div className="pup-confirm-limit-item"><Check size={12}/> <span>Reports</span> <strong>{selectedPlan.reportLevel}</strong></div>
                 <div className="pup-confirm-limit-item"><Check size={12}/> <span>Support</span> <strong>{selectedPlan.supportLevel}</strong></div>
               </div>

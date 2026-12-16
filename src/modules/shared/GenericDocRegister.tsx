@@ -356,7 +356,7 @@ export default function GenericDocRegister({
 
       {/* Form Modal */}
       {showForm && (
-        <div className="coa-modal-overlay" onClick={() => setShowForm(false)}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <h4 className="coa-form-title">{editId ? `Edit ${docType}` : `New ${docType}`}</h4>

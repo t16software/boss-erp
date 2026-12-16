@@ -14,6 +14,7 @@ import type { Request, Response, RequestHandler } from 'express'
 import pool from '../db.js'
 import { authenticate } from '../middleware/auth.js'
 import { toCamel, toSnake, applyAliasToRow, reverseAliasToSnake } from './transform.js'
+import { customRolePasses } from './permissions.js'
 
 // Allowlist: column names must be lowercase letters, digits, underscores only.
 // Rejects any SQL injection attempt via crafted key names.
@@ -170,7 +171,7 @@ export function crudRouter(opts: CrudOptions) {
   /** POST / — create. Super Admin can specify tenant_id in body; others use their own. */
   const createHandler: RequestHandler = async (req: Request, res: Response, next) => {
     try {
-      if (!writeRoles.includes(req.user!.role)) {
+      if (!writeRoles.includes(req.user!.role) && !customRolePasses(req, writeRoles)) {
         res.status(403).json({ error: 'Insufficient permissions' }); return
       }
       const isSuperAdmin = req.user!.role === SUPER_ADMIN
@@ -206,7 +207,7 @@ export function crudRouter(opts: CrudOptions) {
   /** PUT /:id — Super Admin: no tenant filter */
   router.put('/:id', async (req: Request, res: Response, next) => {
     try {
-      if (!writeRoles.includes(req.user!.role)) {
+      if (!writeRoles.includes(req.user!.role) && !customRolePasses(req, writeRoles)) {
         res.status(403).json({ error: 'Insufficient permissions' }); return
       }
       const isSuperAdmin = req.user!.role === SUPER_ADMIN
@@ -239,7 +240,7 @@ export function crudRouter(opts: CrudOptions) {
   /** DELETE /:id — Super Admin: no tenant filter */
   router.delete('/:id', async (req: Request, res: Response, next) => {
     try {
-      if (!writeRoles.includes(req.user!.role)) {
+      if (!writeRoles.includes(req.user!.role) && !customRolePasses(req, writeRoles)) {
         res.status(403).json({ error: 'Insufficient permissions' }); return
       }
       const isSuperAdmin = req.user!.role === SUPER_ADMIN
@@ -264,7 +265,7 @@ export function crudRouter(opts: CrudOptions) {
   /** PATCH /:id/status — update only the status column */
   router.patch('/:id/status', async (req: Request, res: Response, next) => {
     try {
-      if (!writeRoles.includes(req.user!.role)) {
+      if (!writeRoles.includes(req.user!.role) && !customRolePasses(req, writeRoles)) {
         res.status(403).json({ error: 'Insufficient permissions' }); return
       }
       const isSuperAdmin = req.user!.role === SUPER_ADMIN
@@ -285,7 +286,7 @@ export function crudRouter(opts: CrudOptions) {
   if (softDelete) {
     router.patch('/:id/restore', async (req: Request, res: Response, next) => {
       try {
-        if (!writeRoles.includes(req.user!.role)) {
+        if (!writeRoles.includes(req.user!.role) && !customRolePasses(req, writeRoles)) {
           res.status(403).json({ error: 'Insufficient permissions' }); return
         }
         const isSuperAdmin = req.user!.role === SUPER_ADMIN

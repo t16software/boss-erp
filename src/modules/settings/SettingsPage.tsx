@@ -9,6 +9,9 @@ import { BC_ITEMS } from '../shared/businessControl'
 import { useShell } from '../../contexts/ShellContext'
 import CompanyProfileSection from './CompanyProfileSection'
 import SignInAddressSection from './SignInAddressSection'
+import BankAccountsSection from './BankAccountsSection'
+import DiscountsSection from './DiscountsSection'
+import NumberSeriesSection from './NumberSeriesSection'
 import type { SystemConfig, AccountingMethod, AppUser, Tenant, AppTheme, Plan } from '../../types'
 import { THEME_PRESETS } from '../../services/themes'
 import { api } from '../../services/api'
@@ -61,8 +64,9 @@ export default function SettingsPage({ config, onChange, activeUser, onSuccess, 
 
   // Fetch available platform plans independently (same as PlanUpgradePage)
   const [availablePlans, setAvailablePlans] = useState<Plan[]>([])
+  const [plansLoaded, setPlansLoaded] = useState(false)
   useEffect(() => {
-    api.get<Plan[]>('/plans/available').then(setAvailablePlans).catch(() => {})
+    api.get<Plan[]>('/plans/available').then(setAvailablePlans).catch(() => {}).finally(() => setPlansLoaded(true))
   }, [])
 
   // Fetch real billing invoices for this tenant
@@ -72,6 +76,8 @@ export default function SettingsPage({ config, onChange, activeUser, onSuccess, 
   }, [])
 
   const currentPlan  = availablePlans.find(p => p.id === activeTenant?.planId) ?? null
+  // On a private plan (e.g. Angel): not listed for tenants — managed by the platform administrator
+  const privatePlan  = plansLoaded && !currentPlan && !!activeTenant?.planId && activeUser?.role !== 'Super Admin'
   const planPrice    = currentPlan?.monthlyPrice ?? 0
   const planCurrency = currentPlan?.currency ?? 'INR'
   const planFeatures = currentPlan?.features ?? []
@@ -419,12 +425,14 @@ export default function SettingsPage({ config, onChange, activeUser, onSuccess, 
                     <div className="billing-plan-header">
                       <div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
-                          <h3 className="billing-plan-name">{currentPlan?.name ?? (availablePlans.length === 0 ? 'Loading…' : 'No plan assigned')}</h3>
-                          <button type="button" className="billing-upgrade-btn" onClick={onUpgrade}>
-                            <Zap size={11}/> Upgrade
-                          </button>
+                          <h3 className="billing-plan-name">{currentPlan?.name ?? (privatePlan ? 'Custom plan' : !plansLoaded ? 'Loading…' : 'No plan assigned')}</h3>
+                          {!privatePlan && (
+                            <button type="button" className="billing-upgrade-btn" onClick={onUpgrade}>
+                              <Zap size={11}/> Upgrade
+                            </button>
+                          )}
                         </div>
-                        <p className="billing-plan-cycle">Billed monthly · {planCurrency}</p>
+                        <p className="billing-plan-cycle">{privatePlan ? 'Managed by the platform administrator' : `Billed monthly · ${planCurrency}`}</p>
                       </div>
                       <div className="billing-plan-price-col">
                         <div className="billing-plan-price">
@@ -524,6 +532,19 @@ export default function SettingsPage({ config, onChange, activeUser, onSuccess, 
         )}
 
       </form>
+
+      {activeTab === 'numbering' && (
+        <NumberSeriesSection canEdit={activeUser.role === 'Admin' || activeUser.role === 'Super Admin'} onSuccess={onSuccess} onError={onError}/>
+      )}
+
+      {activeTab === 'discounts' && (
+        <DiscountsSection canEdit={activeUser.role === 'Admin' || activeUser.role === 'Super Admin'} onSuccess={onSuccess} onError={onError}/>
+      )}
+
+      {/* Bank accounts save on their own (outside the Finance form) */}
+      {activeTab === 'finance' && (
+        <BankAccountsSection canEdit={['Super Admin', 'Admin', 'Finance Manager'].includes(activeUser.role)} onSuccess={onSuccess} onError={onError}/>
+      )}
 
       {/* ── Pay Bill Page (full-screen overlay) ─────────────────────────── */}
       {showPayPage && (

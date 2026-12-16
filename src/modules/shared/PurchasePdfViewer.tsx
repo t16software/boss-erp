@@ -12,11 +12,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, Printer, Mail } from 'lucide-react'
 import EmailDocumentDialog from './EmailDocumentDialog'
+import { usePageAccess, DOC_PAGE } from '../../services/rolePermissions'
 import { documentHtml } from '../../services/mailDoc'
 import JsBarcode from 'jsbarcode'
 import { useDocTemplate, FONT_STACK } from '../../services/docTemplates'
 import { DocLetterhead, DocClosing, DocFooter, DocWatermark } from './DocTemplateParts'
 import { InvoiceSheetViewer, fmtDate as sheetDate, type InvoiceSheetData } from '../print/InvoiceSheet'
+import BranchTag from './BranchTag'
 
 const INR = (n: number | undefined) =>
   (Number(n) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })
@@ -246,7 +248,9 @@ export default function PurchasePdfViewer({ doc, onClose, autoEmail, onEmailed }
   const tpl = useDocTemplate('purchase')
   const sheet = toInvoiceSheet(doc)
   const pageRef = useRef<HTMLDivElement>(null)
-  const [emailing, setEmailing] = useState(!!autoEmail)
+  const canPage = usePageAccess()
+  const canPrint = canPage(DOC_PAGE[doc.type] ?? '', 'print'), canEmail = canPage(DOC_PAGE[doc.type] ?? '', 'email')
+  const [emailing, setEmailing] = useState(!!autoEmail && canEmail)
   if (sheet) return <InvoiceSheetViewer kind="purchase" data={sheet} onClose={onClose} toolbarTitle={`${title} — ${doc.docNo}`} docType={doc.type} docNo={doc.docNo} autoEmail={autoEmail} onEmailed={onEmailed}/>
 
   const partyLabel = doc.type === 'purchase-request' ? 'Requested By' : 'Vendor'
@@ -262,12 +266,12 @@ export default function PurchasePdfViewer({ doc, onClose, autoEmail, onEmailed }
         <span style={{ fontWeight: 700, fontSize: '0.9rem', color: '#0f172a', flex: 1 }}>
           {title} — {doc.docNo}
         </span>
-        <button className="coa-btn-outline" style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }} onClick={() => setEmailing(true)}>
+        {canEmail && <button className="coa-btn-outline" style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }} onClick={() => setEmailing(true)}>
           <Mail size={14}/> Email
-        </button>
-        <button className="coa-btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }} onClick={() => window.print()}>
+        </button>}
+        {canPrint && <button className="coa-btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }} onClick={() => window.print()}>
           <Printer size={14}/> Save PDF
-        </button>
+        </button>}
       </div>
 
       {/* Scrollable page area */}
@@ -292,7 +296,7 @@ export default function PurchasePdfViewer({ doc, onClose, autoEmail, onEmailed }
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem', marginBottom: '1.25rem', paddingBottom: '1rem', borderBottom: `2px solid ${tpl.primaryColor}` }}>
             <div style={{ minWidth: 0 }}>
               <DocLetterhead cfg={tpl} />
-              {doc.branchCode && <div style={{ fontSize: '0.74rem', color: '#64748b', marginTop: '0.35rem' }}>Branch: {doc.branchCode}</div>}
+              {doc.branchCode && <div className="branch-meta" style={{ fontSize: '0.74rem', color: '#64748b', marginTop: '0.35rem' }}>Branch: <BranchTag code={doc.branchCode} always/></div>}
             </div>
             <div style={{ textAlign: 'right', flexShrink: 0 }}>
               <div style={{ fontSize: '0.72rem', color: tpl.primaryColor, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '1px', marginBottom: '0.2rem' }}>{title}</div>

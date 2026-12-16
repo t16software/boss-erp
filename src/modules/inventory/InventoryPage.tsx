@@ -599,7 +599,7 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
         }
 
         return (
-          <div className="coa-modal-overlay" onClick={closeDetail}>
+          <div className="coa-modal-overlay">
             <div className="coa-modal" style={{ width: 'min(760px,95vw)' }} onClick={e => e.stopPropagation()}>
               <div className="coa-modal-header">
                 <h4 className="coa-form-title">{selRow.productCode} — {selRow.productName}</h4>
@@ -1080,7 +1080,7 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
           )
         }
         return (
-          <div className="coa-modal-overlay" onClick={closeMovForm}>
+          <div className="coa-modal-overlay">
             <div className="coa-modal" style={{ width: 'min(600px, 96vw)' }} onClick={e => e.stopPropagation()}>
               <div className="coa-modal-header">
                 <span className="coa-form-title">Record Stock Movement</span>
@@ -1238,7 +1238,7 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
           )
         }
         return (
-          <div className="coa-modal-overlay" onClick={closeAdjForm}>
+          <div className="coa-modal-overlay">
             <div className="coa-modal" style={{ width: 'min(780px, 96vw)' }} onClick={e => e.stopPropagation()}>
               <div className="coa-modal-header">
                 <span className="coa-form-title">New Stock Adjustment</span>

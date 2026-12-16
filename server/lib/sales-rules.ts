@@ -7,6 +7,7 @@
  */
 import type { PoolClient } from 'pg'
 import { withAllBranches } from '../db.js'
+import { seriesFor, nextSeriesNo } from './numberSeries.js'
 
 type Transitions = Record<string, string[]>
 
@@ -124,9 +125,11 @@ export function assertTransition(kind: string, map: Transitions, from: string, t
 }
 
 /**
- * Next document number for a table, unique across live AND soft-deleted rows.
- * Keeps the client's prefix (e.g. "SINV-") and zero padding. Serialised per
- * tenant + table with a transaction-scoped advisory lock.
+ * Next document number for a table, unique across live AND soft-deleted rows. A number the
+ * caller gives is used when it is free. Otherwise: tables with a number series (Business Control
+ * → Number Series, lib/numberSeries.ts) follow the organisation's prefix / digits / start; others
+ * keep the given prefix and zero padding. Serialised per tenant + table with a transaction-scoped
+ * advisory lock.
  */
 export async function nextDocNo(
   client: PoolClient,
@@ -146,6 +149,8 @@ export async function nextDocNo(
         `SELECT 1 FROM ${table} WHERE tenant_id = $1 AND ${column} = $2`, [tenantId, want])
       if (!rowCount) return want
     }
+    const series = seriesFor(table, column)
+    if (series) return nextSeriesNo(client, series, tenantId)
     const prefix = (want.match(/^\D*/)?.[0] || fallbackPrefix)
     const { rows } = await client.query(
       `SELECT COALESCE(MAX(NULLIF(regexp_replace(${column}, '\\D', '', 'g'), '')::bigint), 0) AS max

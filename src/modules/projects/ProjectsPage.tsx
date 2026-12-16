@@ -226,7 +226,7 @@ export default function ProjectsPage({ canWrite, tenantId, onSuccess }: Props) {
       )}
 
       {projectModal?.open && (
-        <div className="projects-overlay" onClick={e => { if (e.target === e.currentTarget) setProjectModal(null) }}>
+        <div className="projects-overlay">
           <div className="projects-modal">
             <div className="projects-modal-hd"><span>{projectModal.item.id ? 'Edit Project' : 'New Project'}</span><button className="coa-modal-close" onClick={() => setProjectModal(null)}><X size={15}/></button></div>
             <div className="projects-modal-body">
@@ -255,7 +255,7 @@ export default function ProjectsPage({ canWrite, tenantId, onSuccess }: Props) {
       )}
 
       {taskModal?.open && (
-        <div className="projects-overlay" onClick={e => { if (e.target === e.currentTarget) setTaskModal(null) }}>
+        <div className="projects-overlay">
           <div className="projects-modal">
             <div className="projects-modal-hd"><span>{taskModal.item.id ? 'Edit Task' : 'New Task'}</span><button className="coa-modal-close" onClick={() => setTaskModal(null)}><X size={15}/></button></div>
             <div className="projects-modal-body">
@@ -285,7 +285,7 @@ export default function ProjectsPage({ canWrite, tenantId, onSuccess }: Props) {
       )}
 
       {deleteConfirm && (
-        <div className="projects-overlay" onClick={e => { if (e.target === e.currentTarget) setDeleteConfirm(null) }}>
+        <div className="projects-overlay">
           <div className="projects-modal projects-modal-sm">
             <div className="projects-modal-hd"><span>Confirm Delete</span><button className="coa-modal-close" onClick={() => setDeleteConfirm(null)}><X size={15}/></button></div>
             <div className="projects-modal-body"><p style={{ color: '#475569', margin: 0 }}>Are you sure you want to delete this record?</p></div>

@@ -189,6 +189,8 @@ router.post('/:id/upgrade-plan', async (req, res, next) => {
     // Verify plan exists and is Active
     const planRes = await pool.query('SELECT * FROM plans WHERE id = $1', [planId])
     if (!planRes.rows[0]) { res.status(404).json({ error: 'Plan not found' }); return }
+    // A private plan (not shown on sign-up, e.g. Angel) is assigned by the Super Admin only
+    if (!isSuperAdmin && !planRes.rows[0].is_platform) { res.status(403).json({ error: 'This plan is assigned by the platform administrator.' }); return }
     if (planRes.rows[0].status !== 'Active') {
       res.status(400).json({ error: 'Plan is not active' }); return
     }
@@ -210,15 +212,7 @@ router.post('/:id/upgrade-plan', async (req, res, next) => {
     await pool.query('UPDATE tenants SET plan_id = $1 WHERE id = $2', [planId, tenantId])
 
     // Sync feature_flags from the new plan's included_modules
-    const modules: string[] = newPlan.included_modules ?? []
-    for (const key of modules) {
-      await poolForTenant(tenantId).query(
-        `INSERT INTO feature_flags (tenant_id, key, enabled)
-         VALUES ($1, $2, TRUE)
-         ON CONFLICT (tenant_id, key) DO UPDATE SET enabled = TRUE`,
-        [tenantId, key]
-      )
-    }
+    await enablePlanModules(tenantId, newPlan.included_modules)
 
     // Write audit log
     await pool.query(
@@ -242,7 +236,7 @@ router.post('/:id/upgrade-plan', async (req, res, next) => {
       fromPlanName,
       toPlanId: planId,
       toPlanName: newPlan.name,
-      activatedModules: modules,
+      activatedModules: newPlan.included_modules ?? [],
     })
   } catch (err) { next(err) }
 })
@@ -277,6 +271,14 @@ router.post('/', requireRole('Super Admin'), async (req, res, next) => {
     } else {
       body.subdomain = await uniqueSubdomain(String(body.code ?? ''))
     }
+    // Plan picked by the Super Admin (any Active plan, private ones like Angel included)
+    let planModules: string[] = []
+    if (body.plan_id !== undefined && body.plan_id !== null && body.plan_id !== '') {
+      const { rows: [plan] } = await pool.query(`SELECT included_modules FROM plans WHERE id = $1 AND status = 'Active'`, [Number(body.plan_id)])
+      if (!plan) { res.status(400).json({ error: 'The selected plan is not available.' }); return }
+      body.plan_id = Number(body.plan_id)
+      planModules = plan.included_modules ?? []
+    } else delete body.plan_id
     await onlyTenantColumns(body)
     const keys = Object.keys(body)
     const values = Object.values(body)
@@ -291,6 +293,7 @@ router.post('/', requireRole('Super Admin'), async (req, res, next) => {
     try {
       await ensureTenantDatabase(id)
       readyTenants.add(id)
+      await enablePlanModules(id, planModules)
       if (admin) {
         const made = await createTenantUser(rows[0], { ...admin, role: 'Admin', status: 'Active' })
         if ('error' in made) throw Object.assign(new Error(made.error), { status: made.status })
@@ -363,6 +366,18 @@ const SA = requireRole('Super Admin')
  * branch — the first time it is opened here, instead of failing on missing columns.
  */
 const readyTenants = new Set<number>()
+
+/** Turn on a plan's modules in the tenant's feature flags (new organisation / plan change) */
+async function enablePlanModules(tenantId: number, modules: string[] | null | undefined) {
+  for (const key of modules ?? []) {
+    await poolForTenant(tenantId).query(
+      `INSERT INTO feature_flags (tenant_id, key, enabled)
+       VALUES ($1, $2, TRUE)
+       ON CONFLICT (tenant_id, key) DO UPDATE SET enabled = TRUE`,
+      [tenantId, key]
+    )
+  }
+}
 async function tenantRow(id: number) {
   if (!Number.isInteger(id) || id < 1) return null
   const { rows } = await pool.query('SELECT t.*, p.name AS plan_name, p.max_users FROM tenants t LEFT JOIN plans p ON p.id = t.plan_id WHERE t.id = $1', [id])

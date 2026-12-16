@@ -4,6 +4,7 @@
  * every tab: No. · Customer · Date · <tab column> · Items · Grand Total · Status · Actions.
  */
 import type { ReactNode } from 'react'
+import BranchTag from '../shared/BranchTag'
 import { ChevronDown } from 'lucide-react'
 
 export const fmtDate = (d: string | null | undefined) =>
@@ -47,13 +48,16 @@ export function SalesRow({ deleted, highlighted, onOpen, children }: {
 }
 
 /** "No. · Customer" cell: document number (+ tags), customer below, optional third line */
-export function DocCell({ no, party, sub, tags, deleted }: {
+export function DocCell({ no, party, sub, tags, deleted, branch }: {
   no: string; party: string; sub?: ReactNode; tags?: ReactNode; deleted?: boolean
+  /** The document's branch — shown to users who see every branch */
+  branch?: string | null
 }) {
   return (
     <td className="sl-c-doc">
       <div className="sl-doc">
         <span className="coa-code sl-doc-no">{no}</span>
+        <BranchTag code={branch}/>
         {deleted && <span className="sl-tag sl-tag--danger">Deleted</span>}
         {tags}
       </div>

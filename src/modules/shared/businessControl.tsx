@@ -4,7 +4,7 @@
  *
  *   Organisation        Company Profile · Branches · Departments
  *   People & Access     Users · Roles & Permissions
- *   Preferences         Finance & Tax · Localization · Invoice Settings
+ *   Preferences         Finance & Tax · Localization · Invoice Settings · Number Series · Discounts
  *   Documents & Brand   Branding · Templates · Email
  *   Subscription        Billing & Plan
  *
@@ -13,7 +13,7 @@
  */
 import type { ReactNode } from 'react'
 import {
-  Building, GitBranch, Building2, Users, ShieldCheck, Landmark, Globe, FileCog, Palette, FileText, Mail, CreditCard,
+  Building, GitBranch, Building2, Users, ShieldCheck, Landmark, Globe, FileCog, Palette, FileText, Mail, CreditCard, Percent, Hash,
 } from 'lucide-react'
 import type { ModuleKey } from '../../types'
 import { useShell, type SettingsTab } from '../../contexts/ShellContext'
@@ -35,6 +35,8 @@ export const BC_GROUPS: BcGroup[] = [
     { id: 'finance',      label: 'Finance & Tax',       module: 'settings', tab: 'finance', icon: <Landmark size={15}/> },
     { id: 'localization', label: 'Localization',        module: 'localization',             icon: <Globe size={15}/> },
     { id: 'invoice',      label: 'Invoice Settings',    module: 'settings', tab: 'invoice', icon: <FileCog size={15}/> },
+    { id: 'numbering',    label: 'Number Series',       module: 'settings', tab: 'numbering', icon: <Hash size={15}/> },
+    { id: 'discounts',    label: 'Discounts',           module: 'settings', tab: 'discounts', icon: <Percent size={15}/> },
   ] },
   { label: 'Documents & Brand', items: [
     { id: 'branding',     label: 'Branding',            module: 'settings', tab: 'branding', icon: <Palette size={15}/> },

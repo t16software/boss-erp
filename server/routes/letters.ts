@@ -4,10 +4,11 @@
  * Deleting is for Admins, or the person who wrote the letter.
  */
 import { Router } from 'express'
-import pool, { withAllBranches } from '../db.js'
+import pool from '../db.js'
 import { authenticate } from '../middleware/auth.js'
 import { toCamel } from '../lib/transform.js'
 import { RuleError } from '../lib/sales-rules.js'
+import { seriesByKey, nextSeriesNo } from '../lib/numberSeries.js'
 
 const router = Router()
 router.use(authenticate)
@@ -41,11 +42,10 @@ async function nextRefNo(tenantId: number): Promise<string> {
   const c = await pool.connect()
   try {
     await c.query('BEGIN')
-    const { rows } = await withAllBranches(c, () => c.query<{ n: number }>(
-      `SELECT COALESCE(MAX(substring(ref_no FROM 5)::int), 0) + 1 AS n
-         FROM letters WHERE tenant_id = $1 AND ref_no ~ '^LTR-[0-9]{1,9}$'`, [tenantId]))
+    // The organisation's letter series (Business Control → Number Series; LTR-0001 by default)
+    const ref = await nextSeriesNo(c, seriesByKey('letter')!, tenantId)
     await c.query('COMMIT')
-    return `LTR-${String(rows[0].n).padStart(4, '0')}`
+    return ref
   } catch (err) { await c.query('ROLLBACK'); throw err } finally { c.release() }
 }
 

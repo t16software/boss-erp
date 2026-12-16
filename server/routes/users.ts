@@ -35,6 +35,13 @@ const BCRYPT_ROUNDS = 12
 const ALLOWED_ROLES    = new Set(['Super Admin', 'Admin', 'Finance Manager', 'Branch Accountant', 'Auditor'])
 // Roles that only a Super Admin can assign (Admins cannot escalate to these)
 const SUPER_ADMIN_ONLY_ROLES = new Set(['Super Admin'])
+/** A role a user can have: a built-in one, or a custom role of the organisation (Business Control → Roles) */
+async function validRole(tenantId: number, role: unknown): Promise<boolean> {
+  if (typeof role !== 'string' || !role) return false
+  if (ALLOWED_ROLES.has(role)) return true
+  const { rows: [r] } = await pool.query('SELECT 1 FROM roles WHERE tenant_id = $1 AND name = $2 AND is_custom', [tenantId, role])
+  return !!r
+}
 const ALLOWED_STATUSES = new Set(['Active', 'Inactive'])
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,253}\.[^\s@]{2,}$/
 
@@ -180,7 +187,7 @@ router.post('/', requireRole('Super Admin', 'Admin'), limitUsers(), async (req, 
     const { name, email, role, status = 'Active', password } = body
     if (!name?.trim())                   { res.status(400).json({ error: 'name is required' }); return }
     if (!email || !EMAIL_RE.test(email)) { res.status(400).json({ error: 'Valid email is required' }); return }
-    if (!role || !ALLOWED_ROLES.has(role)) { res.status(400).json({ error: `role must be one of: ${[...ALLOWED_ROLES].join(', ')}` }); return }
+    if (!await validRole(tenantId, role)) { res.status(400).json({ error: `Choose a role: ${[...ALLOWED_ROLES].join(', ')} or one of your custom roles.` }); return }
     if (!isSuperAdmin && SUPER_ADMIN_ONLY_ROLES.has(role)) { res.status(403).json({ error: 'Only a Super Admin can assign the Super Admin role' }); return }
     if (!ALLOWED_STATUSES.has(status))   { res.status(400).json({ error: 'status must be Active or Inactive' }); return }
     if (!password || password.length < 8) { res.status(400).json({ error: 'password must be at least 8 characters' }); return }
@@ -229,7 +236,7 @@ router.put('/:id', requireRole('Super Admin', 'Admin'), async (req, res, next) =
       updates.push(`email = $${idx++}`); fieldParams.push(email.toLowerCase())
     }
     if (role)   {
-      if (!ALLOWED_ROLES.has(role)) { res.status(400).json({ error: `role must be one of: ${[...ALLOWED_ROLES].join(', ')}` }); return }
+      if (!await validRole(req.user!.tenantId, role)) { res.status(400).json({ error: `Choose a role: ${[...ALLOWED_ROLES].join(', ')} or one of your custom roles.` }); return }
       if (!isSuperAdmin && SUPER_ADMIN_ONLY_ROLES.has(role)) { res.status(403).json({ error: 'Only a Super Admin can assign the Super Admin role' }); return }
       updates.push(`role = $${idx++}`); fieldParams.push(role)
     }

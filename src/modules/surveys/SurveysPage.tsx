@@ -204,7 +204,7 @@ export default function SurveysPage({ canWrite, tenantId, onSuccess }: Props) {
       )}
 
       {survModal?.open && (
-        <div className="surveys-overlay" onClick={e => { if (e.target === e.currentTarget) setSurvModal(null) }}>
+        <div className="surveys-overlay">
           <div className="surveys-modal">
             <div className="surveys-modal-hd"><span>{survModal.item.id ? 'Edit Survey' : 'New Survey'}</span><button className="coa-modal-close" onClick={() => setSurvModal(null)}><X size={15}/></button></div>
             <div className="surveys-modal-body">
@@ -228,7 +228,7 @@ export default function SurveysPage({ canWrite, tenantId, onSuccess }: Props) {
       )}
 
       {respModal?.open && (
-        <div className="surveys-overlay" onClick={e => { if (e.target === e.currentTarget) setRespModal(null) }}>
+        <div className="surveys-overlay">
           <div className="surveys-modal">
             <div className="surveys-modal-hd"><span>{respModal.item.id ? 'Edit Response' : 'Add Response'}</span><button className="coa-modal-close" onClick={() => setRespModal(null)}><X size={15}/></button></div>
             <div className="surveys-modal-body">
@@ -253,7 +253,7 @@ export default function SurveysPage({ canWrite, tenantId, onSuccess }: Props) {
       )}
 
       {deleteConfirm && (
-        <div className="surveys-overlay" onClick={e => { if (e.target === e.currentTarget) setDeleteConfirm(null) }}>
+        <div className="surveys-overlay">
           <div className="surveys-modal surveys-modal-sm">
             <div className="surveys-modal-hd"><span>Confirm Delete</span><button className="coa-modal-close" onClick={() => setDeleteConfirm(null)}><X size={15}/></button></div>
             <div className="surveys-modal-body"><p style={{ color: '#475569', margin: 0 }}>Delete this record?</p></div>

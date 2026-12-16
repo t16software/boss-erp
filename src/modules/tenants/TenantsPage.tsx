@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect } from 'react'
 import { Plus, Search, ChevronLeft, ChevronRight, X, Building2, Settings2, PauseCircle, Maximize2, Minimize2, ArrowLeft, Pencil, Check, Globe, Copy, UserCog } from 'lucide-react'
-import type { ModuleKey, Tenant } from '../../types'
+import type { ModuleKey, Plan, Tenant } from '../../types'
 import * as TenantService from '../../services/tenant.service'
 import TenantConfigPage, { type ModuleItem } from './TenantConfigPage'
 import { loadHostBranding } from '../../services/branding'
@@ -14,7 +14,7 @@ const CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'AED', 'SGD', 'JPY', 'CAD', 'AUD
 
 type FormDraft = Omit<Tenant, 'id' | 'createdAt' | 'moduleOverrides'>
 const EMPTY_FORM: FormDraft = {
-  code: '', name: '', currency: 'INR', timezone: 'Asia/Kolkata', gstNo: '', status: 'Active', subdomain: '',
+  code: '', name: '', currency: 'INR', timezone: 'Asia/Kolkata', gstNo: '', status: 'Active', subdomain: '', planId: null,
 }
 /** Subdomain suggested from the code: ACME CORP → acme-corp */
 const suggestSub = (code: string) => code.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40)
@@ -65,6 +65,12 @@ export default function TenantsPage({ tenants, onUpdate, onReload, canWrite, onE
   }
 
   useEffect(() => { setPage(1) }, [search, statusFilter])
+  // Plans for the new organisation — every Active plan, private ones (e.g. Angel) included
+  const [plans, setPlans] = useState<Plan[]>([])
+  useEffect(() => {
+    if (!showForm) return
+    api.get<Plan[]>('/plans/available').then(p => setPlans(Array.isArray(p) ? p : [])).catch(() => setPlans([]))
+  }, [showForm])
   // Base domain for showing sign-in addresses (acme.<base>); localhost until APP_BASE_DOMAIN is set
   const [baseDomain, setBaseDomain] = useState('localhost')
   useEffect(() => { loadHostBranding().then(b => setBaseDomain(b.baseDomain ?? 'localhost')) }, [])
@@ -395,6 +401,17 @@ export default function TenantsPage({ tenants, onUpdate, onReload, canWrite, onE
                 <input maxLength={15} className={fe.cls('gstNo', 'coa-input')} value={form.gstNo} onChange={e => set('gstNo', e.target.value)} placeholder="GSTIN (optional)" />
               <FieldError msg={fe.errors.gstNo}/></label>
               <label className="coa-label">
+                Plan
+                <select className="coa-input" value={form.planId ?? ''} onChange={e => set('planId', e.target.value ? Number(e.target.value) : null)}>
+                  <option value="">Select plan</option>
+                  {plans.map(p => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} — {Number(p.monthlyPrice) > 0 ? `${p.currency} ${Number(p.monthlyPrice).toLocaleString('en-IN')}/mo` : 'Free'}{p.isPlatform ? '' : ' (private)'}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="coa-label">
                 Status
                 <select className="coa-input" value={form.status} onChange={e => set('status', e.target.value as Tenant['status'])}>
                   <option>Active</option>
@@ -444,7 +461,7 @@ export default function TenantsPage({ tenants, onUpdate, onReload, canWrite, onE
         }
 
         return (
-          <div className="coa-modal-overlay" onClick={closeForm}>
+          <div className="coa-modal-overlay">
             <div className="coa-modal" style={{ width: 'min(560px,95vw)' }} onClick={e => e.stopPropagation()}>
               <div className="coa-modal-header">
                 <span className="coa-form-title">Add Tenant</span>
@@ -487,7 +504,7 @@ export default function TenantsPage({ tenants, onUpdate, onReload, canWrite, onE
       )}
       {/* ── Suspend Confirm Modal ──────────────────────────────────── */}
       {suspendTarget && (
-        <div className="coa-modal-backdrop" onClick={() => setSuspendTarget(null)}>
+        <div className="coa-modal-backdrop">
           <div className="coa-modal" style={{ width: 'min(420px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <span className="coa-form-title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>

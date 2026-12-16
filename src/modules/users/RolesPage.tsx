@@ -1,349 +1,331 @@
-import { useState, useMemo } from 'react'
-import { Search, ChevronLeft, ChevronRight, X } from 'lucide-react'
+/**
+ * Business Control → Roles & Permissions.
+ *
+ * Built-in roles (Admin, Finance Manager, Branch Accountant, Auditor) and the organisation's own
+ * roles for its teams (sales, production, accounts, QA, packing …). Each role is set page by page:
+ * No access · Read only · Semi control · Full control · Custom — with each page's own events
+ * (approve, payment, cancel, print, email, release, close shift …). Team templates and "copy from"
+ * give a starting point. The server enforces it (server/lib/permissions.ts).
+ */
+import { useEffect, useMemo, useState } from 'react'
+import { Plus, Pencil, Trash2, X, ShieldCheck, Lock, Search, Monitor, Copy, Sparkles } from 'lucide-react'
 import type { Permission, RoleRecord } from '../../types'
-import { ROLE_PERMISSIONS } from '../../services/rbac'
 import { api } from '../../services/api'
-import { usePageSize, RowsSelect } from '../shared/tableUtils'
-const PLATFORM_ROLE_NAMES = new Set(['Super Admin', 'Admin'])
+import {
+  LEVELS, eventsForLevel, grantsOf, levelOf, toPermissions, templateGrants, TEMPLATES,
+  type CatalogModule, type CatalogPage, type Grants, type Level,
+} from '../../services/rolePermissions'
 
-function pageNums(cur: number, total: number): (number | '…')[] {
-  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1)
-  const left = Math.max(2, cur - 1), right = Math.min(total - 1, cur + 1)
-  const pages: (number | '…')[] = [1]
-  if (left > 2) pages.push('…')
-  for (let i = left; i <= right; i++) pages.push(i)
-  if (right < total - 1) pages.push('…')
-  pages.push(total)
-  return pages
+const FIXED = ['Super Admin', 'Admin', 'Finance Manager', 'Branch Accountant', 'Auditor']
+const DESCRIPTIONS: Record<string, string> = {
+  'Super Admin': 'Platform owner — full access everywhere',
+  Admin: 'Organisation owner — full access to every page and to Business Control',
+  'Finance Manager': 'Accounts, sales and purchases',
+  'Branch Accountant': 'Day-to-day entries for their branch',
+  Auditor: 'Reviews records',
 }
-
-const ALL_PERMISSIONS: Permission[] = [
-  // Platform (SaaS Super Admin only)
-  'saas:admin',
-  'tenant:read', 'tenant:write',
-  'config:manage',
-  // Tenant / brand owner
-  'branding:manage',
-  'branch:manage',
-  'settings:manage',
-  'users:read', 'users:write',
-  'roles:manage',
-  'documents:read', 'documents:write',
-  'notifications:read',
-  // Operational
-  'coa:read', 'coa:write',
-  'ledger:read', 'ledger:write',
-  'purchase:read', 'purchase:write',
-  'sales:read', 'sales:write',
-  'pf:read', 'pf:write',
-  'sf:read', 'sf:write',
-  'customer:read', 'customer:write',
-  'vendor:read', 'vendor:write',
-  'product:read', 'product:write',
-  'inventory:read', 'inventory:write',
-  'reports:read',
-  'pos:read', 'pos:write',
-]
-
-const BLANK_FORM = { name: '', description: '', permissions: [] as Permission[] }
-
+const GROUP_ORDER = ['Sales', 'Purchases', 'Inventory & production', 'Finance', 'People', 'Operations', 'Communication']
 
 type Props = {
   canManage: boolean
   currentUserRole?: string
   roleRecords?: RoleRecord[]
   onRolesUpdate?: (roles: RoleRecord[]) => void
+  /** Modules switched on for the organisation (the editor lists only these) */
+  visibleModules?: string[]
 }
+type Draft = { id: number | null; name: string; description: string; builtIn: boolean; grants: Grants; original: string[] }
 
-export default function RolesPage({ canManage, currentUserRole, roleRecords = [], onRolesUpdate }: Props) {
-  const [pageSize, setPageSize] = usePageSize()
+export default function RolesPage({ canManage, currentUserRole, roleRecords = [], onRolesUpdate, visibleModules }: Props) {
   const isSuperAdmin = currentUserRole === 'Super Admin'
-
-  // Permissions this user is allowed to grant (Super Admin = all, others = their role's subset)
-  const grantablePermissions: Permission[] = useMemo(() => {
-    if (isSuperAdmin) return ALL_PERMISSIONS
-    return ALL_PERMISSIONS.filter(p => {
-      const myPerms = ROLE_PERMISSIONS[currentUserRole as keyof typeof ROLE_PERMISSIONS]
-      return myPerms?.includes(p) ?? false
-    })
-  }, [isSuperAdmin, currentUserRole])
-
-  // Fall back to ROLE_PERMISSIONS display when DB has returned no records yet
-  const defaultRoles: RoleRecord[] = useMemo(() =>
-    Object.entries(ROLE_PERMISSIONS).map(([name, permissions], i) => ({
-      id: -(i + 1), // negative id = local-only default
-      name,
-      permissions: permissions as Permission[],
-      description: roleDesc(name),
-      isCustom: false,
-      tenantId: 0,
-      createdAt: '',
-    })), [])
-
-  const allRoles = roleRecords.length > 0 ? roleRecords : defaultRoles
-  // Non-Super-Admins cannot see or manage the Super Admin system role
-  const roles = isSuperAdmin
-    ? allRoles
-    : allRoles.filter(r => r.name !== 'Super Admin')
-
-  const [showForm, setShowForm] = useState(false)
-  const [editing, setEditing] = useState<string | null>(null)
-  const [form, setForm] = useState(BLANK_FORM)
-  const [formError, setFormError] = useState('')
+  const [catalog, setCatalog] = useState<CatalogModule[]>([])
   const [search, setSearch] = useState('')
-  const [page, setPage] = useState(1)
-
-  const filtered = useMemo(() => {
-    const q = search.toLowerCase()
-    return roles.filter(r =>
-      q === '' || r.name.toLowerCase().includes(q) || r.description.toLowerCase().includes(q)
-    )
-  }, [roles, search])
-
-  const platformRoles = useMemo(() => filtered.filter(r => PLATFORM_ROLE_NAMES.has(r.name)), [filtered])
-  const tenantRoles   = useMemo(() => filtered.filter(r => !PLATFORM_ROLE_NAMES.has(r.name)), [filtered])
-
-  const totalPages = Math.max(1, Math.ceil(tenantRoles.length / pageSize))
-  const pagedTenant = tenantRoles.slice((page - 1) * pageSize, page * pageSize)
-
-  const openEdit = (r: RoleRecord) => {
-    setEditing(r.name)
-    setForm({ name: r.name, description: r.description, permissions: [...r.permissions] })
-    setFormError('')
-    setShowForm(true)
-  }
-
-  const closeForm = () => setShowForm(false)
-
-  const togglePerm = (p: Permission) =>
-    setForm(f => ({
-      ...f,
-      permissions: f.permissions.includes(p)
-        ? f.permissions.filter(x => x !== p)
-        : [...f.permissions, p],
-    }))
-
+  const [draft, setDraft] = useState<Draft | null>(null)
+  const [activeModule, setActiveModule] = useState('')
+  const [pageQuery, setPageQuery] = useState('')
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
   const [saving, setSaving] = useState(false)
+  const [removing, setRemoving] = useState<RoleRecord | null>(null)
 
-  /** Save a role's permissions — they take effect for its users on their next page load */
-  const handleSave = async () => {
-    if (!editing || saving) return
-    const existing = roles.find(r => r.name === editing)
-    if (!existing) return
-    if (form.permissions.length === 0) { setFormError('Give the role at least one permission.'); return }
-    setSaving(true)
-    setFormError('')
-    try {
-      const saved = existing.id > 0
-        ? await api.put<RoleRecord>(`/roles/${existing.id}`, { description: form.description, permissions: form.permissions })
-        : await api.post<RoleRecord>('/roles', { name: existing.name, description: form.description, permissions: form.permissions, isCustom: false })
-      onRolesUpdate?.([...roles.filter(r => r.name !== saved.name), saved])
-      closeForm()
-    } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Could not save the role')
-    } finally {
-      setSaving(false)
-    }
+  useEffect(() => {
+    if (!canManage) return
+    api.get<CatalogModule[]>('/roles/catalog')
+      .then(list => {
+        const shown = visibleModules ? list.filter(m => visibleModules.includes(m.key)) : list
+        setCatalog(shown.sort((a, b) => GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group)))
+      })
+      .catch(() => {})
+  }, [canManage, visibleModules])
+  const allPages = useMemo(() => catalog.flatMap(m => m.pages.map(p => ({ p, m }))), [catalog])
+
+  const roles = useMemo(() => {
+    const byName = new Map(roleRecords.map(r => [r.name, r]))
+    const fixed = FIXED.filter(n => isSuperAdmin || n !== 'Super Admin').map(n => byName.get(n) ?? {
+      id: 0, name: n, description: DESCRIPTIONS[n] ?? '', permissions: [] as Permission[], isCustom: false, tenantId: 0, createdAt: '',
+    })
+    const custom = roleRecords.filter(r => !FIXED.includes(r.name)).sort((a, b) => a.name.localeCompare(b.name))
+    const q = search.trim().toLowerCase()
+    return [...fixed, ...custom].filter(r => !q || r.name.toLowerCase().includes(q) || (r.description ?? '').toLowerCase().includes(q))
+  }, [roleRecords, isSuperAdmin, search])
+
+  /** "14 pages · 4 full, 6 semi, 4 read only" */
+  const summary = (r: RoleRecord) => {
+    if (r.name === 'Admin' || r.name === 'Super Admin') return 'Full control of every page'
+    if (!catalog.length) return ''
+    const g = grantsOf(r.permissions as string[], catalog)
+    const counts: Partial<Record<Level, number>> = {}
+    for (const { p } of allPages) { const l = levelOf(p, g.get(p.key)); if (l !== 'none') counts[l] = (counts[l] ?? 0) + 1 }
+    const total = Object.values(counts).reduce((a, b) => a + (b ?? 0), 0)
+    if (!total) return 'No page access yet'
+    const parts = (['full', 'semi', 'read', 'custom'] as const).filter(l => counts[l]).map(l => `${counts[l]} ${LEVELS.find(x => x.key === l)!.label.toLowerCase()}`)
+    return `${total} page${total === 1 ? '' : 's'} · ${parts.join(', ')}`
   }
 
-  const [deleteError, setDeleteError] = useState('')
-  const handleDelete = async (role: RoleRecord) => {
-    setDeleteError('')
-    try {
-      if (role.id > 0) await api.delete<void>(`/roles/${role.id}`)
-      onRolesUpdate?.(roles.filter(r => r.id !== role.id))
-    } catch (err) {
-      setDeleteError(err instanceof Error ? err.message : 'Could not delete the role')
-    }
+  const open = (d: Draft) => { setError(''); setPageQuery(''); setActiveModule(catalog[0]?.key ?? ''); setDraft(d) }
+  const openNew = () => open({ id: null, name: '', description: '', builtIn: false, grants: new Map(), original: [] })
+  const openEdit = (r: RoleRecord) => open({ id: r.id || null, name: r.name, description: r.description ?? '', builtIn: FIXED.includes(r.name), grants: grantsOf(r.permissions as string[], catalog), original: r.permissions as string[] })
+
+  const setPage = (page: CatalogPage, events: string[]) => setDraft(d => {
+    if (!d) return d
+    const g = new Map(d.grants)
+    const set = new Set(events)
+    if (set.size) set.add('view')   // every event needs to see the page
+    g.set(page.key, set)
+    return { ...d, grants: g }
+  })
+  const toggle = (page: CatalogPage, ev: string) => {
+    const cur = new Set(draft?.grants.get(page.key) ?? [])
+    if (cur.has(ev)) { if (ev === 'view') cur.clear(); else cur.delete(ev) } else cur.add(ev)
+    setPage(page, [...cur])
   }
+  const setModule = (mod: CatalogModule, level: Level) => { if (level !== 'custom') for (const p of mod.pages) setPage(p, eventsForLevel(p, level)) }
+  const setEverything = (level: Level) => { for (const m of catalog) setModule(m, level) }
+  const applyTemplate = (key: string) => setDraft(d => d && { ...d, grants: templateGrants(key, catalog), description: d.description || (TEMPLATES.find(t => t.key === key)?.hint ?? '') })
+  const copyFrom = (name: string) => { const r = roleRecords.find(x => x.name === name); if (r) setDraft(d => d && { ...d, grants: grantsOf(r.permissions as string[], catalog) }) }
+
+  /** A module's state for the side list: level if all pages agree, else "Mixed", and how many pages are open */
+  const moduleState = (mod: CatalogModule) => {
+    const levels = mod.pages.map(p => levelOf(p, draft?.grants.get(p.key)))
+    const on = levels.filter(l => l !== 'none').length
+    const same = levels.every(l => l === levels[0]) ? levels[0] : null
+    return { on, label: same ? LEVELS.find(l => l.key === same)!.label : 'Mixed', level: same ?? 'custom' as Level }
+  }
+
+  const save = async () => {
+    if (!draft || saving) return
+    const name = draft.name.trim()
+    if (!name) { setError('Give the role a name.'); return }
+    const permissions = toPermissions(draft.grants, draft.original, catalog)
+    if (!permissions.some(p => p.endsWith('.view'))) { setError('Give the role access to at least one page.'); return }
+    setSaving(true); setError('')
+    try {
+      const saved = draft.id
+        ? await api.put<RoleRecord>(`/roles/${draft.id}`, { ...(draft.builtIn ? {} : { name }), description: draft.description, permissions })
+        : await api.post<RoleRecord>('/roles', { name, description: draft.description, permissions })
+      const before = roleRecords.find(r => r.id === draft.id)
+      onRolesUpdate?.([...roleRecords.filter(r => r.id !== saved.id && r.name !== saved.name && r.name !== before?.name), saved])
+      setNotice(`Role "${saved.name}" saved — its users get the new access when they next open or refresh the app.`)
+      setDraft(null)
+    } catch (e) { setError(e instanceof Error ? e.message : 'Could not save the role') }
+    finally { setSaving(false) }
+  }
+
+  const remove = async () => {
+    if (!removing) return
+    try {
+      await api.delete(`/roles/${removing.id}`)
+      onRolesUpdate?.(roleRecords.filter(r => r.id !== removing.id))
+      setNotice(`Role "${removing.name}" deleted.`); setError('')
+    } catch (e) { setNotice(''); setError(e instanceof Error ? e.message : 'Could not delete the role') }
+    finally { setRemoving(null) }
+  }
+
+  if (!canManage) return <div className="coa-page"><p className="notice">You need permission to manage roles to open this page.</p></div>
+
+  // Pages shown on the right: the chosen module's, or every page matching the search
+  const q = pageQuery.trim().toLowerCase()
+  const shownModules = q
+    ? catalog.map(m => ({ ...m, pages: m.pages.filter(p => `${m.label} ${p.label}`.toLowerCase().includes(q)) })).filter(m => m.pages.length)
+    : catalog.filter(m => m.key === activeModule)
 
   return (
     <div className="coa-page">
-      {!canManage && <p className="notice">You need Roles Management permission to view this section.</p>}
-
-      {canManage && (
-        <div className="coa-toolbar">
-          <div className="coa-search-wrap">
-            <Search size={14} className="coa-search-icon"/>
-            <input maxLength={100} className="coa-search" placeholder="Search role name or description…"
-              value={search} onChange={e => { setSearch(e.target.value); setPage(1) }}/>
-          </div>
+      <div className="coa-toolbar">
+        <div className="coa-search-wrap">
+          <Search size={14} className="coa-search-icon"/>
+          <input maxLength={100} className="coa-search" placeholder="Search roles…" value={search} onChange={e => setSearch(e.target.value)}/>
         </div>
-      )}
-      {canManage && (
-        <p style={{ margin: '0 0 0.75rem', fontSize: '0.8rem', color: '#64748b' }}>
-          Choose what each staff role can see and do. Assign roles to people in <b>Users</b>; changes apply when they next open or refresh the app.
-        </p>
-      )}
-      {deleteError && <p className="notice" style={{ color: '#b91c1c' }}>{deleteError}</p>}
+        <button className="coa-btn-primary" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }} onClick={openNew} disabled={!catalog.length}><Plus size={14}/> New Role</button>
+      </div>
+      <p className="rp-intro">
+        Create a role for each team — sales, production, accounts, QA, packing… — and decide, page by page, what it can see and do:
+        <b> Read only</b>, <b>Semi control</b>, <b>Full control</b>, or <b>Custom</b> events such as approve, record payment, cancel, print or email.
+        The server enforces it. Give people a role in <b>Users</b>.
+      </p>
+      {notice && !draft && <p className="rp-notice">{notice}</p>}
+      {error && !draft && <p className="notice" style={{ color: '#b91c1c' }}>{error}</p>}
 
       <div className="coa-table-wrap">
         <table className="coa-table">
-          <thead>
-            <tr>
-              <th>Role</th>
-              <th>Description</th>
-              <th>Permissions (count)</th>
-              {canManage && <th style={{ width: 100 }}>Actions</th>}
-            </tr>
-          </thead>
+          <thead><tr><th>Role</th><th>Access</th><th style={{ width: 110 }}>Actions</th></tr></thead>
           <tbody>
-            {/* ── Platform roles section ─────────────────────────────── */}
-            {platformRoles.length > 0 && (
-              <tr>
-                <td colSpan={canManage ? 4 : 3} style={{ padding: '5px 12px', fontSize: '0.68rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.07em', background: '#f1f5f9', borderBottom: '1px solid #e2e8f0' }}>
-                  Platform
-                </td>
-              </tr>
-            )}
-            {platformRoles.map(r => (
-              <tr key={r.name}>
-                <td>
-                  <span className={`badge ${r.isCustom ? 'badge-warn' : 'badge-info'}`}>{r.name}</span>
-                </td>
-                <td>{r.description || '—'}</td>
-                <td>
-                  <div className="perm-chips">
-                    {r.permissions.length === 0
-                      ? <span style={{ color: '#94a3b8', fontSize: '0.78rem' }}>No permissions</span>
-                      : r.permissions.map(p => <span key={p} className="perm-chip">{p}</span>)
-                    }
-                  </div>
-                </td>
-                {canManage && (
+            {roles.map(r => {
+              const locked = r.name === 'Admin' || r.name === 'Super Admin'
+              const custom = !FIXED.includes(r.name)
+              return (
+                <tr key={r.name}>
                   <td>
-                    <div style={{ display: 'flex', gap: '0.4rem' }}>
-                      <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Fixed</span>
+                    <div className="rp-role">
+                      <span className={`badge ${custom ? 'badge-warn' : 'badge-info'}`}>{r.name}</span>
+                      <span className="rp-kind">{custom ? 'Custom' : 'Built-in'}</span>
                     </div>
+                    {(r.description || DESCRIPTIONS[r.name]) && <div className="rp-desc">{r.description || DESCRIPTIONS[r.name]}</div>}
                   </td>
-                )}
-              </tr>
-            ))}
-
-            {/* ── Tenant roles section ──────────────────────────────── */}
-            <tr>
-              <td colSpan={canManage ? 4 : 3} style={{ padding: '5px 12px', fontSize: '0.68rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.07em', background: '#f1f5f9', borderBottom: '1px solid #e2e8f0' }}>
-                Tenant
-              </td>
-            </tr>
-            {pagedTenant.length === 0 ? (
-              <tr><td colSpan={canManage ? 4 : 3} className="coa-empty-row">No tenant roles found.</td></tr>
-            ) : pagedTenant.map(r => (
-              <tr key={r.name}>
-                <td>
-                  <span className={`badge ${r.isCustom ? 'badge-warn' : 'badge-info'}`}>{r.name}</span>
-                </td>
-                <td>{r.description || '—'}</td>
-                <td>
-                  <div className="perm-chips">
-                    {r.permissions.length === 0
-                      ? <span style={{ color: '#94a3b8', fontSize: '0.78rem' }}>No permissions</span>
-                      : r.permissions.map(p => <span key={p} className="perm-chip">{p}</span>)
-                    }
-                  </div>
-                </td>
-                {canManage && (
+                  <td className="rp-summary">{summary(r)}</td>
                   <td>
-                    <div style={{ display: 'flex', gap: '0.4rem' }}>
-                      <button className="coa-icon-btn" onClick={() => openEdit(r)}>Edit</button>
-                      {r.isCustom && (
-                        <button className="coa-icon-btn coa-icon-btn--danger" onClick={() => handleDelete(r)}>Delete</button>
-                      )}
-                    </div>
+                    {locked ? <span className="rp-fixed"><Lock size={12}/> Fixed</span> : (
+                      <div style={{ display: 'flex', gap: '0.35rem' }}>
+                        <button className="coa-btn-edit" title="Edit permissions" onClick={() => openEdit(r)} disabled={!catalog.length}><Pencil size={13}/></button>
+                        {custom && <button className="coa-btn-edit" style={{ color: '#dc2626' }} title="Delete role" onClick={() => setRemoving(r)}><Trash2 size={13}/></button>}
+                      </div>
+                    )}
                   </td>
-                )}
-              </tr>
-            ))}
+                </tr>
+              )
+            })}
           </tbody>
         </table>
       </div>
 
-      <div className="coa-pagination">
-        <RowsSelect value={pageSize} onChange={n => { setPageSize(n); setPage(1) }}/>
-        <span className="coa-pagination-info">
-          {tenantRoles.length} tenant role{tenantRoles.length !== 1 ? 's' : ''}{totalPages > 1 ? ` · Page ${page} of ${totalPages}` : ''}
-        </span>
-        <div className="coa-pagination-controls">
-          <button className="coa-pg-btn" onClick={() => setPage(1)} disabled={page === 1} title="First">«</button>
-          <button className="coa-pg-btn" onClick={() => setPage(p => Math.max(1, p-1))} disabled={page === 1}><ChevronLeft size={14}/></button>
-          {pageNums(page, totalPages).map((n, i) =>
-            n === '…'
-              ? <span key={`e${i}`} className="coa-pg-ellipsis">…</span>
-              : <button key={n} className={`coa-pg-btn${n === page ? ' active' : ''}`}
-                  onClick={() => setPage(n as number)}>{n}</button>
-          )}
-          <button className="coa-pg-btn" onClick={() => setPage(p => Math.min(totalPages, p+1))} disabled={page === totalPages}><ChevronRight size={14}/></button>
-          <button className="coa-pg-btn" onClick={() => setPage(totalPages)} disabled={page === totalPages} title="Last">»</button>
-        </div>
-      </div>
-
-      {showForm && (
-        <div className="coa-modal-overlay" onClick={closeForm}>
-          <div className="coa-modal roles-modal" onClick={e => e.stopPropagation()}>
+      {draft && (
+        <div className="coa-modal-overlay rp-overlay">
+          <div className="coa-modal rp-modal" role="dialog" aria-modal="true" aria-label="Role permissions" onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
-              <h4 className="coa-form-title">Edit Role — {editing}</h4>
-              <button className="coa-modal-close" onClick={closeForm}><X size={15}/></button>
+              <span className="coa-form-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <ShieldCheck size={15}/> {draft.id ? `Edit role — ${draft.name}` : 'New role'}
+              </span>
+              <button className="coa-modal-close" onClick={() => setDraft(null)} aria-label="Close"><X size={16}/></button>
             </div>
-            <div className="coa-modal-body">
-              {formError && <p className="notice" style={{ marginBottom: '0.7rem' }}>{formError}</p>}
-              <div className="roles-form-grid">
-                <label>
-                  Role Name
-                  <input
-                    value={form.name}
-                    readOnly
-                    disabled
-                  />
+
+            <div className="rp-body">
+              {error && <p className="notice" style={{ color: '#b91c1c', margin: 0 }}>{error}</p>}
+              <div className="rp-head">
+                <label className="coa-label"><span className="rp-lbl">Role name <span className="req">*</span></span>
+                  <input className="coa-input" maxLength={40} value={draft.name} disabled={draft.builtIn} placeholder="e.g. Packing Team"
+                    onChange={e => setDraft(d => d && { ...d, name: e.target.value })}/>
                 </label>
-                <label>
-                  Description
-                  <input maxLength={2000}
-                    value={form.description}
-                    onChange={e => setForm(f => ({ ...f, description: e.target.value }))}
-                    placeholder="Brief description of this role"
-                  />
+                <label className="coa-label"><span className="rp-lbl">Description</span>
+                  <input className="coa-input" maxLength={300} value={draft.description} placeholder="What this role is for"
+                    onChange={e => setDraft(d => d && { ...d, description: e.target.value })}/>
+                </label>
+                <label className="coa-label"><span className="rp-lbl"><Sparkles size={12}/> Team template</span>
+                  <select className="coa-input" value="" onChange={e => { if (e.target.value) applyTemplate(e.target.value) }}>
+                    <option value="">Choose a template…</option>
+                    {TEMPLATES.map(t => <option key={t.key} value={t.key} title={t.hint}>{t.label}</option>)}
+                  </select>
+                </label>
+                <label className="coa-label"><span className="rp-lbl"><Copy size={12}/> Copy from role</span>
+                  <select className="coa-input" value="" onChange={e => { if (e.target.value) copyFrom(e.target.value) }}>
+                    <option value="">Choose a role…</option>
+                    {roleRecords.filter(r => r.name !== draft.name && r.name !== 'Admin' && r.name !== 'Super Admin').map(r => <option key={r.id} value={r.name}>{r.name}</option>)}
+                  </select>
                 </label>
               </div>
 
-              <div className="roles-perm-section">
-                <div className="roles-perm-heading">
-                  Permissions
-                  <span className="roles-perm-count">{form.permissions.length} selected</span>
-                </div>
-                <div className="roles-perm-grid">
-                  {grantablePermissions.map(p => (
-                    <label key={p} className="roles-perm-check">
-                      <input
-                        type="checkbox"
-                        checked={form.permissions.includes(p)}
-                        onChange={() => togglePerm(p)}
-                      />
-                      <span>{p}</span>
-                    </label>
-                  ))}
+              <div className="rp-bulk">
+                <span>Every page:</span>
+                {LEVELS.filter(l => l.key !== 'custom').map(l => (
+                  <button key={l.key} type="button" className="coa-btn-outline" title={l.hint} onClick={() => setEverything(l.key)}>{l.label}</button>
+                ))}
+                <div className="rp-page-search">
+                  <Search size={13}/>
+                  <input value={pageQuery} onChange={e => setPageQuery(e.target.value)} placeholder="Find a page…" maxLength={60}/>
                 </div>
               </div>
+
+              <div className="rp-editor">
+                {/* Modules */}
+                <nav className="rp-mods" aria-label="Modules">
+                  {catalog.map(m => {
+                    const st = moduleState(m)
+                    return (
+                      <button key={m.key} type="button" className={`rp-mod-btn${!q && activeModule === m.key ? ' on' : ''}`} onClick={() => { setPageQuery(''); setActiveModule(m.key) }}>
+                        <span className="rp-mod-name">{m.label}</span>
+                        <span className={`rp-mod-state rp-tone--${st.on ? st.level : 'none'}`}>{st.on ? `${st.label} · ${st.on}/${m.pages.length}` : 'No access'}</span>
+                      </button>
+                    )
+                  })}
+                </nav>
+
+                {/* Pages */}
+                <section className="rp-pages">
+                  {shownModules.length === 0 && <p className="rp-intro">No page matches “{pageQuery}”.</p>}
+                  {shownModules.map(m => (
+                    <div key={m.key} className="rp-module">
+                      <div className="rp-module-head">
+                        <h4>{m.label} <small>{m.group}</small></h4>
+                        <label className="rp-module-level">Whole module
+                          <select className="coa-input" value="" onChange={e => setModule(m, e.target.value as Level)}>
+                            <option value="">Set all pages…</option>
+                            {LEVELS.filter(l => l.key !== 'custom').map(l => <option key={l.key} value={l.key}>{l.label}</option>)}
+                          </select>
+                        </label>
+                      </div>
+                      {m.pages.map(p => {
+                        const evs = draft.grants.get(p.key) ?? new Set<string>()
+                        const level = levelOf(p, evs)
+                        return (
+                          <div key={p.key} className={`rp-page${level === 'none' ? ' is-off' : ''}`}>
+                            <div className="rp-page-head">
+                              <span className="rp-page-name">{p.label}</span>
+                              <select className={`coa-input rp-level rp-tone--${level}`} value={level}
+                                onChange={e => { const l = e.target.value as Level; if (l !== 'custom') setPage(p, eventsForLevel(p, l)) }}>
+                                {LEVELS.map(l => <option key={l.key} value={l.key} disabled={l.key === 'custom' && level !== 'custom'}>{l.label}</option>)}
+                              </select>
+                            </div>
+                            <div className="rp-events">
+                              {p.events.map(e => (
+                                <label key={e.key} className={`rp-ev${evs.has(e.key) ? ' on' : ''}`} title={`${e.hint}${e.screen ? ' — controlled on screen' : ''}`}>
+                                  <input type="checkbox" checked={evs.has(e.key)} onChange={() => toggle(p, e.key)}/>
+                                  {e.label}{e.screen && <Monitor size={10} className="rp-ev-screen"/>}
+                                </label>
+                              ))}
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  ))}
+                </section>
+              </div>
+              <p className="rp-foot">
+                <b>Read only</b> = view, print, export · <b>Semi control</b> = + create, edit, email · <b>Full control</b> = every event.
+                Ticking single events makes a page <b>Custom</b>; View is added whenever another event is given.
+                <Monitor size={10}/> events are controlled on screen (the button is hidden). Roles never reach Business Control — that stays with Admins.
+              </p>
             </div>
+
             <div className="coa-modal-footer">
-              <button className="coa-btn-outline" onClick={closeForm}>Cancel</button>
-              <button className="coa-btn-primary" onClick={handleSave} disabled={saving}>
-                {saving ? 'Saving…' : 'Save Changes'}
-              </button>
+              <button className="coa-btn-outline" onClick={() => setDraft(null)} disabled={saving}>Cancel</button>
+              <button className="coa-btn-primary" onClick={() => void save()} disabled={saving}>{saving ? 'Saving…' : draft.id ? 'Save Changes' : 'Create Role'}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {removing && (
+        <div className="coa-modal-overlay">
+          <div className="coa-modal" style={{ width: 'min(420px, 95vw)' }} onClick={e => e.stopPropagation()}>
+            <div className="coa-modal-header"><span>Delete role</span><button className="coa-modal-close" onClick={() => setRemoving(null)}><X size={16}/></button></div>
+            <div className="coa-modal-body"><p style={{ margin: 0 }}>Delete the <b>{removing.name}</b> role? Users who have it must be given another role first.</p></div>
+            <div className="coa-modal-footer">
+              <button className="coa-btn-outline" onClick={() => setRemoving(null)}>Cancel</button>
+              <button className="coa-btn-danger" onClick={() => void remove()}><Trash2 size={13}/> Delete</button>
             </div>
           </div>
         </div>
       )}
     </div>
   )
-}
-
-function roleDesc(name: string): string {
-  const m: Record<string, string> = {
-    'Super Admin': 'SaaS platform controller — full access across all tenants, tenant management and platform config',
-    Admin: 'Tenant (brand) owner — full access within their own tenant; no SaaS-level controls',
-    'Finance Manager': 'COA, ledger and document access',
-    'Branch Accountant': 'Ledger posting and COA read',
-    Auditor: 'Read-only across COA and ledgers',
-  }
-  return m[name] ?? ''
 }

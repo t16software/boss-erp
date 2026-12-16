@@ -2,9 +2,11 @@ import { useState, useMemo, useEffect } from 'react'
 import { Plus, Search, Pencil, Trash2, ChevronLeft, ChevronRight, X, FileText, Send, CheckCircle, XCircle, Maximize2, Minimize2, ArrowLeft, Package, Printer, Clock, RotateCcw, CalendarDays, Receipt } from 'lucide-react'
 import { statusOptions, formStatusOptions, isLocked, canDelete, lockedReason } from './salesFlow'
 import { SalesTable, SalesRow, DocCell, DateCell, ItemsCell, AmountCell, StatusCell, ActionsCell, RowAction, EmptyRow, TotalsRow } from './SalesTable'
+import { branchOf } from '../shared/BranchTag'
 import { SortTh, useTableSort, applySortFilter, pageNums, PAGE_SIZES, type PageSize } from '../shared/tableUtils'
 import type { SalesProposal, SalesProposalItem, SalesProposalStatus, Customer, Branch, Product } from '../../types'
 import { api } from '../../services/api'
+import { useDiscountPolicy, capDiscount } from '../../services/discountPolicy'
 import SearchCombo from '../shared/SearchCombo'
 import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import SalesPdfViewer, { type PdfDocData } from '../shared/SalesPdfViewer'
@@ -13,6 +15,7 @@ import ActivityLogViewer from '../shared/ActivityLogViewer'
 import { logActivity, buildDiff, buildSummary } from '../../services/activity-log'
 import { localToday, fromMax, clampFrom, clampTo } from '../../services/dates'
 import { defaultBranch, canPickBranch, multiBranch } from '../../services/branchScope'
+import BranchTag from '../shared/BranchTag'
 
 const STATUSES: SalesProposalStatus[] = ['Draft', 'Sent', 'Accepted', 'Rejected', 'Cancelled']
 
@@ -34,14 +37,6 @@ function calcItem(raw: Omit<SalesProposalItem, 'amount' | 'discountAmount' | 'ta
 
 const today = () => localToday()
 const in30   = () => { const d = new Date(); d.setDate(d.getDate() + 30); return d.toISOString().slice(0, 10) }
-
-function nextProposalNo(proposals: SalesProposal[]): string {
-  const nums = proposals
-    .map(p => parseInt(p.proposalNo.replace(/[^0-9]/g, ''), 10))
-    .filter(n => !isNaN(n))
-  const max = nums.length > 0 ? Math.max(...nums) : 0
-  return `SP-${String(max + 1).padStart(4, '0')}`
-}
 
 type FormDraft = {
   customerId: number
@@ -78,6 +73,8 @@ type Props = {
 }
 
 export default function ProposalTab({ customers, branches, products, tenantId, canWrite, onError, onSuccess, onCreatePackingList, onCreateInvoice, onCountsChange }: Props) {
+  // Business Control → Discounts: the Disc % field is hidden when discounts are off, and capped
+  const discPolicy = useDiscountPolicy()
   const [proposals, setProposals]     = useState<SalesProposal[]>([])
   const [loading, setLoading]         = useState(true)
   const [search, setSearch]           = useState('')
@@ -242,9 +239,9 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
           ]) || undefined,
         })
       } else {
-        const proposalNo = nextProposalNo(proposals)
+        // Numbered on the server from the organisation's number series (Business Control → Number Series)
         const created = await api.post<SalesProposal>('/sales-flow/proposals', {
-          ...cleanForm, ...formTotals, proposalNo, tenantId,
+          ...cleanForm, ...formTotals, proposalNo: undefined, tenantId,
         })
         setProposals(prev => [...prev, created])
         if (emailAfter) emailThenMark(created)
@@ -413,7 +410,7 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
             const expired = new Date(p.validUntil) < new Date() && (p.status === 'Draft' || p.status === 'Sent')
             return (
               <SalesRow key={p.id} deleted={isDeleted} onOpen={() => setShowDetail(p)}>
-                <DocCell party={customerName(p.customerId)} no={p.proposalNo} deleted={isDeleted} sub={p.subject || 'No subject'}/>
+                <DocCell party={customerName(p.customerId)} no={p.proposalNo} branch={branchOf(p)} deleted={isDeleted} sub={p.subject || 'No subject'}/>
                 <DateCell date={p.date}/>
                 <DateCell date={p.validUntil} tone={expired ? 'danger' : undefined} note={expired ? 'Expired' : undefined}/>
                 <ItemsCell count={Array.isArray(p.items) ? p.items.length : 0}/>
@@ -481,7 +478,7 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
               {statusBadge(p.status)}
               <span><strong>Date:</strong> {new Date(p.date).toLocaleDateString('en-IN')}</span>
               <span><strong>Valid Until:</strong> {new Date(p.validUntil).toLocaleDateString('en-IN')}</span>
-              <span><strong>Branch:</strong> {p.branchCode}</span>
+              {p.branchCode && <span className="branch-meta"><strong>Branch:</strong> <BranchTag code={p.branchCode} always/></span>}
             </div>
             <div style={{ marginBottom: '0.5rem' }}>
               <strong style={{ fontSize: '1rem', color: '#1e293b' }}>{p.subject}</strong>
@@ -575,7 +572,7 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
         }
 
         return (
-          <div className="coa-modal-overlay" onClick={closeDetail}>
+          <div className="coa-modal-overlay">
             <div className="coa-modal" style={{ width: 'min(740px,95vw)' }} onClick={e => e.stopPropagation()}>
               <div className="coa-modal-header">
                 <h4 className="coa-form-title">{p.proposalNo} - {customerName(p.customerId)}</h4>
@@ -674,7 +671,7 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
                 <span className="po-item-input narrow" style={{ background: 'none', border: 'none', padding: 0 }}>Qty</span>
                 <span className="po-item-input narrow" style={{ background: 'none', border: 'none', padding: 0 }}>Unit</span>
                 <span className="po-item-input medium" style={{ background: 'none', border: 'none', padding: 0 }}>Unit Price</span>
-                <span className="po-item-input narrow" style={{ background: 'none', border: 'none', padding: 0 }}>Disc%</span>
+                {discPolicy.salesEnabled && <span className="po-item-input narrow" style={{ background: 'none', border: 'none', padding: 0 }} title={`Up to ${discPolicy.salesMaxPct}%`}>Disc%</span>}
                 <span className="po-item-input narrow" style={{ background: 'none', border: 'none', padding: 0 }}>Tax%</span>
                 <span className="po-item-total" style={{ background: 'none', fontWeight: 600, color: '#64748b' }}>Total</span>
                 <span style={{ width: '24px' }}></span>
@@ -702,7 +699,7 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
                 <input className="po-item-input narrow" type="number" min={1} placeholder="Qty" value={it.qty} onChange={e => updateItem(idx, 'qty', Number(e.target.value))}/>
                 <input maxLength={20} className="po-item-input narrow" placeholder="Unit" value={it.unit} onChange={e => updateItem(idx, 'unit', e.target.value)}/>
                 <input className="po-item-input medium" type="number" min={0} placeholder="Price" value={it.unitPrice} onChange={e => updateItem(idx, 'unitPrice', Number(e.target.value))}/>
-                <input className="po-item-input narrow" type="number" min={0} max={100} placeholder="Disc%" value={it.discountPct} onChange={e => updateItem(idx, 'discountPct', Number(e.target.value))}/>
+                {discPolicy.salesEnabled && <input className="po-item-input narrow" type="number" min={0} max={discPolicy.salesMaxPct} placeholder="Disc%" title={`Up to ${discPolicy.salesMaxPct}%`} value={it.discountPct} onChange={e => updateItem(idx, 'discountPct', capDiscount(Number(e.target.value), discPolicy.salesMaxPct))}/>}
                 <input className="po-item-input narrow" type="number" min={0} max={100} placeholder="Tax%" value={it.taxPct} onChange={e => updateItem(idx, 'taxPct', Number(e.target.value))}/>
                 <span className="po-item-total">{fmt(it.total)}</span>
                 <button className="coa-btn-edit" style={{ color: '#dc2626' }} onClick={() => removeItem(idx)}><X size={12}/></button>
@@ -758,7 +755,7 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
         }
 
         return (
-          <div className="coa-modal-overlay" onClick={closeForm}>
+          <div className="coa-modal-overlay">
             <div className="coa-modal" style={{ width: 'min(780px,95vw)' }} onClick={e => e.stopPropagation()}>
               {formHeader}
               {formBody}
@@ -775,7 +772,7 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
       {logDoc && <ActivityLogViewer docType="proposal" docId={logDoc.id} docNo={logDoc.proposalNo} onClose={() => setLogDoc(null)} />}
 
       {confirmDelete && (
-        <div className="coa-modal-overlay" onClick={() => setConfirmDelete(null)}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ width: 'min(400px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <h4 className="coa-form-title">Delete Proposal</h4>

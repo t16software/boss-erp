@@ -84,7 +84,7 @@ export default function ActivityLogViewer({ docType, docId, docNo, onClose }: Pr
   const docLabel = docType.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
 
   return (
-    <div className="coa-modal-overlay" style={{ zIndex: 1300 }} onClick={onClose}>
+    <div className="coa-modal-overlay" style={{ zIndex: 1300 }}>
       <div className="coa-modal" style={{ width: 'min(560px,95vw)' }} onClick={e => e.stopPropagation()}>
         <div className="coa-modal-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>

@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect } from 'react'
 import { Plus, Search, Pencil, Trash2, ChevronLeft, ChevronRight, X, Receipt, Maximize2, Minimize2, ArrowLeft, Printer, Clock, RotateCcw, CalendarDays } from 'lucide-react'
 import { statusOptions, formStatusOptions, isLocked, canDelete, lockedReason } from './salesFlow'
 import { SalesTable, SalesRow, DocCell, DateCell, TextCell, ItemsCell, NumCell, StatusCell, ActionsCell, RowAction, EmptyRow } from './SalesTable'
+import { branchOf } from '../shared/BranchTag'
 import { SortTh, useTableSort, applySortFilter, pageNums, PAGE_SIZES, type PageSize } from '../shared/tableUtils'
 import type { Customer, Branch, Product } from '../../types'
 import { api, decodeJwt, getToken } from '../../services/api'
@@ -13,6 +14,7 @@ import { logActivity, buildDiff, buildSummary } from '../../services/activity-lo
 import { localToday, fromMax, clampFrom, clampTo } from '../../services/dates'
 import { defaultBranch, canPickBranch, multiBranch } from '../../services/branchScope'
 import { fromSource, lockedTip, LOCKED_FIELDS, type SourcedLine } from './lineSource'
+import BranchTag from '../shared/BranchTag'
 
 type DVStatus = 'Draft' | 'In Transit' | 'Delivered' | 'Cancelled'
 const DV_STATUSES: DVStatus[] = ['Draft', 'In Transit', 'Delivered', 'Cancelled']
@@ -71,12 +73,6 @@ type FormDraft = {
 const EMPTY_FORM: FormDraft = {
   customerId: 0, plRef: '', plId: null, date: today(), branchCode: '',
   deliveryAddress: '', status: 'Draft', items: [], notes: '',
-}
-
-function nextDvNo(docs: DVDoc[]): string {
-  const nums = docs.map(d => parseInt(d.dvNo.replace(/[^0-9]/g, ''), 10)).filter(n => !isNaN(n))
-  const max  = nums.length > 0 ? Math.max(...nums) : 0
-  return `DC-${String(max + 1).padStart(4, '0')}`
 }
 
 function currentUserEmail(): string {
@@ -271,9 +267,8 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
           ]) || undefined,
         })
       } else {
-        const freshDocs = await api.get<DVDoc[]>('/sales-flow/delivery-vouchers')
-        const dvNo      = nextDvNo(freshDocs)
-        const created   = await api.post<DVDoc>('/sales-flow/delivery-vouchers', { ...payload, dvNo })
+        // Numbered on the server from the organisation's number series (Business Control → Number Series)
+        const created   = await api.post<DVDoc>('/sales-flow/delivery-vouchers', payload)
         setDocs(prev => [...prev, created])
         onSuccess(`${created.dvNo} created`)
         void logActivity({ tenantId, docType: 'delivery', docId: created.id, docNo: created.dvNo, action: 'created',
@@ -405,7 +400,7 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
             const totalQty = items.reduce((s, i) => s + (Number(i.qty) || 0), 0)
             return (
               <SalesRow key={d.id} deleted={isDeleted} onOpen={() => setShowDetail(d)}>
-                <DocCell party={customerName(d.customerId)} no={d.dvNo} deleted={isDeleted} sub={d.notes || undefined}/>
+                <DocCell party={customerName(d.customerId)} no={d.dvNo} branch={branchOf(d)} deleted={isDeleted} sub={d.notes || undefined}/>
                 <DateCell date={d.date}/>
                 <TextCell text={d.deliveryAddress}/>
                 <ItemsCell count={items.length}/>
@@ -465,7 +460,7 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
             <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', marginBottom: '0.75rem', fontSize: '0.82rem', color: '#475569' }}>
               <span className={badgeStyle(d.status)}>{d.status}</span>
               <span><strong>Date:</strong> {new Date(d.date).toLocaleDateString('en-IN')}</span>
-              <span><strong>Branch:</strong> {d.branchCode || '—'}</span>
+              {d.branchCode && <span className="branch-meta"><strong>Branch:</strong> <BranchTag code={d.branchCode} always/></span>}
               {d.updatedBy && <span style={{ color: '#94a3b8' }}>Updated by: {d.updatedBy}</span>}
             </div>
             {d.deliveryAddress && (
@@ -538,7 +533,7 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
         }
 
         return (
-          <div className="coa-modal-overlay" onClick={closeDetail}>
+          <div className="coa-modal-overlay">
             <div className="coa-modal" style={{ width: 'min(720px,95vw)' }} onClick={e => e.stopPropagation()}>
               <div className="coa-modal-header">
                 <h4 className="coa-form-title">{d.dvNo} — {customerName(d.customerId)}</h4>
@@ -705,7 +700,7 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
         }
 
         return (
-          <div className="coa-modal-overlay" onClick={closeForm}>
+          <div className="coa-modal-overlay">
             <div className="coa-modal" style={{ width: 'min(760px,95vw)' }} onClick={e => e.stopPropagation()}>
               {formHeader}
               {formBody}
@@ -719,7 +714,7 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
       {logDoc && <ActivityLogViewer docType="delivery" docId={logDoc.id} docNo={logDoc.dvNo} onClose={() => setLogDoc(null)} />}
 
       {confirmDelete && (
-        <div className="coa-modal-overlay" onClick={() => setConfirmDelete(null)}>
+        <div className="coa-modal-overlay">
           <div className="coa-modal" style={{ width: 'min(400px,95vw)' }} onClick={e => e.stopPropagation()}>
             <div className="coa-modal-header">
               <h4 className="coa-form-title">Delete Delivery Voucher</h4>
