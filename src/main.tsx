@@ -9,6 +9,7 @@ import { ErrorBoundary } from './modules/shared/ErrorBoundary'
 import { installErrorReporting } from './services/errorReporter'
 import { installStaleBuildRecovery } from './services/staleBuild'
 import { installViewportFit } from './services/viewportFit'
+import { installPullToRefresh } from './services/pullToRefresh'
 
 // After a deploy, a page still on the old version reloads itself instead of failing to load code
 installStaleBuildRecovery()
@@ -18,6 +19,9 @@ installErrorReporting()
 
 // Phones: the page fits the screen again after a form (no zoom left behind, no sideways shift)
 installViewportFit()
+
+// Installed app (Home Screen / PWA): pull down at the top of a page to refresh — there's no browser reload there
+installPullToRefresh()
 
 // The signed-in organisation's theme, language and wording — before anything is drawn
 bootLook()

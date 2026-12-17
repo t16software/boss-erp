@@ -28,7 +28,7 @@ import { useShell } from '../../contexts/ShellContext'
 import { BC_GROUPS, BC_MODULES, useBusinessControl } from './businessControl'
 import type { CustomerTab, VendorTab, CrmTab, FleetTab, TravelTab, HrTab, PayTab, MfgTab, EcomTab, ChatTab, WaTab, WarehouseTab, PurchaseTab, SalesTab, ProductTab, InventoryTab, ReportTab, GstTab } from '../../contexts/ShellContext'
 import type { ModuleKey } from '../../types'
-import { usePageAccess, SALES_TAB_PAGE, PURCHASE_TAB_PAGE, REPORT_TAB_PAGE, GST_TAB_PAGE, LEDGER_TAB_PAGE, INVENTORY_TAB_PAGE } from '../../services/rolePermissions'
+import { usePageAccess, SALES_TAB_PAGE, PURCHASE_TAB_PAGE, REPORT_TAB_PAGE, GST_TAB_PAGE, LEDGER_TAB_PAGE, INVENTORY_TAB_PAGE, WAREHOUSE_TAB_PAGE } from '../../services/rolePermissions'
 
 /** Convert hyphenated module key to camelCase nav translation key */
 function navKey(key: string) {
@@ -389,7 +389,7 @@ export function AppSidebar() {
     if (effectiveModule === 'warehouse') {
       return ([['locations', 'Locations', <Warehouse key="l" size={15}/>], ['zones', 'Zones', <MapIcon key="z" size={15}/>], ['aisles', 'Aisles', <LayoutPanelTop key="a" size={15}/>],
                ['racks', 'Racks', <Layers key="r" size={15}/>], ['bins', 'Bins', <Box key="b" size={15}/>]] as [WarehouseTab, string, ReactNode][])
-        .map(([tab, label, icon]) => ({ icon, label, isActive: warehouseTab === tab, enabled: moduleAccess['warehouse'] ?? false, action: () => { onModuleChange('warehouse'); onWarehouseTabChange(tab) } }))
+        .filter(([tab]) => canPage(WAREHOUSE_TAB_PAGE[tab])).map(([tab, label, icon]) => ({ icon, label, isActive: warehouseTab === tab, enabled: moduleAccess['warehouse'] ?? false, action: () => { onModuleChange('warehouse'); onWarehouseTabChange(tab) } }))
     }
     if (effectiveModule === 'purchases') {
       const labels = [t('subNav.purchaseRequest'), t('subNav.quotation'), t('subNav.purchaseOrder'), t('subNav.goodsReceivedNote'), t('subNav.invoice'), t('subNav.debitNote')]
@@ -697,7 +697,7 @@ export function AppSidebar() {
                   { label: 'Racks', tab: 'racks' }, { label: 'Bins', tab: 'bins' },
                 ]
                 return renderSubmenu('warehouse', item.icon, t('nav.warehouse', item.label), wActive, wEnabled,
-                  tabs.map(fi => ({ label: fi.label, enabled: wEnabled, isActive: wActive && warehouseTab === fi.tab, action: () => { onModuleChange('warehouse'); onWarehouseTabChange(fi.tab) } })))
+                  tabs.filter(fi => canPage(WAREHOUSE_TAB_PAGE[fi.tab])).map(fi => ({ label: fi.label, enabled: wEnabled, isActive: wActive && warehouseTab === fi.tab, action: () => { onModuleChange('warehouse'); onWarehouseTabChange(fi.tab) } })))
               }
               // -- GST submenu: every GST section -------------------------
               if (item.key === 'gst') {

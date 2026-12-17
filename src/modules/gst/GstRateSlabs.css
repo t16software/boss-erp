@@ -1,0 +1,146 @@
+/* GST → Rate Slabs (GstRateSlabs.tsx) — table view */
+.gsl { display: flex; flex-direction: column; gap: 0.85rem; padding-bottom: 0.5rem; }
+
+/* Sits in the page's own card: framed by a light border, no second shadowed card */
+.gsl-panel { background: #fff; border: 1px solid #e5e9f2; border-radius: 12px; overflow: hidden; }
+
+.gsl-head { display: flex; align-items: center; gap: 0.85rem; flex-wrap: wrap; padding: 0.95rem 1.1rem; border-bottom: 1px solid #eef1f6; }
+.gsl-head-icon {
+  width: 38px; height: 38px; border-radius: 10px; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--bp-tint, #eef2ff); color: var(--bp, #2563eb);
+}
+.gsl-head-text { flex: 1 1 260px; min-width: 0; }
+.gsl-head-text h2 { margin: 0 0 0.12rem; font-size: 1rem; font-weight: 700; color: #0f172a; }
+.gsl-head-text p { margin: 0; font-size: 0.8rem; color: #64748b; line-height: 1.45; }
+.gsl-star-inline { color: #f59e0b; fill: #f59e0b; vertical-align: -1px; }
+.gsl-stats { display: flex; gap: 0.45rem; flex-wrap: wrap; }
+.gsl-stats span {
+  font-size: 0.75rem; color: #475569; background: #f8fafc; border: 1px solid #e2e8f0;
+  border-radius: 999px; padding: 0.22rem 0.65rem; white-space: nowrap;
+}
+.gsl-stats b { color: #0f172a; }
+.gsl-add-btn { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+
+/* Table */
+.gsl-table-wrap { overflow-x: auto; }
+.gsl-table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+.gsl-table thead th {
+  text-align: left; font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em;
+  color: #64748b; background: #f8fafc; padding: 0.6rem 1rem; border-bottom: 1px solid #eef1f6; white-space: nowrap;
+}
+.gsl-table td { padding: 0.7rem 1rem; border-bottom: 1px solid #f1f4f9; vertical-align: middle; color: #1e293b; }
+.gsl-table tbody tr:last-child td { border-bottom: 0; }
+.gsl-table tbody tr:not(.gsl-row-edit):hover td { background: #fafbff; }
+.gsl-table tbody tr.is-default td { background: #fffdf5; }
+.gsl-table tbody tr.is-default td:first-child { box-shadow: inset 3px 0 0 #f59e0b; }
+
+.gsl-rate {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 64px;
+  font-size: 0.95rem; font-weight: 800; letter-spacing: -0.01em; font-variant-numeric: tabular-nums;
+  border-radius: 8px; padding: 0.28rem 0.6rem; color: var(--tone); background: var(--tone-bg);
+}
+.gsl-tone-nil  { --tone: #475569; --tone-bg: #f1f5f9; }
+.gsl-tone-low  { --tone: #15803d; --tone-bg: #dcfce7; }
+.gsl-tone-mid  { --tone: #0e7490; --tone-bg: #cffafe; }
+.gsl-tone-std  { --tone: #4338ca; --tone-bg: #e0e7ff; }
+.gsl-tone-high { --tone: #c2410c; --tone-bg: #ffedd5; }
+
+.gsl-name { font-weight: 600; overflow-wrap: anywhere; }
+.gsl-name i { color: #94a3b8; font-weight: 400; }
+.gsl-split { color: #475569; font-size: 0.82rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gsl-plus { color: #cbd5e1; margin: 0 2px; }
+.gsl-nw { white-space: nowrap; }
+.gsl-muted { color: #94a3b8; }
+
+.gsl-default {
+  display: inline-flex; align-items: center; gap: 4px; font-size: 0.72rem; font-weight: 700;
+  color: #b45309; background: #fef3c7; border-radius: 999px; padding: 0.22rem 0.6rem; white-space: nowrap;
+}
+.gsl-make-default {
+  display: inline-flex; align-items: center; gap: 4px; font-size: 0.72rem; font-weight: 600; white-space: nowrap;
+  color: #64748b; background: none; border: 1px dashed #cbd5e1; border-radius: 999px; padding: 0.2rem 0.6rem; cursor: pointer;
+  opacity: 0.75;
+}
+.gsl-table tbody tr:hover .gsl-make-default { opacity: 1; }
+.gsl-make-default:hover { color: #b45309; border-color: #f59e0b; background: #fffbeb; }
+
+.gsl-actions { text-align: right; white-space: nowrap; }
+.gsl-icon-btn {
+  display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; min-height: 0; padding: 0; margin-left: 4px;
+  color: #64748b; background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; cursor: pointer;
+}
+.gsl-icon-btn svg { flex-shrink: 0; }
+.gsl-icon-btn:hover { color: var(--bp, #2563eb); border-color: var(--bp-mid, #c7d2fe); background: var(--bp-tint, #eef2ff); }
+.gsl-icon-btn.danger:hover { color: #dc2626; border-color: #fecaca; background: #fef2f2; }
+.gsl-icon-btn.ok { color: #fff; background: var(--bp, #2563eb); border-color: var(--bp, #2563eb); }
+.gsl-icon-btn.ok:hover { color: #fff; background: var(--bp-dark, #1d4ed8); }
+
+/* Add / edit row */
+.gsl-row-edit td { background: var(--bp-tint, #eef2ff); vertical-align: top; }
+.gsl-row-edit .coa-input { width: 100%; background: #fff; }
+.gsl-rate-input { display: flex; align-items: center; gap: 0.35rem; }
+.gsl-rate-input .coa-input { width: 76px; }
+.gsl-rate-input b { color: #64748b; font-weight: 600; }
+.gsl-err { display: block; font-style: normal; font-size: 0.72rem; color: #dc2626; margin-top: 3px; }
+.gsl-quick { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; padding-top: 2px; }
+.gsl-quick > span { font-size: 0.7rem; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.04em; margin-right: 2px; }
+.gsl-chip {
+  font-size: 0.74rem; font-weight: 600; color: #475569; background: #fff; border: 1px solid #dbe1ea;
+  border-radius: 999px; padding: 0.2rem 0.58rem; cursor: pointer; font-variant-numeric: tabular-nums;
+}
+.gsl-chip:hover { border-color: var(--bp, #2563eb); color: var(--bp, #2563eb); }
+.gsl-chip.on { background: var(--bp, #2563eb); border-color: var(--bp, #2563eb); color: #fff; }
+
+.gsl-empty { text-align: center; color: #94a3b8; font-size: 0.85rem; padding: 2rem 1rem !important; }
+
+.gsl-notice {
+  display: inline-flex; align-items: center; gap: 6px; align-self: flex-start;
+  font-size: 0.8rem; font-weight: 600; color: #15803d; background: #f0fdf4; border: 1px solid #bbf7d0;
+  border-radius: 999px; padding: 0.3rem 0.8rem;
+}
+.gsl-notice.err { color: #b91c1c; background: #fef2f2; border-color: #fecaca; }
+
+/* Unsaved changes */
+.gsl-savebar {
+  position: sticky; bottom: 0.75rem; z-index: 5;
+  display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;
+  background: #0f172a; color: #e2e8f0; border-radius: 12px; padding: 0.65rem 0.75rem 0.65rem 1rem;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.25); font-size: 0.84rem;
+}
+.gsl-savebar .gsl-err { color: #fca5a5; margin: 0; }
+.gsl-savebar-actions { display: flex; gap: 0.45rem; margin-left: auto; }
+.gsl-savebar .coa-btn-outline { background: transparent; color: #e2e8f0; border-color: #475569; }
+
+/* Phones: each slab is a compact row block (no sideways scrolling) */
+@media (max-width: 640px) {
+  .gsl-panel { border: 0; border-radius: 0; margin: 0 -0.25rem; }
+  .gsl-head { padding: 0.25rem 0.25rem 0.85rem; gap: 0.6rem; }
+  .gsl-head-icon { display: none; }
+  .gsl-add-btn { width: 100%; justify-content: center; }
+  .gsl-table thead { display: none; }
+  .gsl-table, .gsl-table tbody { display: block; }
+  .gsl-table tr {
+    display: grid; border-radius: 10px; grid-template-columns: auto 1fr auto; gap: 0.2rem 0.7rem; align-items: center;
+    padding: 0.75rem 0.85rem; border-bottom: 1px solid #f1f4f9;
+  }
+  .gsl-table tbody tr:last-child { border-bottom: 0; }
+  .gsl-table td { display: block; padding: 0; border: 0; background: none !important; box-shadow: none !important; }
+  .gsl-table tr.is-default { background: #fffdf5; box-shadow: inset 3px 0 0 #f59e0b; }
+  .gsl-table td[data-label="Rate"] { grid-row: 1 / span 2; }
+  .gsl-table td.gsl-name { grid-column: 2; }
+  .gsl-table td[data-label="Within state"] { grid-column: 2; font-size: 0.76rem; white-space: normal; }
+  .gsl-table td[data-label="Across states"] { display: none; }
+  .gsl-table td[data-label="Default"] { grid-column: 3; grid-row: 1; justify-self: end; }
+  .gsl-table td.gsl-actions { grid-column: 3; grid-row: 2; }
+  .gsl-icon-btn { width: 34px; height: 34px; }
+  /* Add / edit */
+  .gsl-table tr.gsl-row-edit { grid-template-columns: auto 1fr; background: var(--bp-tint, #eef2ff); gap: 0.55rem 0.6rem; }
+  .gsl-row-edit td[data-label="Rate"] { grid-row: auto; }
+  .gsl-row-edit td.gsl-quick-cell { grid-column: 1 / -1; }
+  .gsl-row-edit td.gsl-actions { grid-column: 1 / -1; grid-row: auto; text-align: right; }
+  .gsl-empty { display: block; }
+  .gsl-savebar { bottom: calc(env(safe-area-inset-bottom, 0px) + 0.5rem); }
+  .gsl-savebar-actions { width: 100%; }
+  .gsl-savebar-actions button { flex: 1; justify-content: center; }
+}

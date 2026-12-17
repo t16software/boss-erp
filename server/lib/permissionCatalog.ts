@@ -47,7 +47,8 @@ export type PageDef = {
   /** Document types of /api/mail/send that belong to this page (emailing them = email) */
   docTypes?: string[]
 }
-export type ModuleDef = { key: string; label: string; group: string; legacy: string[]; pages: PageDef[] }
+/** older: areas that gave a role this module before it had its own (roles saved with only those keep it) */
+export type ModuleDef = { key: string; label: string; group: string; legacy: string[]; older?: string[]; pages: PageDef[] }
 
 const CRUD = ['view', 'create', 'edit', 'delete']
 const DOC = (extra: string[]) => [...CRUD, ...extra]
@@ -131,7 +132,6 @@ export const CATALOG: ModuleDef[] = [
     { key: 'inventory.adjustment', label: 'Stock adjustments', api: ['/api/inventory/adjustments'], events: DOC(['approve']),
       status: { table: 'stock_adjustments', other: 'approve' } },
     { key: 'inventory.valuation', label: 'Stock valuation', api: [], events: ['view', 'export'] },
-    { key: 'inventory.locations', label: 'Warehouse locations', api: ['/api/inventory/locations', '/api/inventory/zones', '/api/inventory/aisles', '/api/inventory/racks', '/api/inventory/bins'], events: CRUD },
   ] },
   { key: 'mrp', label: 'Manufacturing', group: 'Inventory & production', legacy: ['mrp'], pages: [
     { key: 'mrp.bom', label: 'Bills of materials', api: ['/api/mfg/boms'], events: DOC(['approve']), actions: [[/\/new-version$/, 'approve']] },
@@ -154,7 +154,7 @@ export const CATALOG: ModuleDef[] = [
   { key: 'gst', label: 'GST', group: 'Finance', legacy: ['gst'], pages: [
     { key: 'gst.returns', label: 'GST report & returns (GSTR-1, 2, 3B, HSN, ITC)', api: [], events: ['view', 'export'] },
     { key: 'gst.ewb', label: 'E-way bills', api: [], events: ['view', 'create', 'print'] },
-    { key: 'gst.setup', label: 'GST settings & rate slabs', api: [], events: ['view', 'edit'] },
+    { key: 'gst.setup', label: 'GST settings & rate slabs', api: ['/api/config/gst-rates'], events: ['view', 'edit'] },
   ] },
   // One page per report tab — each report is its own API, so the server enforces them too
   { key: 'reports', label: 'Reports', group: 'Finance', legacy: ['reports'], pages: [
@@ -205,6 +205,14 @@ export const CATALOG: ModuleDef[] = [
       actions: [[/\/status$/, 'approve'], [/\/cancel$/, 'cancel'], [/\/invoice$/, 'convert'], [/\/book$/, 'create']] },
     { key: 'travel.setup', label: 'Tariffs, coupons & availability', api: ['/api/travel/tariffs', '/api/travel/coupons', '/api/travel/availability', '/api/travel'], events: CRUD },
   ] },
+  // Warehouse (sidebar → Warehouse): its own module, one page per tab
+  { key: 'warehouse', label: 'Warehouse', group: 'Inventory & production', legacy: ['warehouse'], older: ['inventory'], pages: [
+    { key: 'warehouse.locations', label: 'Locations (warehouses & stores)', api: ['/api/inventory/locations'], events: CRUD },
+    { key: 'warehouse.zones', label: 'Zones', api: ['/api/inventory/zones'], events: CRUD },
+    { key: 'warehouse.aisles', label: 'Aisles', api: ['/api/inventory/aisles'], events: CRUD },
+    { key: 'warehouse.racks', label: 'Racks', api: ['/api/inventory/racks'], events: CRUD },
+    { key: 'warehouse.bins', label: 'Bins', api: ['/api/inventory/bins'], events: CRUD },
+  ] },
   { key: 'projects', label: 'Projects', group: 'Operations', legacy: ['projects'], pages: [
     { key: 'projects.board', label: 'Projects & tasks', api: [], events: CRUD },
   ] },
@@ -244,13 +252,24 @@ export const ALL_PAGES = CATALOG.flatMap(m => m.pages.map(p => ({ ...p, module: 
  * editor stores the new pages, so this only bridges roles saved before the split.
  */
 /** Stored with every role saved since the split pages exist: its pages are exactly what it holds (no carry-over) */
-export const SPLITS_MARK = 'meta.splits.done'
 export const PAGE_SPLITS: Record<string, string[]> = {
   'reports.all': ['reports.sales', 'reports.purchases', 'reports.inventory', 'reports.finance', 'reports.customers', 'reports.vendors', 'reports.gst'],
   'ledgers.journal': ['ledgers.gl', 'ledgers.soa'],
   'gst.returns': ['gst.ewb', 'gst.setup'],
   'inventory.stock': ['inventory.valuation'],
+  'inventory.locations': ['warehouse.locations', 'warehouse.zones', 'warehouse.aisles', 'warehouse.racks', 'warehouse.bins'],
 }
+/**
+ * Marks of the splits a saved role already has (newest first): a role saved with a mark holds exactly its
+ * pages for the splits up to then, and only later splits carry over. 1 = reports / GST / ledgers / stock valuation,
+ * 2 = Warehouse as its own module.
+ */
+export const SPLITS_MARK = 'meta.splits.v2'
+const SPLIT_MARKS: [string, number][] = [['meta.splits.v2', 2], ['meta.splits.done', 1]]
+/** Which mark first includes each split (unlisted = 1) */
+const SPLIT_SINCE: Record<string, number> = { 'inventory.locations': 2 }
+export const splitsVersion = (perms: readonly string[]) => SPLIT_MARKS.find(([m]) => perms.includes(m))?.[1] ?? 0
+export const splitsAfter = (version: number) => Object.entries(PAGE_SPLITS).filter(([old]) => (SPLIT_SINCE[old] ?? 1) > version)
 
 /**
  * Modules switched off unless the organisation turns them on (feature flags; src/App.tsx DEFAULT_ENABLED).

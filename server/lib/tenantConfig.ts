@@ -404,7 +404,15 @@ export async function importTenantConfig(tenantId: number, cfg: TenantConfig,
       if (p.category && !wanted.some(w => w.name.toLowerCase() === p.category!.toLowerCase())) wanted.push({ name: p.category })
     }
     for (const cat of wanted) {
-      const id = catId.get(cat.name.toLowerCase())
+      let id = catId.get(cat.name.toLowerCase())
+      if (!id) {
+        // A deleted category of that name comes back (e.g. the catalogue was cleared before uploading it again)
+        const { rows: [gone] } = await c.query<{ id: number }>(
+          `UPDATE product_categories SET deleted_at = NULL WHERE id = (
+             SELECT id FROM product_categories WHERE tenant_id = $1 AND LOWER(name) = LOWER($2) AND deleted_at IS NOT NULL ORDER BY deleted_at DESC LIMIT 1)
+           RETURNING id`, [tenantId, cat.name])
+        if (gone) { id = gone.id; catId.set(cat.name.toLowerCase(), id); if (!cat.color) { summary.categories.updated++; continue } }
+      }
       if (id) {
         if (cat.color) { await c.query('UPDATE product_categories SET color = $1 WHERE id = $2', [cat.color, id]); summary.categories.updated++ }
       } else {

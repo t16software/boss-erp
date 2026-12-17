@@ -2,7 +2,7 @@ import { Router, type Request, type Response, type NextFunction } from 'express'
 import pool from '../db.js'
 import { crudRouter } from '../lib/crud.js'
 import { limitProducts } from '../middleware/planLimits.js'
-import { authenticate } from '../middleware/auth.js'
+import { authenticate, requireRole } from '../middleware/auth.js'
 import { todayStr } from '../lib/sales-rules.js'
 import { codeNotReused } from '../lib/codes.js'
 
@@ -70,7 +70,65 @@ const ignoreStock = (req: Request, _res: Response, next: NextFunction) => {
   next()
 }
 
+/**
+ * Bulk delete (Admins) — e.g. to clear the catalogue before uploading it again. Soft delete, like a single
+ * delete: the rows move to Show Deleted (restorable) and documents that used them keep their history.
+ * Uploading the product file again brings a deleted product back by its code, updated (tenantConfig import).
+ *   body: { ids: number[] } or { all: true };  withProducts / withCategories also deletes the other list
+ */
+function bulkIds(body: unknown): { ids: number[] | null; all: boolean; error?: string } {
+  const b = (body ?? {}) as { ids?: unknown; all?: unknown }
+  if (b.all === true) return { ids: null, all: true }
+  if (!Array.isArray(b.ids) || !b.ids.length) return { ids: null, all: false, error: 'Choose what to delete.' }
+  const ids = [...new Set(b.ids.map(Number))].filter(n => Number.isInteger(n) && n > 0)
+  if (!ids.length || ids.length > 10000) return { ids: null, all: false, error: 'Choose what to delete.' }
+  return { ids, all: false }
+}
+
+const bulkProducts = async (req: Request, res: Response) => {
+  const { ids, all, error } = bulkIds(req.body)
+  if (error) { res.status(400).json({ error }); return }
+  const t = req.user!.tenantId
+  const withCategories = (req.body as { withCategories?: unknown }).withCategories === true
+  const c = await pool.connect()
+  try {
+    await c.query('BEGIN')
+    const { rowCount: products } = await c.query(
+      `UPDATE products SET deleted_at = NOW() WHERE tenant_id = $1 AND deleted_at IS NULL ${all ? '' : 'AND id = ANY($2)'}`,
+      all ? [t] : [t, ids])
+    let categories = 0
+    if (withCategories && all) {
+      ({ rowCount: categories } = await c.query('UPDATE product_categories SET deleted_at = NOW() WHERE tenant_id = $1 AND deleted_at IS NULL', [t]) as { rowCount: number })
+    }
+    await c.query('COMMIT')
+    res.json({ products: products ?? 0, categories })
+  } catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e } finally { c.release() }
+}
+
+const bulkCategories = async (req: Request, res: Response) => {
+  const { ids, all, error } = bulkIds(req.body)
+  if (error) { res.status(400).json({ error }); return }
+  const t = req.user!.tenantId
+  const withProducts = (req.body as { withProducts?: unknown }).withProducts === true
+  const c = await pool.connect()
+  try {
+    await c.query('BEGIN')
+    const { rows } = await c.query<{ id: number }>(
+      `UPDATE product_categories SET deleted_at = NOW() WHERE tenant_id = $1 AND deleted_at IS NULL ${all ? '' : 'AND id = ANY($2)'} RETURNING id`,
+      all ? [t] : [t, ids])
+    let products = 0
+    if (withProducts && rows.length) {
+      ({ rowCount: products } = await c.query('UPDATE products SET deleted_at = NOW() WHERE tenant_id = $1 AND deleted_at IS NULL AND category_id = ANY($2)',
+        [t, rows.map(r => r.id)]) as { rowCount: number })
+    }
+    await c.query('COMMIT')
+    res.json({ categories: rows.length, products })
+  } catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e } finally { c.release() }
+}
+
 const router = Router()
+router.post('/bulk-delete', authenticate, requireRole('Super Admin', 'Admin'), bulkProducts)
+router.post('/categories/bulk-delete', authenticate, requireRole('Super Admin', 'Admin'), bulkCategories)
 router.use('/categories', categoriesRouter)
 const productCode = codeNotReused('products', 'code', 'code', 'product')
 router.post('/', authenticate, productCode, openingStock)

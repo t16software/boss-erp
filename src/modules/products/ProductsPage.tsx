@@ -51,6 +51,8 @@ type Props = {
   canWrite: boolean
   /** Admins can import the JSON file (everyone can export) */
   canImport?: boolean
+  /** Admins: select several products / categories (or all) and delete them together */
+  canBulkDelete?: boolean
   tenantId: number
   onError: (msg: string) => void
   onSuccess: (msg: string) => void
@@ -65,7 +67,7 @@ type Props = {
 
 export default function ProductsPage({
   products, categories, onUpdate, onUpdateCategories, onReload, onReloadCategories,
-  canWrite, canImport = false, tenantId, onError, onSuccess, activeTab: activeTabProp, onTabChange, gstRates,
+  canWrite, canImport = false, canBulkDelete = false, tenantId, onError, onSuccess, activeTab: activeTabProp, onTabChange, gstRates,
   movements, onOpenInventory,
 }: Props) {
   const [pageSize, setPageSize] = usePageSize()
@@ -105,8 +107,16 @@ export default function ProductsPage({
   const [editCatId, setEditCatId]               = useState<number | null>(null)
   const [confirmDeleteCat, setConfirmDeleteCat] = useState<ProductCategory | null>(null)
 
-  useEffect(() => { setPage(1) }, [search, typeFilter, catFilter, statusFilter, showDeleted, dateFrom, dateTo])
-  useEffect(() => { setCatPage(1) }, [catSearch])
+  // ── Bulk delete (Admins) ─────────────────────────────────────────────────
+  const [selProds, setSelProds] = useState<Set<number>>(new Set())
+  const [selCats, setSelCats]   = useState<Set<number>>(new Set())
+  const [bulk, setBulk] = useState<{ kind: 'products' | 'categories'; all: boolean; ids: number[] } | null>(null)
+  const [bulkAlso, setBulkAlso] = useState(false)
+  const [bulkTyped, setBulkTyped] = useState('')
+  const [bulkBusy, setBulkBusy] = useState(false)
+
+  useEffect(() => { setPage(1); setSelProds(new Set()) }, [search, typeFilter, catFilter, statusFilter, showDeleted, dateFrom, dateTo])
+  useEffect(() => { setCatPage(1); setSelCats(new Set()) }, [catSearch])
 
   useEffect(() => {
     if (showDeleted) {
@@ -318,6 +328,39 @@ export default function ProductsPage({
     setConfirmDeleteCat(null)
   }
 
+  // ── Bulk delete ──────────────────────────────────────────────────────────
+  const bulkProdsOn = canBulkDelete && canWrite && !showDeleted
+  const bulkCatsOn  = canBulkDelete && canWrite
+  const toggleIn = (set: Set<number>, id: number) => { const n = new Set(set); if (n.has(id)) n.delete(id); else n.add(id); return n }
+  const pageProdIds = paged.map(p => p.id)
+  const allPageProds = pageProdIds.length > 0 && pageProdIds.every(id => selProds.has(id))
+  const pageCatIds = catPaged.map(c => c.id)
+  const allPageCats = pageCatIds.length > 0 && pageCatIds.every(id => selCats.has(id))
+  const openBulk = (kind: 'products' | 'categories', all: boolean) => {
+    setBulkAlso(false); setBulkTyped('')
+    setBulk({ kind, all, ids: all ? [] : [...(kind === 'products' ? selProds : selCats)] })
+  }
+  const bulkCount = !bulk ? 0 : bulk.all ? (bulk.kind === 'products' ? tenantedProds.length : tenantedCats.length) : bulk.ids.length
+  /** Products in the categories being deleted (offered to delete with them) */
+  const bulkCatProducts = !bulk || bulk.kind !== 'categories' ? 0
+    : tenantedProds.filter(p => p.categoryId != null && (bulk.all || bulk.ids.includes(p.categoryId))).length
+  const runBulk = async () => {
+    if (!bulk) return
+    setBulkBusy(true)
+    try {
+      const target = bulk.all ? { all: true } : { ids: bulk.ids }
+      const r = bulk.kind === 'products'
+        ? await api.post<{ products: number; categories: number }>('/products/bulk-delete', { ...target, withCategories: bulk.all && bulkAlso })
+        : await api.post<{ products: number; categories: number }>('/products/categories/bulk-delete', { ...target, withProducts: bulkAlso })
+      onReload?.(); onReloadCategories?.()
+      setSelProds(new Set()); setSelCats(new Set()); setBulk(null)
+      const parts = [r.products ? `${r.products} product${r.products === 1 ? '' : 's'}` : '', r.categories ? `${r.categories} categor${r.categories === 1 ? 'y' : 'ies'}` : ''].filter(Boolean)
+      onSuccess(parts.length ? `Deleted ${parts.join(' and ')} — restore from Show Deleted if needed.` : 'Nothing to delete.')
+    } catch (e) {
+      onError(e instanceof Error ? e.message : 'Could not delete.')
+    } finally { setBulkBusy(false) }
+  }
+
   return (
     <div className="module-card">
 
@@ -418,13 +461,34 @@ export default function ProductsPage({
           <button className="coa-btn-outline" style={{ flexShrink: 0 }} onClick={() => window.open('/sticker-print', '_blank', 'noopener,noreferrer')}>🏷 Print Stickers</button>
           {!showDeleted && <DataFileButton title="Products" sections={['productCategories', 'products']} canImport={canImport && canWrite}
             onImported={() => { onReload?.(); onReloadCategories?.() }} onSuccess={onSuccess} onError={onError}/>}
+          {bulkProdsOn && tenantedProds.length > 0 && (
+            <button className="coa-btn-outline prod-bulk-all" style={{ flexShrink: 0 }} onClick={() => openBulk('products', true)} title="Delete every product (Admins)"><Trash2 size={13}/> Delete all</button>
+          )}
           {canWrite && !showDeleted && <button className="coa-btn-primary" style={{ flexShrink: 0 }} onClick={openAdd}><Plus size={14}/> Add Product</button>}
         </div>
+
+        {bulkProdsOn && selProds.size > 0 && (
+          <div className="prod-bulk-bar" role="status">
+            <span><strong>{selProds.size}</strong> selected</span>
+            {selProds.size < sorted.length && (
+              <button type="button" className="prod-bulk-link" onClick={() => setSelProds(new Set(sorted.map(p => p.id)))}>Select all {sorted.length} matching</button>
+            )}
+            <button type="button" className="prod-bulk-link" onClick={() => setSelProds(new Set())}>Clear</button>
+            <button type="button" className="coa-btn-danger prod-bulk-del" onClick={() => openBulk('products', false)}><Trash2 size={13}/> Delete selected</button>
+          </div>
+        )}
 
         <div className="coa-table-wrap">
           <table className="coa-table">
             <thead>
               <tr>
+                {bulkProdsOn && (
+                  <th className="prod-check-col">
+                    <input type="checkbox" className="prod-check" aria-label="Select all on this page" checked={allPageProds}
+                      ref={el => { if (el) el.indeterminate = !allPageProds && pageProdIds.some(id => selProds.has(id)) }}
+                      onChange={() => setSelProds(prev => { const n = new Set(prev); for (const id of pageProdIds) { if (allPageProds) n.delete(id); else n.add(id) } return n })}/>
+                  </th>
+                )}
                 <SortTh col="name"          label="Code · Name"  sort={prodSort} onSort={onProdSort} style={{ width: '24%' }}/>
                 <SortTh col="type"          label="Type"          sort={prodSort} onSort={onProdSort} style={{ width: '10%' }}/>
                 <th style={{ width: '12%' }}>Category</th>
@@ -440,7 +504,7 @@ export default function ProductsPage({
             </thead>
             <tbody>
               {paged.length === 0 && (
-                <tr><td colSpan={canWrite ? 11 : 10} className="coa-empty-row">
+                <tr><td colSpan={(canWrite ? 11 : 10) + (bulkProdsOn ? 1 : 0)} className="coa-empty-row">
                   {showDeleted ? 'No deleted products.' : 'No products found. Click "Add Product" to create one.'}
                 </td></tr>
               )}
@@ -451,7 +515,13 @@ export default function ProductsPage({
                   <tr key={p.id}
                     style={{ cursor: isDeleted ? 'default' : 'pointer', opacity: isDeleted ? 0.65 : 1, background: isDeleted ? '#fff5f5' : undefined }}
                     onClick={() => !isDeleted && setShowDetail(p)}
+                    className={selProds.has(p.id) ? 'prod-row-selected' : undefined}
                   >
+                    {bulkProdsOn && (
+                      <td className="prod-check-col" onClick={e => e.stopPropagation()}>
+                        <input type="checkbox" className="prod-check" aria-label={`Select ${p.name}`} checked={selProds.has(p.id)} onChange={() => setSelProds(prev => toggleIn(prev, p.id))}/>
+                      </td>
+                    )}
                     <td>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.1rem' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
@@ -568,13 +638,34 @@ export default function ProductsPage({
               onChange={e => { setCatSearch(e.target.value); setCatPage(1) }}/>
           </div>
           <ShowDeletedToggle on={false} onToggle={() => setShowDeletedCats(true)} noun="categories"/>
+          {bulkCatsOn && (
+            <button className="coa-btn-outline prod-bulk-all" style={{ flexShrink: 0 }} onClick={() => openBulk('categories', true)} title="Delete every category (Admins)"><Trash2 size={13}/> Delete all</button>
+          )}
           {canWrite && <button className="coa-btn-primary" style={{ flexShrink: 0 }} onClick={openAddCat}><Plus size={14}/> Add Category</button>}
         </div>
+
+        {bulkCatsOn && selCats.size > 0 && (
+          <div className="prod-bulk-bar" role="status">
+            <span><strong>{selCats.size}</strong> selected</span>
+            {selCats.size < sortedCats.length && (
+              <button type="button" className="prod-bulk-link" onClick={() => setSelCats(new Set(sortedCats.map(c => c.id)))}>Select all {sortedCats.length}</button>
+            )}
+            <button type="button" className="prod-bulk-link" onClick={() => setSelCats(new Set())}>Clear</button>
+            <button type="button" className="coa-btn-danger prod-bulk-del" onClick={() => openBulk('categories', false)}><Trash2 size={13}/> Delete selected</button>
+          </div>
+        )}
 
         <div className="coa-table-wrap">
           <table className="coa-table">
             <thead>
               <tr>
+                {bulkCatsOn && (
+                  <th className="prod-check-col">
+                    <input type="checkbox" className="prod-check" aria-label="Select all on this page" checked={allPageCats}
+                      ref={el => { if (el) el.indeterminate = !allPageCats && pageCatIds.some(id => selCats.has(id)) }}
+                      onChange={() => setSelCats(prev => { const n = new Set(prev); for (const id of pageCatIds) { if (allPageCats) n.delete(id); else n.add(id) } return n })}/>
+                  </th>
+                )}
                 <SortTh col="name"  label="Category Name" sort={catSort} onSort={onCatSort} style={{ width: '35%' }}/>
                 <th style={{ width: '12%' }}>Color</th>
                 <SortTh col="count" label="Products"       sort={catSort} onSort={onCatSort} style={{ width: '15%' }} align="right"/>
@@ -583,12 +674,17 @@ export default function ProductsPage({
             </thead>
             <tbody>
               {catPaged.length === 0 && (
-                <tr><td colSpan={canWrite ? 4 : 3} className="coa-empty-row">No categories found. Click "Add Category" to create one.</td></tr>
+                <tr><td colSpan={(canWrite ? 4 : 3) + (bulkCatsOn ? 1 : 0)} className="coa-empty-row">No categories found. Click "Add Category" to create one.</td></tr>
               )}
               {catPaged.map(c => {
                 const count = c.count
                 return (
-                  <tr key={c.id}>
+                  <tr key={c.id} className={selCats.has(c.id) ? 'prod-row-selected' : undefined}>
+                    {bulkCatsOn && (
+                      <td className="prod-check-col">
+                        <input type="checkbox" className="prod-check" aria-label={`Select ${c.name}`} checked={selCats.has(c.id)} onChange={() => setSelCats(prev => toggleIn(prev, c.id))}/>
+                      </td>
+                    )}
                     <td>
                       <span className="prod-cat-badge" style={{ background: c.color + '1a', color: c.color }}>
                         <span className="prod-cat-badge-dot" style={{ background: c.color }}/>{c.name}
@@ -881,6 +977,58 @@ export default function ProductsPage({
               </div>
               <div className="coa-modal-body">{catFormBody}</div>
               <div className="coa-modal-footer">{catFormFooter}</div>
+            </div>
+          </div>
+        )
+      })()}
+
+      {/* Bulk delete confirm (Admins) */}
+      {bulk && (() => {
+        const isProds = bulk.kind === 'products'
+        const noun = isProds ? (bulkCount === 1 ? 'product' : 'products') : (bulkCount === 1 ? 'category' : 'categories')
+        const ready = !bulkBusy && bulkCount > 0 && (!bulk.all || bulkTyped.trim().toUpperCase() === 'DELETE')
+        return (
+          <div className="coa-modal-overlay">
+            <div className="coa-modal" style={{ width: 'min(480px,95vw)' }} role="dialog" aria-modal="true" onClick={e => e.stopPropagation()}>
+              <div className="coa-modal-header">
+                <span>{bulk.all ? `Delete all ${isProds ? 'products' : 'categories'}` : `Delete ${bulkCount} ${noun}`}</span>
+                <button className="coa-modal-close" onClick={() => setBulk(null)} disabled={bulkBusy}><X size={16}/></button>
+              </div>
+              <div className="coa-modal-body prod-bulk-body">
+                <p><strong>{bulkCount}</strong> {noun} will be deleted{bulk.all ? ' — every one in this organisation' : ''}.</p>
+                <ul>
+                  <li>They move to <b>Show Deleted</b> and can be restored.</li>
+                  <li>Invoices, purchases and stock history that used them stay as they are.</li>
+                  {isProds
+                    ? <li>Uploading your product file again (<b>Import / Export</b>) brings products back by their code, updated from the file.</li>
+                    : <li>Products in a deleted category show as uncategorised until it is restored or uploaded again.</li>}
+                </ul>
+                {isProds && bulk.all && tenantedCats.length > 0 && (
+                  <label className="prod-bulk-opt">
+                    <input type="checkbox" checked={bulkAlso} onChange={e => setBulkAlso(e.target.checked)}/>
+                    Also delete all {tenantedCats.length} categor{tenantedCats.length === 1 ? 'y' : 'ies'}
+                  </label>
+                )}
+                {!isProds && bulkCatProducts > 0 && (
+                  <label className="prod-bulk-opt">
+                    <input type="checkbox" checked={bulkAlso} onChange={e => setBulkAlso(e.target.checked)}/>
+                    Also delete the {bulkCatProducts} product{bulkCatProducts === 1 ? '' : 's'} in {bulk.all || bulk.ids.length > 1 ? 'these categories' : 'this category'}
+                  </label>
+                )}
+                {bulk.all && (
+                  <label className="prod-bulk-type">
+                    <span>Type <b>DELETE</b> to confirm</span>
+                    <input className="coa-input" value={bulkTyped} onChange={e => setBulkTyped(e.target.value)} autoFocus placeholder="DELETE"
+                      onKeyDown={e => { if (e.key === 'Enter' && ready) void runBulk() }}/>
+                  </label>
+                )}
+              </div>
+              <div className="coa-modal-footer">
+                <button className="coa-btn-outline" onClick={() => setBulk(null)} disabled={bulkBusy}>Cancel</button>
+                <button className="coa-btn-danger" disabled={!ready} onClick={() => void runBulk()} style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                  <Trash2 size={13}/> {bulkBusy ? 'Deleting…' : `Delete ${bulkCount} ${noun}`}
+                </button>
+              </div>
             </div>
           </div>
         )

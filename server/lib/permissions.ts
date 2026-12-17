@@ -12,7 +12,7 @@
  */
 import type { Request, Response, NextFunction } from 'express'
 import pool from '../db.js'
-import { CATALOG, ALL_PAGES, PAGE_BY_KEY, MODULE_BY_KEY, API_PREFIXES, PAGE_BY_DOCTYPE, EVENT_DEFS, type PageDef, PAGE_SPLITS, SPLITS_MARK } from './permissionCatalog.js'
+import { CATALOG, ALL_PAGES, PAGE_BY_KEY, MODULE_BY_KEY, API_PREFIXES, PAGE_BY_DOCTYPE, EVENT_DEFS, type PageDef, SPLITS_MARK, splitsVersion, splitsAfter } from './permissionCatalog.js'
 
 export const FIXED_ROLES = ['Super Admin', 'Admin', 'Finance Manager', 'Branch Accountant', 'Auditor']
 /** Roles never limited by permissions */
@@ -21,7 +21,10 @@ export const UNLIMITED_ROLES = ['Super Admin', 'Admin']
 export const STAFF_ROLES = ['Finance Manager', 'Branch Accountant', 'Auditor']
 
 /** Lists other screens look things up in (a sales form needs the customers) — readable by every role */
-const LOOKUP_READS = ['/api/customers', '/api/vendors', '/api/products', '/api/coa']
+// Warehouse places too: picked on GRNs, adjustments and transfers, and each level shows its parent
+// (zones → location …). Adding / changing them stays with the role's Warehouse pages.
+const LOOKUP_READS = ['/api/customers', '/api/vendors', '/api/products', '/api/coa',
+  '/api/inventory/locations', '/api/inventory/zones', '/api/inventory/aisles', '/api/inventory/racks', '/api/inventory/bins']
 
 const PERM_RE = /^([a-z]+\.[a-zA-Z]+)\.([a-z]+)$/
 const MODULE_PERM_RE = /^([a-z-]+)\.([a-z]+)$/
@@ -48,7 +51,7 @@ export function grantsOf(perms: string[]): { grants: Grants; eventBased: boolean
     }
   }
   // Roles saved before a page was split: the old page's events carry over to the new pages
-  for (const [old, parts] of perms.includes(SPLITS_MARK) ? [] : Object.entries(PAGE_SPLITS)) {
+  for (const [old, parts] of splitsAfter(splitsVersion(perms))) {
     const had = perms.filter(p => p.startsWith(`${old}.`)).map(p => p.slice(old.length + 1))
     if (!had.length || parts.some(part => perms.some(p => p.startsWith(`${part}.`)))) continue
     for (const part of parts) for (const ev of had) if (PAGE_BY_KEY.get(part)?.events.includes(ev)) add(part, ev)
@@ -56,8 +59,9 @@ export function grantsOf(perms: string[]): { grants: Grants; eventBased: boolean
   if (!eventBased) {
     // Older roles: <area>:read → view (and print / export), <area>:write → every event
     for (const mod of CATALOG) {
-      const read = mod.legacy.some(l => perms.includes(`${l}:read`))
-      const write = mod.legacy.some(l => perms.includes(`${l}:write`))
+      const areas = [...mod.legacy, ...(mod.older ?? [])]
+      const read = areas.some(l => perms.includes(`${l}:read`))
+      const write = areas.some(l => perms.includes(`${l}:write`))
       if (!read && !write) continue
       for (const page of mod.pages) {
         for (const e of page.events) if (write || e === 'view' || e === 'print' || e === 'export') add(page.key, e)
@@ -198,7 +202,8 @@ export function customRolePasses(req: Request, roles: string[]): boolean {
 /** The catalog for the editor: modules the organisation has, their pages and events */
 export function catalogFor(enabledModules: Set<string>) {
   return CATALOG.filter(m => enabledModules.has(m.key)).map(m => ({
-    key: m.key, label: m.label, group: m.group, legacy: m.legacy,
+    // older areas too, so the editor shows what a role saved before the module had its own pages has
+    key: m.key, label: m.label, group: m.group, legacy: [...m.legacy, ...(m.older ?? [])],
     pages: m.pages.map(p => ({ key: p.key, label: p.label, events: p.events.map(e => EVENT_DEFS[e]) })),
   }))
 }

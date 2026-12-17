@@ -58,6 +58,35 @@ router.put('/', requireRole('Super Admin', 'Admin', 'Finance Manager'), async (r
   res.json(toCamel(rows[0]))
 })
 
+/**
+ * PUT /api/config/gst-rates — GST → Rate Slabs: [{ id, label, rate, isDefault }]. Stored on their own,
+ * so saving slabs never overwrites other settings. Exactly one slab is the default.
+ */
+router.put('/gst-rates', requireRole('Super Admin', 'Admin', 'Finance Manager'), async (req, res) => {
+  const tenantId = req.user!.tenantId
+  const input = (req.body as { rates?: unknown })?.rates
+  if (!Array.isArray(input) || input.length > 50) { res.status(400).json({ error: 'Send the list of rate slabs (up to 50).' }); return }
+  const rates: { id: string; label: string; rate: number; isDefault: boolean }[] = []
+  for (const r of input as Record<string, unknown>[]) {
+    const label = String(r?.label ?? '').trim().slice(0, 60)
+    const rate = Number(r?.rate)
+    if (!label) { res.status(400).json({ error: 'Every slab needs a name.' }); return }
+    if (!Number.isFinite(rate) || rate < 0 || rate > 100) { res.status(400).json({ error: `"${label}": the rate must be between 0 and 100.` }); return }
+    const id = String(r?.id ?? '').trim().slice(0, 40) || Math.random().toString(36).slice(2, 10)
+    if (rates.some(x => x.id === id)) { res.status(400).json({ error: 'Two slabs have the same id.' }); return }
+    rates.push({ id, label, rate: Math.round(rate * 1000) / 1000, isDefault: r?.isDefault === true })
+  }
+  // One default: the first marked, else the first slab
+  const def = rates.findIndex(r => r.isDefault)
+  rates.forEach((r, i) => { r.isDefault = i === (def >= 0 ? def : 0) })
+  const { rows } = await pool.query(
+    `INSERT INTO system_config (tenant_id, gst_rates) VALUES ($1, $2::jsonb)
+     ON CONFLICT (tenant_id) DO UPDATE SET gst_rates = EXCLUDED.gst_rates, updated_at = NOW()
+     RETURNING gst_rates`,
+    [tenantId, JSON.stringify(rates)])
+  res.json(rows[0].gst_rates)
+})
+
 /** GET /api/config/localization */
 router.get('/localization', async (req, res) => {
   const tenantId = req.user!.tenantId

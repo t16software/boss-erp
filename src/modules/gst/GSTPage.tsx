@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react'
 import {
-  Download, FileText, Search, CalendarDays, X, Tag, ChevronLeft, ChevronRight,
-  Plus, Trash2, Star, BadgePercent, Truck, AlertCircle,
+  Download, FileText, Search, CalendarDays, X, ChevronLeft, ChevronRight,
+  Plus, Trash2, BadgePercent, Truck, AlertCircle,
 } from 'lucide-react'
 import type { SystemConfig, GstRate } from '../../types'
 import type { Product } from '../../types/trade'
@@ -13,9 +13,9 @@ import {
   type ApiInvoiceForGst, type EwayBillPayload,
 } from '../../services/gst.service'
 import { localToday, fromMax, clampFrom, clampTo, thisMonth, fromMonthMax, clampMonthFrom, clampMonthTo } from '../../services/dates'
-import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import { usePageSize, RowsSelect, usePagedRows } from '../shared/tableUtils'
 import { csvCell } from '../../services/csv'
+import GstRateSlabs from './GstRateSlabs'
 
 export type GstTab = 'settings' | 'report' | 'gstr1' | 'gstr2' | 'hsn' | 'slabs' | 'gstr3b' | 'itc' | 'ewb'
 
@@ -68,13 +68,12 @@ export default function GSTPage({ activeTab, sysConfig, onConfigChange, canWrite
   return (
     <div className="coa-page">
       {activeTab === 'settings' && <GstSettings sysConfig={sysConfig} onConfigChange={onConfigChange} canWrite={canWrite} />}
-      {activeTab === 'slabs'    && <GstRateManager
+      {activeTab === 'slabs'    && <GstRateSlabs
         rates={sysConfig.gstRates ?? DEFAULT_GST_SLABS}
         canWrite={canWrite}
         onSave={async (rates) => {
-          const updated = { ...sysConfig, gstRates: rates }
-          await api.put('/config', updated)
-          onConfigChange(updated)
+          const saved = await api.put<GstRate[]>('/config/gst-rates', { rates })
+          onConfigChange({ ...sysConfig, gstRates: saved })
         }}
       />}
       {activeTab === 'report'   && <GstReport gstEnabled={sysConfig.gstEnabled} />}
@@ -85,170 +84,6 @@ export default function GSTPage({ activeTab, sysConfig, onConfigChange, canWrite
       {activeTab === 'hsn'      && <HsnRates products={products} onProductsUpdate={onProductsUpdate ?? (() => {})} tenantId={tenantId} canWrite={canWrite} gstRates={sysConfig.gstRates ?? DEFAULT_GST_SLABS} />}
       {activeTab === 'ewb'      && <EwayBill sysConfig={sysConfig} canWrite={canWrite} />}
     </div>
-  )
-}
-
-/* ─── GST Rate Manager ──────────────────────────────────────────────────── */
-function nanoid() { return Math.random().toString(36).slice(2, 10) }
-
-function GstRateManager({ rates, onSave, canWrite }: {
-  rates: GstRate[]
-  onSave: (rates: GstRate[]) => Promise<void>
-  canWrite: boolean
-}) {
-  const [list, setList] = useState<GstRate[]>(rates)
-  const [saving, setSaving] = useState(false)
-  const [saved, setSaved] = useState(false)
-  const [newLabel, setNewLabel] = useState('')
-  const [newRate, setNewRate] = useState<number | ''>(18)
-  const rateFe = useFieldErrors({ newLabel, newRate })
-
-  useEffect(() => { setList(rates) }, [rates])
-
-  const handleAdd = () => {
-    const label = newLabel.trim()
-    if (!rateFe.validate({
-      newLabel: !label ? 'Enter a label.' : list.some(r => r.label.toLowerCase() === label.toLowerCase()) && `"${label}" already exists.`,
-      newRate:  newRate === '' ? 'Enter the rate.' : (newRate < 0 || newRate > 100) && 'Rate must be between 0 and 100.',
-    }) || newRate === '') return
-    setList(prev => [...prev, { id: nanoid(), label, rate: Number(newRate), isDefault: prev.length === 0 }])
-    setNewLabel(''); setNewRate(18)
-  }
-
-  const handleDelete = (id: string) => setList(prev => prev.filter(r => r.id !== id))
-
-  const handleToggleDefault = (id: string) =>
-    setList(prev => prev.map(r => ({ ...r, isDefault: r.id === id })))
-
-  const handleChangeLabel = (id: string, label: string) =>
-    setList(prev => prev.map(r => r.id === id ? { ...r, label } : r))
-
-  const handleChangeRate = (id: string, rate: number) =>
-    setList(prev => prev.map(r => r.id === id ? { ...r, rate } : r))
-
-  const handleSave = async () => {
-    setSaving(true)
-    await onSave(list)
-    setSaving(false); setSaved(true); setTimeout(() => setSaved(false), 2000)
-  }
-
-  const { paged: pagedRates, pager: pagerRates } = usePagedRows(list, 'GST rate')
-
-  return (
-    <section className="settings-section">
-      {/* Header */}
-      <div className="settings-section-header">
-        <Tag size={14} style={{ color: 'var(--bp)' }} />
-        <span>GST Rate Slabs</span>
-        <span style={{ fontSize: '0.72rem', color: '#94a3b8', fontWeight: 400 }}>— used in product create / edit forms</span>
-        {canWrite && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginLeft: 'auto' }}>
-            {saved && <span style={{ fontSize: '0.75rem', color: '#16a34a' }}>✓ Saved</span>}
-            <button className="coa-btn-primary" style={{ fontSize: '0.78rem', padding: '0.25rem 0.75rem' }}
-              disabled={saving} onClick={handleSave}>
-              {saving ? 'Saving…' : 'Save Rates'}
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* Rate table */}
-      <div className="coa-table-wrap">
-        <table className="coa-table">
-          <thead>
-            <tr>
-              <th>Label</th>
-              <th style={{ width: 120 }}>Rate</th>
-              <th style={{ width: 60, textAlign: 'center' }}>Default</th>
-              {canWrite && <th style={{ width: 60, textAlign: 'center' }}>Remove</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {list.length === 0 && (
-              <tr><td colSpan={canWrite ? 4 : 3} className="coa-empty-row">No rates configured. Add one below.</td></tr>
-            )}
-            {pagedRates.map(r => (
-              <tr key={r.id}>
-                <td>
-                  {canWrite ? (
-                    <input maxLength={255} className="coa-input"
-                      style={{ fontSize: '0.8rem', padding: '0.2rem 0.5rem' }}
-                      value={r.label}
-                      onChange={e => handleChangeLabel(r.id, e.target.value)} />
-                  ) : (
-                    <span style={{ fontSize: '0.82rem', color: '#1e293b' }}>{r.label}</span>
-                  )}
-                </td>
-                <td>
-                  {canWrite ? (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                      <input className="coa-input"
-                        style={{ fontSize: '0.8rem', padding: '0.2rem 0.4rem', width: '100%' }}
-                        type="number" min={0} max={100} value={r.rate}
-                        onChange={e => handleChangeRate(r.id, Number(e.target.value))} />
-                      <span style={{ fontSize: '0.75rem', color: '#64748b', flexShrink: 0 }}>%</span>
-                    </div>
-                  ) : (
-                    <span style={{ fontSize: '0.82rem', color: '#475569', fontWeight: 600 }}>{r.rate}%</span>
-                  )}
-                </td>
-                <td style={{ textAlign: 'center' }}>
-                  <button
-                    title={r.isDefault ? 'Default rate' : 'Set as default'}
-                    style={{ background: 'none', border: 'none', cursor: canWrite ? 'pointer' : 'default',
-                      color: r.isDefault ? '#f59e0b' : '#cbd5e1', padding: '0.2rem', borderRadius: 4 }}
-                    onClick={() => canWrite && handleToggleDefault(r.id)}>
-                    <Star size={14} fill={r.isDefault ? 'currentColor' : 'none'} />
-                  </button>
-                </td>
-                {canWrite && (
-                  <td style={{ textAlign: 'center' }}>
-                    <button
-                      title="Remove rate"
-                      style={{ background: 'none', border: 'none', cursor: 'pointer',
-                        color: '#ef4444', padding: '0.2rem', borderRadius: 4 }}
-                      onClick={() => handleDelete(r.id)}>
-                      <Trash2 size={14} />
-                    </button>
-                  </td>
-                )}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {pagerRates}
-
-      {/* Add new rate */}
-      {canWrite && (
-        <div className="coa-toolbar">
-          <input maxLength={255} className={rateFe.cls('newLabel', 'coa-input')}
-            style={{ flex: '1 1 150px', fontSize: '0.8rem', padding: '0.25rem 0.5rem' }}
-            placeholder="Label (e.g. Standard)"
-            value={newLabel} onChange={e => setNewLabel(e.target.value)}
-            onKeyDown={e => e.key === 'Enter' && handleAdd()} />
-          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-            <input className={rateFe.cls('newRate', 'coa-input')}
-              style={{ width: 70, fontSize: '0.8rem', padding: '0.25rem 0.4rem' }}
-              type="number" min={0} max={100} placeholder="%"
-              value={newRate} onChange={e => setNewRate(e.target.value === '' ? '' : Number(e.target.value))}
-              onKeyDown={e => e.key === 'Enter' && handleAdd()} />
-            <span style={{ fontSize: '0.75rem', color: '#64748b', flexShrink: 0 }}>%</span>
-          </div>
-          <button className="coa-btn-primary"
-            style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: '0.78rem', whiteSpace: 'nowrap' }}
-            onClick={handleAdd}>
-            <Plus size={13} /> Add Rate
-          </button>
-        </div>
-      )}
-      {canWrite && (
-        <>
-          <FieldError msg={rateFe.errors.newLabel}/>
-          <FieldError msg={rateFe.errors.newRate}/>
-        </>
-      )}
-    </section>
   )
 }
 

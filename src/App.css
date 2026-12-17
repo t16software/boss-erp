@@ -11967,3 +11967,25 @@ button.coa-btn-edit:hover:not(:disabled) { background: #f1f5f9; border-color: #9
 .coa-modal-header .coa-form-title { color: #fff; }
 /* headings in a header: no default margins (every header the same height) */
 .coa-modal-header :is(h1, h2, h3, h4, h5, h6) { margin: 0; }
+
+/* Products / categories: bulk select & delete (Admins) */
+.prod-check-col { width: 36px; text-align: center; padding-left: 0.6rem !important; padding-right: 0.2rem !important; }
+.prod-check { width: 16px; height: 16px; cursor: pointer; accent-color: var(--bp, #2563eb); vertical-align: middle; }
+.coa-table tr.prod-row-selected td { background: var(--bp-tint, #eef2ff); }
+.prod-bulk-bar {
+  display: flex; align-items: center; gap: 0.4rem 0.9rem; flex-wrap: wrap;
+  margin: 0 0 0.5rem; padding: 0.5rem 0.6rem 0.5rem 0.85rem; border-radius: 10px;
+  background: var(--bp-tint, #eef2ff); border: 1px solid var(--bp-mid, #c7d2fe); color: #1e293b; font-size: 0.84rem;
+}
+.prod-bulk-link { background: none; border: 0; padding: 0; min-height: 0; color: var(--bp, #2563eb); font-weight: 600; font-size: 0.82rem; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.prod-bulk-link:hover { color: var(--bp-dark, #1d4ed8); background: none; }
+.prod-bulk-del { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; }
+.coa-page button.prod-bulk-all, button.prod-bulk-all { color: #dc2626; border-color: #fecaca; }
+button.prod-bulk-all:hover { background: #fef2f2; border-color: #fca5a5; color: #b91c1c; }
+.prod-bulk-body p { margin: 0 0 0.5rem; }
+.prod-bulk-body ul { margin: 0 0 0.75rem; padding-left: 1.1rem; color: #475569; font-size: 0.84rem; line-height: 1.55; }
+.prod-bulk-opt { display: flex; align-items: center; gap: 0.5rem; padding: 0.55rem 0.7rem; margin-bottom: 0.6rem; border: 1px solid #fecaca; background: #fef2f2; border-radius: 8px; font-size: 0.84rem; font-weight: 600; color: #991b1b; cursor: pointer; }
+.prod-bulk-opt input { width: 16px; height: 16px; accent-color: #dc2626; }
+.prod-bulk-type { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.82rem; color: #475569; }
+.prod-bulk-type .coa-input { width: 100%; letter-spacing: 0.08em; }
+@media (max-width: 600px) { .prod-bulk-del { margin-left: 0; width: 100%; justify-content: center; } }

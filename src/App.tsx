@@ -53,7 +53,7 @@ import {
 
 import type { ModuleKey, ModuleManifest, CoaAccount, LedgerEntry, Branch, AppUser, Tenant, Document, DocFolder, DocLinkedModule, Notification, SystemConfig, SalesOrder, Vendor, VendorGroupDef, Customer, CustomerGroupDef, Product, ProductCategory, PurchaseFlowData, SalesFlowData, InventoryData, PosOrder, PosConfig, PosCashSession, PosCounter, ExtensionConfig, Plan, RoleRecord } from './types'
 import { ROLE_PERMISSIONS, can } from './services/rbac'
-import { canDo, LEDGER_TAB_PAGE, GST_TAB_PAGE, INVENTORY_TAB_PAGE, REPORT_TAB_PAGE } from './services/rolePermissions'
+import { canDo, LEDGER_TAB_PAGE, GST_TAB_PAGE, INVENTORY_TAB_PAGE, REPORT_TAB_PAGE, WAREHOUSE_TAB_PAGE } from './services/rolePermissions'
 import { DEFAULT_CONFIG, DEFAULT_VENDOR_GROUPS, DEFAULT_CUSTOMER_GROUPS } from './services/store'
 import { api, apiInFlight, getToken, decodeJwt, onApiChange, clearSessionData, endSession, TOKEN_STORAGE_KEY } from './services/api'
 import { affectedBy, neededOn, ALL_SHARED, type SharedData } from './services/liveRefresh'
@@ -1185,6 +1185,8 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
     return MODULE_REGISTRY.reduce((acc, m) => {
       // Dashboard is a page of its own in Roles & Permissions (General → Dashboard)
       const hasPerm = m.key === 'dashboard' ? canDo(activeUser.role, userPermissions, 'dashboard.home')
+        // Warehouse: any of its pages (its own module in Roles & Permissions; older roles via Inventory)
+        : m.key === 'warehouse' ? Object.values(WAREHOUSE_TAB_PAGE).some(p => canDo(activeUser.role, userPermissions, p))
         : m.requiredPermission ? userPermissions.includes(m.requiredPermission) : true
       const globalEnabled = enabledModules[m.key]
       const tenantEnabled = tenantOverrides[m.key] ?? globalEnabled
@@ -1251,7 +1253,8 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
     first(GST_TAB_PAGE, gstTab, setGstTab)
     first(INVENTORY_TAB_PAGE, inventoryTab, setInventoryTab)
     first(REPORT_TAB_PAGE, reportTab, setReportTab)
-  }, [activeUser.role, userPermissions, ledgerTab, gstTab, inventoryTab, reportTab])
+    first(WAREHOUSE_TAB_PAGE, warehouseTab, setWarehouseTab)
+  }, [activeUser.role, userPermissions, ledgerTab, gstTab, inventoryTab, reportTab, warehouseTab])
   const effectiveModuleDef = MODULE_REGISTRY.find(m => m.key === effectiveModule) ?? MODULE_REGISTRY[0]
 
   // While POS is open: pick up shifts closed automatically (POS → Config → Shift & cash) or elsewhere
@@ -1680,6 +1683,7 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
                   onReloadCategories={reloadList('/products/categories', setProductCategories)}
                   canWrite={userCan('product:write')}
                   canImport={activeUser.role === 'Admin' || activeUser.role === 'Super Admin'}
+                  canBulkDelete={activeUser.role === 'Admin' || activeUser.role === 'Super Admin'}
                   tenantId={activeUser.tenantId}
                   onError={msg => addToast('error', msg)}
                   onSuccess={msg => addToast('success', msg)}
@@ -1712,14 +1716,14 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
           )}/>
 
           <Route path="/warehouse" element={(
-            !userCan('inventory:read')
+            !moduleAccess.warehouse
               ? <div className="module-card"><p className="notice">No permission to view warehouse.</p></div>
               : <WarehousePage
                   data={inventoryData}
                   onDirectUpdate={setInventoryData}
                   activeTab={warehouseTab}
                   onTabChange={setWarehouseTab}
-                  canWrite={userCan('inventory:write')}
+                  canWrite   // add / edit / delete: per tab, by the role (WarehousePage)
                   tenantId={activeUser.tenantId}
                   onError={msg => addToast('error', msg)}
                   onSuccess={msg => addToast('success', msg)}

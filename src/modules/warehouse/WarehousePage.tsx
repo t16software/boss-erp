@@ -28,6 +28,7 @@ import ActivityLogViewer from '../shared/ActivityLogViewer'
 import { logActivity, buildSummary } from '../../services/activity-log'
 import { useTableSort, applySortFilter, SortTh, usePageSize, RowsSelect } from '../shared/tableUtils'
 import { useFieldErrors, FieldError } from '../shared/fieldErrors'
+import { usePageAccess, WAREHOUSE_TAB_PAGE } from '../../services/rolePermissions'
 
 type LocType = StockLocation['type']
 const LOC_TYPES: LocType[] = ['Warehouse', 'Store', 'Godown', 'Transit']
@@ -82,6 +83,11 @@ export default function WarehousePage({ data, onDirectUpdate, canWrite, tenantId
   const [pageSize, setPageSize] = usePageSize()
   const tab = activeTab
   const setTab = (t: WHTab) => onTabChange?.(t)
+  // Roles & Permissions: each tab is a page (Warehouse → Locations, Zones, …) with its own add / edit / delete
+  const canPage = usePageAccess()
+  const tabPage = WAREHOUSE_TAB_PAGE[tab]
+  const canCreate = canWrite && canPage(tabPage, 'create'), canEdit = canWrite && canPage(tabPage, 'edit'), canDelete = canWrite && canPage(tabPage, 'delete')
+  const canAct = canEdit || canDelete
   const [search, setSearch] = useState('')
   const [filterA, setFilterA] = useState('')
   const [filterB, setFilterB] = useState('')
@@ -365,7 +371,7 @@ export default function WarehousePage({ data, onDirectUpdate, canWrite, tenantId
               Create your first location (Warehouse, Store, Godown or Transit) to start managing zones, aisles, racks and bins.
             </p>
           </div>
-          {canWrite && (
+          {canCreate && (
             <button
               className="coa-btn-primary"
               style={{ display: 'flex', alignItems: 'center', gap: 7 }}
@@ -388,13 +394,15 @@ export default function WarehousePage({ data, onDirectUpdate, canWrite, tenantId
               {tab === 'zones' ? 'Zones' : tab === 'aisles' ? 'Aisles' : tab === 'racks' ? 'Racks' : 'Bins'} require at least one warehouse location to be created first.
             </p>
           </div>
-          <button
-            className="coa-btn-secondary"
-            style={{ display: 'flex', alignItems: 'center', gap: 7 }}
-            onClick={() => switchTab('locations')}
-          >
-            <MapPin size={15}/> Go to Locations
-          </button>
+          {canPage(WAREHOUSE_TAB_PAGE.locations) && (
+            <button
+              className="coa-btn-secondary"
+              style={{ display: 'flex', alignItems: 'center', gap: 7 }}
+              onClick={() => switchTab('locations')}
+            >
+              <MapPin size={15}/> Go to Locations
+            </button>
+          )}
         </div>
       )}
 
@@ -409,7 +417,7 @@ export default function WarehousePage({ data, onDirectUpdate, canWrite, tenantId
         {tab === 'racks' && <select className="coa-filter-select" value={filterB} onChange={e => setFilterB(e.target.value)}><option value="">All Aisles</option>{data.aisles.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}
         {tab === 'bins' && <select className="coa-filter-select" value={filterB} onChange={e => setFilterB(e.target.value)}><option value="">All Racks</option>{data.racks.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</select>}
         <select className="coa-filter-select" value={statusFilter} onChange={e => setStatusFilter(e.target.value)}><option value="">All Status</option><option value="Active">Active</option><option value="Inactive">Inactive</option></select>
-        {canWrite && <button className="coa-btn-primary" onClick={openCreate} style={{ display:'flex', alignItems:'center', gap:'0.35rem', flexShrink:0 }}><Plus size={14}/>{tab === 'locations' ? 'Add Location' : tab === 'zones' ? 'Add Zone' : tab === 'aisles' ? 'Add Aisle' : tab === 'racks' ? 'Add Rack' : 'Add Bin'}</button>}
+        {canCreate && <button className="coa-btn-primary" onClick={openCreate} style={{ display:'flex', alignItems:'center', gap:'0.35rem', flexShrink:0 }}><Plus size={14}/>{tab === 'locations' ? 'Add Location' : tab === 'zones' ? 'Add Zone' : tab === 'aisles' ? 'Add Aisle' : tab === 'racks' ? 'Add Rack' : 'Add Bin'}</button>}
       </div>}
 
       {data.locations.length > 0 && tab === 'locations' && (
@@ -425,10 +433,10 @@ export default function WarehousePage({ data, onDirectUpdate, canWrite, tenantId
             <th style={{ textAlign:'right' }}>Bins</th>
             <th style={{ textAlign:'right' }}>Movements</th>
             <SortTh col="status" label="Status"  sort={locSort} onSort={onLocSort}/>
-            {canWrite && <th style={{ textAlign:'center' }}>Actions</th>}
+            {canAct && <th style={{ textAlign:'center' }}>Actions</th>}
           </tr></thead>
           <tbody>
-            {pagedLocs.length === 0 && <tr><td colSpan={canWrite ? 11 : 10} className="coa-empty-row">{emptyHint(data.locations.length, 'No locations yet — click "Add Location" to create one.')}</td></tr>}
+            {pagedLocs.length === 0 && <tr><td colSpan={canAct ? 11 : 10} className="coa-empty-row">{emptyHint(data.locations.length, 'No locations yet — click "Add Location" to create one.')}</td></tr>}
             {pagedLocs.map(loc => {
               const locZoneIds = data.zones.filter(z => z.locationId === loc.id).map(z => z.id)
               const locAisleIds = data.aisles.filter(a => locZoneIds.includes(a.zoneId)).map(a => a.id)
@@ -450,7 +458,7 @@ export default function WarehousePage({ data, onDirectUpdate, canWrite, tenantId
                 <td style={{ textAlign:'right' }} onClick={e => e.stopPropagation()}>{nBins > 0 ? <button onClick={() => jumpToTabByLoc('bins', loc.id)} style={{ background:'none', border:'none', cursor:'pointer', color:'#4f46e5', fontWeight:600, fontSize:'0.82rem', padding:0 }}>{nBins}</button> : <span style={{ color:'#94a3b8', fontSize:'0.82rem' }}>0</span>}</td>
                 <td style={{ textAlign:'right', fontSize:'0.82rem', color:'#475569' }}>{data.movements.filter(m => m.fromLocationId === loc.id || m.toLocationId === loc.id).length}</td>
                 <td><StatusBadge active={loc.status === 'Active'}/></td>
-                {canWrite && <td className="coa-actions" style={{ justifyContent:'center' }} onClick={e => e.stopPropagation()}><button className="coa-btn-edit" style={{ color:'#7c3aed' }} onClick={() => setLogItem({ id: loc.id, code: loc.code })} title="Activity Log"><Clock size={13}/></button><button className="coa-btn-edit" onClick={() => openEdit(loc as unknown as Record<string, unknown>)}><Pencil size={13}/></button><button className="coa-btn-edit" style={{ color:'#dc2626' }} onClick={() => setDeleteId(loc.id)}><Trash2 size={13}/></button></td>}
+                {canAct && <td className="coa-actions" style={{ justifyContent:'center' }} onClick={e => e.stopPropagation()}><button className="coa-btn-edit" style={{ color:'#7c3aed' }} onClick={() => setLogItem({ id: loc.id, code: loc.code })} title="Activity Log"><Clock size={13}/></button>{canEdit && <button className="coa-btn-edit" onClick={() => openEdit(loc as unknown as Record<string, unknown>)}><Pencil size={13}/></button>}{canDelete && <button className="coa-btn-edit" style={{ color:'#dc2626' }} onClick={() => setDeleteId(loc.id)}><Trash2 size={13}/></button>}</td>}
               </tr>
             )})}
           </tbody>
@@ -466,10 +474,10 @@ export default function WarehousePage({ data, onDirectUpdate, canWrite, tenantId
             <th>Location</th><th>Description</th>
             <th style={{ textAlign:'right' }}>Aisles</th>
             <SortTh col="status"   label="Status"    sort={zoneSort} onSort={onZoneSort}/>
-            {canWrite && <th style={{ textAlign:'center' }}>Actions</th>}
+            {canAct && <th style={{ textAlign:'center' }}>Actions</th>}
           </tr></thead>
           <tbody>
-            {pagedZones.length === 0 && <tr><td colSpan={canWrite ? 8 : 7} className="coa-empty-row">{emptyHint(data.zones.length, 'No zones yet — add a location first.')}</td></tr>}
+            {pagedZones.length === 0 && <tr><td colSpan={canAct ? 8 : 7} className="coa-empty-row">{emptyHint(data.zones.length, 'No zones yet — add a location first.')}</td></tr>}
             {pagedZones.map(z => { const c = ZONE_COLORS[z.zoneType]; const isSelected = selectedId === z.id; return (
               <tr key={z.id} style={{ cursor:'pointer', background: isSelected ? 'var(--bp-tint)' : undefined, outline: isSelected ? '1px solid var(--bp-light)' : undefined, outlineOffset:'-1px' }} onClick={() => setSelectedId(isSelected ? null : z.id)}>
                 <td style={{ borderLeft: isSelected ? '3px solid var(--bp)' : '3px solid transparent' }}><span className="coa-code">{z.code}</span></td>
@@ -479,7 +487,7 @@ export default function WarehousePage({ data, onDirectUpdate, canWrite, tenantId
                 <td style={{ color:'#64748b', fontSize:'0.82rem', maxWidth:180, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{z.description || '—'}</td>
                 <td style={{ textAlign:'right' }} onClick={e => e.stopPropagation()}>{(() => { const n = data.aisles.filter(a => a.zoneId === z.id).length; return n > 0 ? <button onClick={() => jumpToTab('aisles', z.id)} style={{ background:'none', border:'none', cursor:'pointer', color:'#4f46e5', fontWeight:600, fontSize:'0.82rem', padding:0 }}>{n}</button> : <span style={{ color:'#94a3b8', fontSize:'0.82rem' }}>0</span> })()}</td>
                 <td><StatusBadge active={z.status === 'Active'}/></td>
-                {canWrite && <td className="coa-actions" style={{ justifyContent:'center' }} onClick={e => e.stopPropagation()}><button className="coa-btn-edit" style={{ color:'#7c3aed' }} onClick={() => setLogItem({ id: z.id, code: z.code })} title="Activity Log"><Clock size={13}/></button><button className="coa-btn-edit" onClick={() => openEdit(z as unknown as Record<string, unknown>)}><Pencil size={13}/></button><button className="coa-btn-edit" style={{ color:'#dc2626' }} onClick={() => setDeleteId(z.id)}><Trash2 size={13}/></button></td>}
+                {canAct && <td className="coa-actions" style={{ justifyContent:'center' }} onClick={e => e.stopPropagation()}><button className="coa-btn-edit" style={{ color:'#7c3aed' }} onClick={() => setLogItem({ id: z.id, code: z.code })} title="Activity Log"><Clock size={13}/></button>{canEdit && <button className="coa-btn-edit" onClick={() => openEdit(z as unknown as Record<string, unknown>)}><Pencil size={13}/></button>}{canDelete && <button className="coa-btn-edit" style={{ color:'#dc2626' }} onClick={() => setDeleteId(z.id)}><Trash2 size={13}/></button>}</td>}
               </tr>
             )})}
           </tbody>
@@ -495,10 +503,10 @@ export default function WarehousePage({ data, onDirectUpdate, canWrite, tenantId
             <th>Zone</th><th>Location</th>
             <th style={{ textAlign:'right' }}>Racks</th>
             <SortTh col="status"    label="Status"     sort={aisleSort} onSort={onAisleSort}/>
-            {canWrite && <th style={{ textAlign:'center' }}>Actions</th>}
+            {canAct && <th style={{ textAlign:'center' }}>Actions</th>}
           </tr></thead>
           <tbody>
-            {pagedAisles.length === 0 && <tr><td colSpan={canWrite ? 8 : 7} className="coa-empty-row">{emptyHint(data.aisles.length, 'No aisles yet — create zones first.')}</td></tr>}
+            {pagedAisles.length === 0 && <tr><td colSpan={canAct ? 8 : 7} className="coa-empty-row">{emptyHint(data.aisles.length, 'No aisles yet — create zones first.')}</td></tr>}
             {pagedAisles.map(a => { const zone = zoneMap.get(a.zoneId); const isSelected = selectedId === a.id; return (
               <tr key={a.id} style={{ cursor:'pointer', background: isSelected ? 'var(--bp-tint)' : undefined, outline: isSelected ? '1px solid var(--bp-light)' : undefined, outlineOffset:'-1px' }} onClick={() => setSelectedId(isSelected ? null : a.id)}>
                 <td style={{ borderLeft: isSelected ? '3px solid var(--bp)' : '3px solid transparent' }}><span className="coa-code">{a.code}</span></td>
@@ -508,7 +516,7 @@ export default function WarehousePage({ data, onDirectUpdate, canWrite, tenantId
                 <td style={{ color:'#94a3b8', fontSize:'0.78rem' }}>{zone ? (locMap.get(zone.locationId)?.name ?? '—') : '—'}</td>
                 <td style={{ textAlign:'right' }} onClick={e => e.stopPropagation()}>{(() => { const n = data.racks.filter(r => r.aisleId === a.id).length; return n > 0 ? <button onClick={() => jumpToTab('racks', a.id)} style={{ background:'none', border:'none', cursor:'pointer', color:'#4f46e5', fontWeight:600, fontSize:'0.82rem', padding:0 }}>{n}</button> : <span style={{ color:'#94a3b8', fontSize:'0.82rem' }}>0</span> })()}</td>
                 <td><StatusBadge active={a.status === 'Active'}/></td>
-                {canWrite && <td className="coa-actions" style={{ justifyContent:'center' }} onClick={e => e.stopPropagation()}><button className="coa-btn-edit" style={{ color:'#7c3aed' }} onClick={() => setLogItem({ id: a.id, code: a.code })} title="Activity Log"><Clock size={13}/></button><button className="coa-btn-edit" onClick={() => openEdit(a as unknown as Record<string, unknown>)}><Pencil size={13}/></button><button className="coa-btn-edit" style={{ color:'#dc2626' }} onClick={() => setDeleteId(a.id)}><Trash2 size={13}/></button></td>}
+                {canAct && <td className="coa-actions" style={{ justifyContent:'center' }} onClick={e => e.stopPropagation()}><button className="coa-btn-edit" style={{ color:'#7c3aed' }} onClick={() => setLogItem({ id: a.id, code: a.code })} title="Activity Log"><Clock size={13}/></button>{canEdit && <button className="coa-btn-edit" onClick={() => openEdit(a as unknown as Record<string, unknown>)}><Pencil size={13}/></button>}{canDelete && <button className="coa-btn-edit" style={{ color:'#dc2626' }} onClick={() => setDeleteId(a.id)}><Trash2 size={13}/></button>}</td>}
               </tr>
             )})}
           </tbody>
@@ -524,10 +532,10 @@ export default function WarehousePage({ data, onDirectUpdate, canWrite, tenantId
             <th style={{ textAlign:'right' }}>Shelf Levels</th>
             <th style={{ textAlign:'right' }}>Bins</th>
             <SortTh col="status" label="Status"       sort={rackSort} onSort={onRackSort}/>
-            {canWrite && <th style={{ textAlign:'center' }}>Actions</th>}
+            {canAct && <th style={{ textAlign:'center' }}>Actions</th>}
           </tr></thead>
           <tbody>
-            {pagedRacks.length === 0 && <tr><td colSpan={canWrite ? 8 : 7} className="coa-empty-row">{emptyHint(data.racks.length, 'No racks yet — create aisles first.')}</td></tr>}
+            {pagedRacks.length === 0 && <tr><td colSpan={canAct ? 8 : 7} className="coa-empty-row">{emptyHint(data.racks.length, 'No racks yet — create aisles first.')}</td></tr>}
             {pagedRacks.map(r => { const aisle = aisleMap.get(r.aisleId); const isSelected = selectedId === r.id; return (
               <tr key={r.id} style={{ cursor:'pointer', background: isSelected ? 'var(--bp-tint)' : undefined, outline: isSelected ? '1px solid var(--bp-light)' : undefined, outlineOffset:'-1px' }} onClick={() => setSelectedId(isSelected ? null : r.id)}>
                 <td style={{ borderLeft: isSelected ? '3px solid var(--bp)' : '3px solid transparent' }}><span className="coa-code">{r.code}</span></td>
@@ -537,7 +545,7 @@ export default function WarehousePage({ data, onDirectUpdate, canWrite, tenantId
                 <td style={{ textAlign:'right', fontSize:'0.82rem', color:'#475569' }}>{r.levels}</td>
                 <td style={{ textAlign:'right' }} onClick={e => e.stopPropagation()}>{(() => { const n = data.bins.filter(b => b.rackId === r.id).length; return n > 0 ? <button onClick={() => jumpToTab('bins', r.id)} style={{ background:'none', border:'none', cursor:'pointer', color:'#4f46e5', fontWeight:600, fontSize:'0.82rem', padding:0 }}>{n}</button> : <span style={{ color:'#94a3b8', fontSize:'0.82rem' }}>0</span> })()}</td>
                 <td><StatusBadge active={r.status === 'Active'}/></td>
-                {canWrite && <td className="coa-actions" style={{ justifyContent:'center' }} onClick={e => e.stopPropagation()}><button className="coa-btn-edit" style={{ color:'#7c3aed' }} onClick={() => setLogItem({ id: r.id, code: r.code })} title="Activity Log"><Clock size={13}/></button><button className="coa-btn-edit" onClick={() => openEdit(r as unknown as Record<string, unknown>)}><Pencil size={13}/></button><button className="coa-btn-edit" style={{ color:'#dc2626' }} onClick={() => setDeleteId(r.id)}><Trash2 size={13}/></button></td>}
+                {canAct && <td className="coa-actions" style={{ justifyContent:'center' }} onClick={e => e.stopPropagation()}><button className="coa-btn-edit" style={{ color:'#7c3aed' }} onClick={() => setLogItem({ id: r.id, code: r.code })} title="Activity Log"><Clock size={13}/></button>{canEdit && <button className="coa-btn-edit" onClick={() => openEdit(r as unknown as Record<string, unknown>)}><Pencil size={13}/></button>}{canDelete && <button className="coa-btn-edit" style={{ color:'#dc2626' }} onClick={() => setDeleteId(r.id)}><Trash2 size={13}/></button>}</td>}
               </tr>
             )})}
           </tbody>
@@ -552,10 +560,10 @@ export default function WarehousePage({ data, onDirectUpdate, canWrite, tenantId
             <th>Rack</th><th>Aisle</th><th>Zone</th>
             <th style={{ textAlign:'right' }}>Capacity</th>
             <SortTh col="status" label="Status"       sort={binSort} onSort={onBinSort}/>
-            {canWrite && <th style={{ textAlign:'center' }}>Actions</th>}
+            {canAct && <th style={{ textAlign:'center' }}>Actions</th>}
           </tr></thead>
           <tbody>
-            {pagedBins.length === 0 && <tr><td colSpan={canWrite ? 8 : 7} className="coa-empty-row">{emptyHint(data.bins.length, 'No bins yet — create racks first.')}</td></tr>}
+            {pagedBins.length === 0 && <tr><td colSpan={canAct ? 8 : 7} className="coa-empty-row">{emptyHint(data.bins.length, 'No bins yet — create racks first.')}</td></tr>}
             {pagedBins.map(b => { const rack = rackMap.get(b.rackId); const aisle = rack ? aisleMap.get(rack.aisleId) : undefined; const zone = aisle ? zoneMap.get(aisle.zoneId) : undefined; const isSelected = selectedId === b.id; return (
               <tr key={b.id} style={{ cursor:'pointer', background: isSelected ? 'var(--bp-tint)' : undefined, outline: isSelected ? '1px solid var(--bp-light)' : undefined, outlineOffset:'-1px' }} onClick={() => setSelectedId(isSelected ? null : b.id)}>
                 <td style={{ borderLeft: isSelected ? '3px solid var(--bp)' : '3px solid transparent' }}><span className="coa-code">{b.code}</span></td>
@@ -565,7 +573,7 @@ export default function WarehousePage({ data, onDirectUpdate, canWrite, tenantId
                 <td style={{ color:'#94a3b8', fontSize:'0.78rem' }}>{zone?.name ?? '—'}</td>
                 <td style={{ textAlign:'right', fontSize:'0.82rem', color:'#475569' }}>{b.capacity > 0 ? b.capacity : '—'}</td>
                 <td><StatusBadge active={b.status === 'Active'}/></td>
-                {canWrite && <td className="coa-actions" style={{ justifyContent:'center' }} onClick={e => e.stopPropagation()}><button className="coa-btn-edit" style={{ color:'#7c3aed' }} onClick={() => setLogItem({ id: b.id, code: b.code })} title="Activity Log"><Clock size={13}/></button><button className="coa-btn-edit" onClick={() => openEdit(b as unknown as Record<string, unknown>)}><Pencil size={13}/></button><button className="coa-btn-edit" style={{ color:'#dc2626' }} onClick={() => setDeleteId(b.id)}><Trash2 size={13}/></button></td>}
+                {canAct && <td className="coa-actions" style={{ justifyContent:'center' }} onClick={e => e.stopPropagation()}><button className="coa-btn-edit" style={{ color:'#7c3aed' }} onClick={() => setLogItem({ id: b.id, code: b.code })} title="Activity Log"><Clock size={13}/></button>{canEdit && <button className="coa-btn-edit" onClick={() => openEdit(b as unknown as Record<string, unknown>)}><Pencil size={13}/></button>}{canDelete && <button className="coa-btn-edit" style={{ color:'#dc2626' }} onClick={() => setDeleteId(b.id)}><Trash2 size={13}/></button>}</td>}
               </tr>
             )})}
           </tbody>

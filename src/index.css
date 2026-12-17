@@ -43,3 +43,18 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .err-boundary pre { white-space: pre-wrap; word-break: break-word; background: #f8fafc; padding: 8px; border-radius: 6px; }
 
 .err-boundary.err-boundary--page { min-height: var(--list-table-min, 320px); background: transparent; padding: 16px 0; }
+
+/* Pull down to refresh (installed app only — services/pullToRefresh.ts) */
+.ptr-indicator {
+  position: fixed; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 6px); z-index: 10000;
+  width: 40px; height: 40px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: #fff; color: #94a3b8; box-shadow: 0 2px 10px rgba(15, 23, 42, 0.18);
+  transform: translate(-50%, -48px); opacity: 0; pointer-events: none;
+}
+.ptr-indicator.ptr-ready, .ptr-indicator.ptr-spinning { color: var(--bp, #2563eb); }
+.ptr-indicator.ptr-spinning svg { animation: ptr-spin 0.7s linear infinite; }
+@keyframes ptr-spin { to { transform: rotate(360deg); } }
+@media (prefers-color-scheme: dark) {
+  .ptr-indicator { background: #1e293b; color: #64748b; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5); }
+}

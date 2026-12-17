@@ -50,20 +50,32 @@ const PERM_RE = /^([a-z]+\.[a-zA-Z]+)\.([a-z]+)$/
  * since carry SPLITS_MARK — their pages are exactly what they hold. Dashboard and Quick Access were open
  * to everyone before they could be set per role, so older roles keep them too.
  */
-export const SPLITS_MARK = 'meta.splits.done'
 const PAGE_SPLITS: Record<string, string[]> = {
   'reports.all': ['reports.sales', 'reports.purchases', 'reports.inventory', 'reports.finance', 'reports.customers', 'reports.vendors', 'reports.gst'],
   'ledgers.journal': ['ledgers.gl', 'ledgers.soa'],
   'gst.returns': ['gst.ewb', 'gst.setup'],
   'inventory.stock': ['inventory.valuation'],
+  'inventory.locations': ['warehouse.locations', 'warehouse.zones', 'warehouse.aisles', 'warehouse.racks', 'warehouse.bins'],
 }
+/**
+ * Marks of the splits a saved role already has (newest first): a role saved with a mark holds exactly its
+ * pages for the splits up to then, and only later splits carry over. 1 = reports / GST / ledgers / stock valuation,
+ * 2 = Warehouse as its own module.
+ */
+export const SPLITS_MARK = 'meta.splits.v2'
+const SPLIT_MARKS: [string, number][] = [['meta.splits.v2', 2], ['meta.splits.done', 1]]
+/** Which mark first includes each split (unlisted = 1) */
+const SPLIT_SINCE: Record<string, number> = { 'inventory.locations': 2 }
+const splitsVersion = (perms: readonly string[]) => SPLIT_MARKS.find(([m]) => perms.includes(m))?.[1] ?? 0
+const splitsAfter = (version: number) => Object.entries(PAGE_SPLITS).filter(([old]) => (SPLIT_SINCE[old] ?? 1) > version)
 const OPEN_BEFORE = ['dashboard.home.view', 'quick.invoice.view', 'quick.quotation.view', 'quick.letter.view', 'quick.grn.view']
 
 /** A role's permissions with what it had before pages were split / made settable (unchanged for roles saved since) */
 export function withSplits(perms: readonly string[]): string[] {
-  if (perms.includes(SPLITS_MARK) || !perms.some(p => PERM_RE.test(p))) return [...perms]
-  const out = new Set([...perms, ...OPEN_BEFORE])
-  for (const [old, parts] of Object.entries(PAGE_SPLITS)) {
+  const version = splitsVersion(perms)
+  if (version >= 2 || !perms.some(p => PERM_RE.test(p))) return [...perms]
+  const out = new Set([...perms, ...(version ? [] : OPEN_BEFORE)])
+  for (const [old, parts] of splitsAfter(version)) {
     const had = perms.filter(p => p.startsWith(`${old}.`)).map(p => p.slice(old.length + 1))
     if (!had.length || parts.some(part => perms.some(p => p.startsWith(`${part}.`)))) continue
     for (const part of parts) for (const ev of had) out.add(`${part}.${ev}`)
@@ -132,7 +144,7 @@ export const TEMPLATES: { key: string; label: string; hint: string; rules: Rule[
     ['purchases.grn', 'read'], ['purchases.invoice', 'read'], ['products', 'read'], ['inventory.stock', 'read'],
   ] },
   { key: 'stores', label: 'Stores / inventory', hint: 'Receives goods, adjusts and moves stock, issues material', rules: [
-    ['inventory', 'full'], ['purchases.grn', ['view', 'create', 'edit', 'approve', 'print']], ['products', 'semi'],
+    ['inventory', 'full'], ['warehouse', 'full'], ['purchases.grn', ['view', 'create', 'edit', 'approve', 'print']], ['products', 'semi'],
     ['sales.delivery', ['view', 'print']], ['mrp.workOrder', ['view', 'issue']],
   ] },
   { key: 'accounts', label: 'Accounts', hint: 'Invoices, payments, notes, ledgers, GST and reports', rules: [
@@ -180,6 +192,8 @@ const PAGE_LEGACY: Record<string, string[]> = {
   ecommerce: ['ecommerce'], whatsapp: ['whatsapp'], chatbot: ['chatbot'],
   projects: ['projects'], maintenance: ['maintenance'], budget: ['budget'], recruitment: ['recruitment'],
   helpdesk: ['helpdesk'], surveys: ['surveys'],
+  // Warehouse had no area of its own: older roles reached it with Inventory
+  warehouse: ['warehouse', 'inventory'],
 }
 
 /** May this user do `event` on `page`? (Admins always; older roles by their module read / write) */
@@ -209,6 +223,9 @@ export const REPORT_TAB_PAGE: Record<string, string> = {
 export const GST_TAB_PAGE: Record<string, string> = {
   settings: 'gst.setup', slabs: 'gst.setup', ewb: 'gst.ewb',
   report: 'gst.returns', gstr1: 'gst.returns', gstr2: 'gst.returns', gstr3b: 'gst.returns', itc: 'gst.returns', hsn: 'gst.returns',
+}
+export const WAREHOUSE_TAB_PAGE: Record<string, string> = {
+  locations: 'warehouse.locations', zones: 'warehouse.zones', aisles: 'warehouse.aisles', racks: 'warehouse.racks', bins: 'warehouse.bins',
 }
 export const LEDGER_TAB_PAGE: Record<string, string> = { journal: 'ledgers.journal', gl: 'ledgers.gl', soa: 'ledgers.soa' }
 export const INVENTORY_TAB_PAGE: Record<string, string> = {
