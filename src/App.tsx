@@ -399,6 +399,9 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
 
   // Derive active module from URL path (e.g. /coa → 'coa')
   const SHELL_ROUTES: ModuleKey[] = ['workspace', 'website', 'plan-upgrade']
+  // Where the app opens: phones and tablets on the Workspace (big tiles, fits the screen),
+  // computers on the Dashboard. Either can still be opened from the top bar.
+  const homePath = useMemo(() => window.matchMedia('(max-width: 1024px), (pointer: coarse) and (max-width: 1366px)').matches ? '/workspace' : '/dashboard', [])
   const pathKey = location.pathname.replace(/^\//, '') as ModuleKey
   const activeModule: ModuleKey = MODULE_REGISTRY.some(m => m.key === pathKey) || SHELL_ROUTES.includes(pathKey) ? pathKey : 'dashboard'
 
@@ -1460,14 +1463,14 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
       <main className="page-content">
           <Suspense fallback={<PageSkeleton variant={skeletonVariant(effectiveModule)} />}>
           {(dataLoading && !(effectiveModule === 'extensions' && menuReady)) || sidebarMoving ? <PageSkeleton variant={skeletonVariant(effectiveModule)} /> : <>
-          {/* A module this user / organisation can't use (switched off, no permission, not available) → dashboard */}
+          {/* A module this user / organisation can't use (switched off, no permission, not available) → the home page */}
           {/* Keyed by path: every page change replays the enter animation */}
           <div className="page-anim" key={location.pathname}>
           {/* A crash inside one page stays inside the page area; changing page remounts (resets) it */}
           <ErrorBoundary inPage>
-          {activeModule !== effectiveModule ? <Navigate to="/dashboard" replace/> : <Routes>
-          <Route path="/" element={<Navigate to="/dashboard" replace/>}/>
-          <Route path="*" element={<Navigate to="/dashboard" replace/>}/>
+          {activeModule !== effectiveModule ? <Navigate to={homePath} replace/> : <Routes>
+          <Route path="/" element={<Navigate to={homePath} replace/>}/>
+          <Route path="*" element={<Navigate to={homePath} replace/>}/>
           <Route path="/dashboard" element={(
             <DashboardPage
               salesOrders={salesOrders}

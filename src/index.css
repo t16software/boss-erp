@@ -6,6 +6,24 @@ html, body {
   height: 100%;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  /* The page never moves sideways (wide tables scroll inside their own box); clip keeps sticky headers working */
+  overflow-x: hidden;
+  overflow-x: clip;
+  overscroll-behavior-x: none;
+}
+/* Fields use the app's font (browsers give text areas a typewriter font of their own) */
+button, input, select, textarea { font-family: inherit; }
+/* Phones keep the text size we set (no automatic enlarging after rotating) */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+
+/* Phones and tablets zoom into any field whose text is under 16px — and stay zoomed after leaving it.
+   Fields are 16px on touch screens so the page never zooms (services/viewportFit.ts resets it if it does). */
+@media (max-width: 1024px) and (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
 }
 
 #root {

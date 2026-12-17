@@ -8,12 +8,16 @@ import App from './App.tsx'
 import { ErrorBoundary } from './modules/shared/ErrorBoundary'
 import { installErrorReporting } from './services/errorReporter'
 import { installStaleBuildRecovery } from './services/staleBuild'
+import { installViewportFit } from './services/viewportFit'
 
 // After a deploy, a page still on the old version reloads itself instead of failing to load code
 installStaleBuildRecovery()
 
 // Browser errors go to the platform error log (Super Admin → Error Log)
 installErrorReporting()
+
+// Phones: the page fits the screen again after a form (no zoom left behind, no sideways shift)
+installViewportFit()
 
 // The signed-in organisation's theme, language and wording — before anything is drawn
 bootLook()
