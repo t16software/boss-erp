@@ -331,9 +331,11 @@ export default function POSPage({
   const selectedCustName = tenantCustomers.find(c => c.id === selectedCustomerId)?.name ?? ''
 
   const filteredProducts = useMemo(() => {
-    const q = searchQ.toLowerCase()
+    // Code, name and description; every word typed must appear (in any order), e.g. "tyre 155"
+    const words = searchQ.toLowerCase().split(/\s+/).filter(Boolean)
     return tenantProducts.filter(p => {
-      const matchQ   = !q || p.name.toLowerCase().includes(q) || p.code.toLowerCase().includes(q)
+      const text     = `${p.code} ${p.name} ${p.description ?? ''}`.toLowerCase()
+      const matchQ   = words.every(w => text.includes(w))
       const matchCat = activeCat === null || p.categoryId === activeCat
       const shown    = !settings.hideOutOfStock || p.type === 'Service' || p.stockQty > 0
       return matchQ && matchCat && shown
@@ -673,7 +675,7 @@ export default function POSPage({
                 <input maxLength={100}
                   ref={searchRef}
                   className="pos-search-input"
-                  placeholder="Search or scan barcode — Enter to quick-add (F2)"
+                  placeholder="Search code, name, description or scan — Enter to quick-add (F2)"
                   value={searchQ}
                   onChange={e => setSearchQ(e.target.value)}
                   onKeyDown={handleSearchKeyDown}
