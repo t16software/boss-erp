@@ -150,6 +150,33 @@ export function deleteBin(data: InventoryData, id: number): ServiceResult<Invent
 }
 
 // ─── Stock Movements ──────────────────────────────────────────────────────────
+/** Movement types that add stock — every other type takes it out (mirrors server/routes/inventory.ts) */
+const STOCK_IN_TYPES = new Set<string>(['Purchase Receipt', 'Opening Stock', 'Adjustment In', 'Transfer In', 'Production In', 'Sales Return'])
+/** +1 when the movement adds stock, −1 when it takes stock out */
+export const movementSign = (type: string) => (STOCK_IN_TYPES.has(type) ? 1 : -1)
+
+export type StockLedgerRow = StockMovement & { inQty: number; outQty: number; balance: number }
+
+/**
+ * A product's movements as a stock ledger: oldest first, with the quantity in / out and the
+ * running balance after each one. `drift` is the stock the product shows that the movements don't
+ * explain (0 when they add up).
+ */
+export function stockLedger(movements: StockMovement[], productId: number, currentStock: number) {
+  let balance = 0
+  const rows: StockLedgerRow[] = movements
+    .filter(m => m.productId === productId)
+    .sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id)
+    .map(m => {
+      const signed = movementSign(m.type) * Number(m.qty)
+      balance += signed
+      return { ...m, inQty: signed > 0 ? signed : 0, outQty: signed < 0 ? -signed : 0, balance }
+    })
+  const totalIn  = rows.reduce((s, r) => s + r.inQty, 0)
+  const totalOut = rows.reduce((s, r) => s + r.outQty, 0)
+  return { rows, totalIn, totalOut, drift: Math.round((currentStock - balance) * 1000) / 1000 }
+}
+
 export function addMovement(
   data: InventoryData,
   payload: Omit<StockMovement, 'id' | 'movNo'>,
@@ -217,14 +244,15 @@ export function computeValuation(
       const stockQty = p.stockQty
       const avgCost  = p.purchasePrice
       const totalValue = stockQty * avgCost
-      // COGS: sum all Sales Delivery movements for this product
-      const soldMovements = movements.filter(
-        m => m.productId === p.id && m.type === 'Sales Delivery',
-      )
-      const unitsSold  = soldMovements.reduce((s, m) => s + m.qty, 0)
-      const cogsAmount = soldMovements.reduce((s, m) => s + m.totalCost, 0)
+      // Units sold and their cost: deliveries less what customers returned (credit notes)
+      let unitsSold = 0, cogsAmount = 0
+      for (const m of movements) {
+        if (m.productId !== p.id) continue
+        if (m.type === 'Sales Delivery') { unitsSold += m.qty; cogsAmount += m.totalCost }
+        else if (m.type === 'Sales Return') { unitsSold -= m.qty; cogsAmount -= m.totalCost }
+      }
       let status: InventoryValuationRow['status'] = 'OK'
-      if (stockQty === 0) status = 'Out of Stock'
+      if (stockQty <= 0) status = 'Out of Stock'
       else if (stockQty <= p.reorderLevel) status = 'Low Stock'
       return {
         productId: p.id,

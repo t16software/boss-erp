@@ -1,15 +1,26 @@
 import { Router } from 'express'
+import type { PoolClient } from 'pg'
 import pool from '../db.js'
-import { authenticate } from '../middleware/auth.js'
+import { authenticate, requireRole } from '../middleware/auth.js'
 import { toCamel } from '../lib/transform.js'
-import { RuleError, nextDocNo, todayStr } from '../lib/sales-rules.js'
+import { RuleError, nextDocNo } from '../lib/sales-rules.js'
 import { insertSalesInvoice, cancelPosInvoice } from './sales-flow.js'
-import { notifyPosSession, posMailPlan, sessionBills, summarise, type SessionRow } from '../lib/posSession.js'
+import { notifyPosSession, posMailPlan, sessionBills, summarise, paymentsOf, type SessionRow } from '../lib/posSession.js'
 import { checkPosDiscounts } from '../lib/discountPolicy.js'
 import { cleanPosSettings, loadPosSettings } from '../lib/posSettings.js'
+import { tenantToday } from '../lib/tenantTime.js'
 
 const router = Router()
 router.use(authenticate)
+
+/**
+ * Who may sell, void and run shifts: every role but the read-only Auditor (custom roles by their
+ * POS permissions — lib/permissions.ts); POS setup: Admins and Finance Managers.
+ */
+const POS_ROLES = ['Super Admin', 'Admin', 'Finance Manager', 'Branch Accountant']
+const POS_SETUP_ROLES = ['Super Admin', 'Admin', 'Finance Manager']
+
+const r2 = (n: number) => Math.round(n * 100) / 100
 
 // Order rows with their line items (so the till's history and receipts survive a reload)
 const ORDER_SELECT = `
@@ -23,6 +34,11 @@ const presentOrder = (row: Record<string, unknown>) => {
   o.items = (Array.isArray(row.items) ? row.items : []).map(i => toCamel(i as Record<string, unknown>))
   o.change = o.changeAmt
   return o
+}
+
+const fetchOrder = async (db: Pick<PoolClient, 'query'>, where: string, params: unknown[]) => {
+  const { rows } = await db.query(`${ORDER_SELECT} WHERE ${where}`, params)
+  return rows[0] ? presentOrder(rows[0]) : null
 }
 
 /** GET /api/pos/orders */
@@ -43,117 +59,216 @@ router.get('/orders', async (req, res) => {
 
 /** GET /api/pos/orders/:id  (with items) */
 router.get('/orders/:id', async (req, res) => {
-  const { rows } = await pool.query(`${ORDER_SELECT} WHERE o.id = $1 AND o.tenant_id = $2`, [req.params.id, req.user!.tenantId])
-  if (!rows[0]) { res.status(404).json({ error: 'Not found' }); return }
-  res.json(presentOrder(rows[0]))
+  const order = await fetchOrder(pool, 'o.id = $1 AND o.tenant_id = $2', [req.params.id, req.user!.tenantId])
+  if (!order) { res.status(404).json({ error: 'Not found' }); return }
+  res.json(order)
 })
+
+type SaleLine = {
+  productId: number; productCode: string; productName: string; unit: string; qty: number; unitPrice: number
+  discountPct: number; taxPct: number; discountAmount: number; taxAmount: number; total: number
+}
+
+/**
+ * The bill as the server works it out: every line must be an active product of this organisation at
+ * its current price and GST rate (the register can't change prices), and the line / bill amounts are
+ * recomputed from those — so a tampered or out-of-date register can't sell at the wrong price.
+ */
+async function priceLines(client: PoolClient, tenantId: number, raw: Record<string, unknown>[]): Promise<SaleLine[]> {
+  if (raw.length === 0) throw new RuleError('The cart is empty.')
+  if (raw.length > 500) throw new RuleError('A bill can have up to 500 lines.')
+  const ids = raw.map((it, n) => {
+    const id = Number(it.productId)
+    if (!id) throw new RuleError(`Line ${n + 1}: product is missing.`)
+    return id
+  })
+  const { rows } = await client.query(
+    `SELECT id, code, name, unit, status, selling_price::float AS price, tax_pct::float AS tax FROM products
+      WHERE tenant_id = $1 AND id = ANY($2) AND deleted_at IS NULL`, [tenantId, ids])
+  const byId = new Map(rows.map(r => [Number(r.id), r]))
+  return raw.map((it, n) => {
+    const p = byId.get(ids[n])
+    const label = String(it.productName ?? `Line ${n + 1}`)
+    if (!p) throw new RuleError(`${label} is no longer in the product list — remove it from the cart.`)
+    if (p.status !== 'Active') throw new RuleError(`${p.name} is inactive and can't be sold — remove it from the cart.`)
+    const qty = Number(it.qty)
+    if (!(qty > 0) || qty > 1e6) throw new RuleError(`${p.name}: quantity must be more than zero.`)
+    const unitPrice = r2(Number(it.unitPrice))
+    const taxPct = Number(it.taxPct ?? 0)
+    if (Math.abs(unitPrice - r2(p.price)) > 0.005 || Math.abs(taxPct - Number(p.tax)) > 0.001) {
+      const err = new RuleError(`The price of ${p.name} has changed to ₹${r2(p.price).toFixed(2)}${Number(p.tax) ? ` + ${p.tax}% GST` : ''}. The register has been updated — check the total and charge again.`)
+      Object.assign(err, { code: 'PRICE_CHANGED' })
+      throw err
+    }
+    const discountPct = Number(it.discountPct ?? 0)
+    if (!(discountPct >= 0 && discountPct <= 100)) throw new RuleError(`${p.name}: discount must be between 0 and 100%.`)
+    const base = qty * unitPrice
+    const discountAmount = base * discountPct / 100
+    const taxAmount = (base - discountAmount) * taxPct / 100
+    return {
+      productId: p.id, productCode: p.code, productName: p.name, unit: p.unit ?? 'Nos', qty, unitPrice, discountPct, taxPct,
+      discountAmount: r2(discountAmount), taxAmount: r2(taxAmount), total: r2(base - discountAmount + taxAmount),
+    }
+  })
+}
+
+/** How the bill was paid: cash must cover what is not paid another way; change is worked out here */
+function settlePayment(order: Record<string, unknown>, grandTotal: number, takes: (m: unknown) => boolean, allowSplit: boolean) {
+  const method = String(order.paymentMethod ?? '')
+  if (!method) throw new RuleError('Payment method is required.')
+  if (!takes(method)) throw new RuleError(`${method} payments are turned off in POS → Config.`)
+  const split = /^\s*([A-Za-z ]+?)\s*:\s*[^\d-]*([\d,]+(?:\.\d+)?)/.exec(String(order.splitPayment ?? ''))
+  if (order.splitPayment && !split) throw new RuleError('The split payment is not readable — choose the second method and amount again.')
+  if (split) {
+    const amt = r2(Number(split[2].replace(/,/g, '')))
+    if (!allowSplit || !takes(split[1])) throw new RuleError('Split payments with this method are turned off in POS → Config.')
+    if (split[1] === method) throw new RuleError('Choose a different method for the second part of a split payment.')
+    if (!(amt > 0 && amt < grandTotal)) throw new RuleError('The split amount must be more than zero and less than the bill total.')
+    return { amountPaid: grandTotal, change: 0, splitPayment: `${split[1]}: ₹${amt.toFixed(2)}` }
+  }
+  if (method === 'Cash') {
+    const tendered = r2(Number(order.amountPaid ?? grandTotal))
+    if (!(tendered >= grandTotal - 0.005)) throw new RuleError(`Cash received (₹${tendered.toFixed(2)}) is less than the bill total (₹${grandTotal.toFixed(2)}).`)
+    return { amountPaid: tendered, change: r2(tendered - grandTotal), splitPayment: null }
+  }
+  return { amountPaid: grandTotal, change: 0, splitPayment: null }
+}
 
 /**
  * POST /api/pos/orders — checkout. In ONE transaction: the order, its lines and a Paid sales
- * invoice (stock out, sale + GST + receipt in the ledger). Number and time are set here.
+ * invoice (stock out, sale + GST + receipt in the ledger). Number, time, prices and totals are set here.
+ * `clientRef` (one per cart) makes a repeated request return the sale already booked.
  */
-router.post('/orders', async (req, res) => {
+router.post('/orders', requireRole(...POS_ROLES), async (req, res) => {
   const tenantId = req.user!.tenantId
+  const cashierId = req.user!.userId
   const { items, ...order } = req.body as Record<string, unknown> & { items?: Record<string, unknown>[] }
-  const lines = Array.isArray(items) ? items : []
-  if (lines.length === 0) throw new RuleError('The cart is empty.')
-  for (const [n, it] of lines.entries()) {
-    if (!it.productId || !String(it.productName ?? '').trim()) throw new RuleError(`Line ${n + 1}: product is missing.`)
-    if (!(Number(it.qty) > 0)) throw new RuleError(`Line ${n + 1} (${it.productName}): quantity must be more than zero.`)
-    if (!(Number(it.unitPrice) >= 0)) throw new RuleError(`Line ${n + 1} (${it.productName}): price can't be negative.`)
+  const clientRef = typeof order.clientRef === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(order.clientRef) ? order.clientRef : null
+
+  // Sent again (the reply to the first try was lost): hand back the sale already booked
+  if (clientRef) {
+    const done = await fetchOrder(pool, 'o.tenant_id = $1 AND o.client_ref = $2', [tenantId, clientRef])
+    if (done) { res.status(200).json(done); return }
   }
-  const grandTotal = Number(order.grandTotal)
-  if (!(grandTotal >= 0)) throw new RuleError('Order total is invalid.')
-  const lineSum = lines.reduce((s, it) => s + Number(it.total ?? 0), 0)
-  const orderDisc = Number(order.orderDiscountAmt ?? 0)
-  if (Math.abs(lineSum - orderDisc - grandTotal) > 1) throw new RuleError('Order total does not match its lines. Please re-open the cart and try again.')
-  if (!order.paymentMethod) throw new RuleError('Payment method is required.')
-  // POS → Config: only the payment methods the store takes; split only when it is allowed
+
   const settings = await loadPosSettings(tenantId)
   const takes = (m: unknown) => settings.paymentMethods.includes(String(m) as never)
-  if (!takes(order.paymentMethod)) throw new RuleError(`${String(order.paymentMethod)} payments are turned off in POS → Config.`)
-  const splitMethod = /^\s*([A-Za-z ]+?)\s*:/.exec(String(order.splitPayment ?? ''))?.[1]
-  if (splitMethod && (!settings.allowSplit || !takes(splitMethod))) throw new RuleError('Split payments with this method are turned off in POS → Config.')
-  // Discount policy (Business Control → Discounts): line discounts and the bill discount
-  await checkPosDiscounts(tenantId, lines, orderDisc, lineSum)
-
   const client = await pool.connect()
   try {
     await client.query('BEGIN')
+    const lines = await priceLines(client, tenantId, Array.isArray(items) ? items : [])
+    const lineSum = r2(lines.reduce((s, l) => s + l.total, 0))
+    const orderDisc = r2(Number(order.orderDiscountAmt ?? 0))
+    if (!(orderDisc >= 0 && orderDisc <= lineSum)) throw new RuleError('The bill discount must be between zero and the bill total.')
+    // Discount policy (Business Control → Discounts): line discounts and the bill discount
+    await checkPosDiscounts(tenantId, lines, orderDisc, lineSum)
+    const subtotal = r2(lines.reduce((s, l) => s + l.qty * l.unitPrice, 0))
+    const lineDisc = r2(lines.reduce((s, l) => s + l.discountAmount, 0))
+    const totalTax = r2(lines.reduce((s, l) => s + l.taxAmount, 0))
+    const grandTotal = r2(lineSum - orderDisc)
+    // The register showed this total — a different one means it is out of date
+    if (order.grandTotal !== undefined && Math.abs(Number(order.grandTotal) - grandTotal) > 0.05) {
+      throw new RuleError(`The bill total is ₹${grandTotal.toFixed(2)}, not ₹${Number(order.grandTotal).toFixed(2)} — check the cart and charge again.`)
+    }
+    const pay = settlePayment(order, grandTotal, takes, settings.allowSplit)
+
+    // Customer: one of this organisation's, and required when POS → Config asks for it
+    const customerId = Number(order.customerId) || null
+    let customerName = 'Walk-in Customer'
+    if (customerId) {
+      const { rows: [c] } = await client.query('SELECT name FROM customers WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL', [customerId, tenantId])
+      if (!c) throw new RuleError('The chosen customer no longer exists — pick another or sell as walk-in.')
+      customerName = c.name
+    } else {
+      const { rows: [cfg] } = await client.query('SELECT require_customer FROM pos_config WHERE tenant_id = $1', [tenantId])
+      if (cfg?.require_customer) throw new RuleError('Choose a customer for this sale (POS → Config requires one).')
+    }
+
+    // The shift whose drawer takes this bill: the cashier's own, else the counter's — none, no sale
+    const counterId = Number(order.counterId) || null
+    const { rows: [shift] } = await client.query(
+      `SELECT id FROM pos_cash_sessions WHERE tenant_id = $1 AND status = 'Open' AND (cashier_id = $2 OR ($3::int IS NOT NULL AND counter_id = $3))
+        ORDER BY (cashier_id = $2) DESC, opened_at DESC LIMIT 1`, [tenantId, cashierId, counterId])
+    if (!shift) throw new RuleError('No open shift for this register — open the cash drawer (Open Cash) before charging.')
+
     const orderNo = await nextDocNo(client, 'pos_orders', 'order_no', tenantId, null, 'POS-')
     // The sale's branch: the one asked for if it is an active branch, else the organisation's first active branch
     const { rows: br } = await client.query(
       `SELECT code FROM branches WHERE tenant_id = $1 AND status = 'Active' ORDER BY (code = $2) DESC, id LIMIT 1`,
       [tenantId, String(order.branchCode ?? '')])
     const branchCode: string = br[0]?.code ?? ''
-    // The cashier's open shift (register session) — its closing summary lists this bill
-    const cashierId = order.cashierId ?? req.user!.userId
-    const { rows: [shift] } = await client.query(
-      `SELECT id FROM pos_cash_sessions WHERE tenant_id = $1 AND cashier_id = $2 AND status = 'Open' ORDER BY opened_at DESC LIMIT 1`, [tenantId, cashierId])
     const { rows } = await client.query(
       `INSERT INTO pos_orders
         (tenant_id, order_no, date, customer_id, customer_name, cashier_id,
          subtotal, total_discount, total_tax, grand_total, order_discount_amt,
-         amount_paid, change_amt, payment_method, split_payment, status, branch_code, note, session_id)
-       VALUES ($1,$2,NOW(),$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'Paid',$15,$16,$17)
+         amount_paid, change_amt, payment_method, split_payment, status, branch_code, note, session_id, client_ref)
+       VALUES ($1,$2,NOW(),$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'Paid',$15,$16,$17,$18)
        RETURNING id`,
-      [tenantId, orderNo, order.customerId ?? null, order.customerName ?? 'Walk-in Customer',
-       order.cashierId ?? req.user!.userId, order.subtotal ?? 0, order.totalDiscount ?? 0, order.totalTax ?? 0, grandTotal,
-       orderDisc, order.amountPaid ?? grandTotal, order.change ?? 0, order.paymentMethod,
-       order.splitPayment ?? null, branchCode, order.note ?? null, shift?.id ?? null])
+      [tenantId, orderNo, customerId, customerName, cashierId, subtotal, r2(lineDisc + orderDisc), totalTax, grandTotal,
+       orderDisc, pay.amountPaid, pay.change, order.paymentMethod, pay.splitPayment,
+       branchCode, String(order.note ?? '').slice(0, 500) || null, shift.id, clientRef])
     const orderId = rows[0].id as number
-    for (const [i, it] of lines.entries()) {
+    for (const [i, l] of lines.entries()) {
       await client.query(
         `INSERT INTO pos_order_items
           (order_id, product_id, product_code, product_name, unit, qty, unit_price,
            discount_pct, tax_pct, discount_amount, tax_amount, total, sort_order)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
-        [orderId, it.productId, it.productCode ?? '', it.productName, it.unit ?? 'Nos', it.qty,
-         it.unitPrice, it.discountPct ?? 0, it.taxPct ?? 0, it.discountAmount ?? 0, it.taxAmount ?? 0, it.total ?? 0, i])
+        [orderId, l.productId, l.productCode, l.productName, l.unit, l.qty, l.unitPrice, l.discountPct, l.taxPct, l.discountAmount, l.taxAmount, l.total, i])
     }
 
-    // The sale itself: a Paid invoice numbered like the order (POS = paid on the spot)
-    const today = todayStr()
+    // The sale itself: a Paid invoice numbered like the order (POS = paid on the spot), dated in the organisation's time zone
+    const today = await tenantToday(client, tenantId)
     await insertSalesInvoice(client, tenantId, {
-      sinvNo: orderNo, posOrderId: orderId, dvId: null, customerId: order.customerId ?? null,
+      sinvNo: orderNo, posOrderId: orderId, dvId: null, customerId,
       branchCode, date: today, dueDate: today, status: 'Paid',
-      subtotal: order.subtotal ?? 0, totalDiscount: order.totalDiscount ?? 0, totalTax: order.totalTax ?? 0, grandTotal,
+      subtotal, totalDiscount: r2(lineDisc + orderDisc), totalTax, grandTotal,
       gstType: order.gstType === 'igst' ? 'igst' : 'cgst_sgst',
-      items: lines.map(it => ({
-        productId: it.productId, productName: it.productName, unit: it.unit ?? 'Nos', qty: Number(it.qty),
-        unitPrice: Number(it.unitPrice), discountPct: Number(it.discountPct ?? 0), taxPct: Number(it.taxPct ?? 0),
-        amount: Number(it.qty) * Number(it.unitPrice), discountAmount: Number(it.discountAmount ?? 0),
-        taxAmount: Number(it.taxAmount ?? 0), total: Number(it.total ?? 0),
-      })),
-      notes: `POS Order: ${orderNo}${order.customerName ? ` — ${order.customerName}` : ''}`,
+      items: lines.map(l => ({ ...l, amount: r2(l.qty * l.unitPrice) })),
+      notes: `POS Order: ${orderNo}${customerId ? ` — ${customerName}` : ''}`,
       updatedBy: req.user!.email,
     })
     await client.query('COMMIT')
-    const { rows: saved } = await pool.query(`${ORDER_SELECT} WHERE o.id = $1`, [orderId])
-    res.status(201).json(presentOrder(saved[0]))
+    res.status(201).json(await fetchOrder(pool, 'o.id = $1', [orderId]))
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {})
+    // The same cart sent twice at the same moment: the other request booked it — return that sale
+    if (clientRef && (err as { code?: string }).code === '23505') {
+      const done = await fetchOrder(pool, 'o.tenant_id = $1 AND o.client_ref = $2', [tenantId, clientRef])
+      if (done) { res.status(200).json(done); return }
+    }
     throw err
   } finally {
     client.release()
   }
 })
 
-/** PATCH /api/pos/orders/:id/void — void a sale: invoice cancelled, stock returned, ledger reversed */
-router.patch('/orders/:id/void', async (req, res) => {
+/**
+ * PATCH /api/pos/orders/:id/void — void a sale: invoice cancelled, stock returned, ledger reversed.
+ * A bill whose shift is closed and that took cash can't be voided: that cash was counted when the
+ * drawer closed, so giving it back would leave today's drawer short — record a return (credit note).
+ */
+router.patch('/orders/:id/void', requireRole(...POS_ROLES), async (req, res) => {
   const tenantId = req.user!.tenantId
   const client = await pool.connect()
   try {
     await client.query('BEGIN')
-    const { rows } = await client.query('SELECT status FROM pos_orders WHERE id = $1 AND tenant_id = $2 FOR UPDATE', [req.params.id, tenantId])
-    if (!rows[0]) { await client.query('ROLLBACK'); res.status(404).json({ error: 'Not found' }); return }
-    if (rows[0].status !== 'Void') {
+    const { rows } = await client.query(
+      `SELECT o.status, o.order_no, o.payment_method, o.split_payment, o.grand_total::float AS grand_total, s.status AS shift_status
+         FROM pos_orders o LEFT JOIN pos_cash_sessions s ON s.id = o.session_id
+        WHERE o.id = $1 AND o.tenant_id = $2 FOR UPDATE OF o`, [req.params.id, tenantId])
+    const o = rows[0]
+    if (!o) { await client.query('ROLLBACK'); res.status(404).json({ error: 'Not found' }); return }
+    if (o.status !== 'Void') {
+      const cash = paymentsOf(o).Cash ?? 0
+      if (o.shift_status && o.shift_status !== 'Open' && cash > 0) {
+        throw new RuleError(`${o.order_no}'s shift is closed and its cash was counted. Record the return as a credit note on the invoice instead of voiding.`)
+      }
       await cancelPosInvoice(client, tenantId, Number(req.params.id))
       await client.query(`UPDATE pos_orders SET status = 'Void' WHERE id = $1`, [req.params.id])
     }
     await client.query('COMMIT')
-    const { rows: saved } = await pool.query(`${ORDER_SELECT} WHERE o.id = $1`, [req.params.id])
-    res.json(presentOrder(saved[0]))
+    res.json(await fetchOrder(pool, 'o.id = $1', [req.params.id]))
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {})
     throw err
@@ -177,7 +292,7 @@ router.get('/config', async (req, res) => {
 })
 
 /** PUT /api/pos/config */
-router.put('/config', async (req, res) => {
+router.put('/config', requireRole(...POS_SETUP_ROLES), async (req, res) => {
   const tenantId = req.user!.tenantId
   const b = req.body
   const counters = Array.isArray(b.counters) ? JSON.stringify(b.counters) : '[]'
@@ -213,25 +328,40 @@ router.get('/sessions', async (req, res) => {
   res.json(rows.map(toCamel))
 })
 
-/** POST /api/pos/sessions */
-router.post('/sessions', async (req, res) => {
+/** POST /api/pos/sessions — open a shift for the signed-in cashier */
+router.post('/sessions', requireRole(...POS_ROLES), async (req, res) => {
   const tenantId = req.user!.tenantId
-  const b = req.body
-  // One open shift per counter (or per cashier when there are no counters)
-  const { rows: [busy] } = await pool.query(
-    `SELECT id, cashier_name, counter_name FROM pos_cash_sessions
-      WHERE tenant_id = $1 AND status = 'Open' AND (CASE WHEN $2::int IS NULL THEN cashier_id = $3::int ELSE counter_id = $2::int END) LIMIT 1`,
-    [tenantId, b.counterId ?? null, b.cashierId ?? null])
-  if (busy) throw new RuleError(`${busy.counter_name || 'This register'} already has an open shift (${busy.cashier_name || 'another cashier'}) — close it first.`)
-  const { rows } = await pool.query(
-    `INSERT INTO pos_cash_sessions (tenant_id, cashier_id, cashier_name, opening_balance, counter_id, counter_name, status)
-     VALUES ($1,$2,$3,$4,$5,$6,'Open') RETURNING *`,
-    [tenantId, b.cashierId, b.cashierName, b.openingBalance ?? 0, b.counterId ?? null, b.counterName ?? null]
-  )
-  // Tell the register whether the Admins get an email (sent after the response — never holds it up)
-  const notify = await posMailPlan(tenantId, 'opened').catch(() => null)
-  res.status(201).json({ ...toCamel(rows[0]), notify })
-  void notifyPosSession(tenantId, rows[0].id as number, 'opened')
+  const b = req.body ?? {}
+  const opening = Number(b.openingBalance ?? 0)
+  if (!Number.isFinite(opening) || opening < 0 || opening > 1e9) throw new RuleError('Enter the cash in the drawer (0 or more).')
+  const counterId = Number(b.counterId) || null
+  const cashierId = req.user!.userId
+  const cashierName = String(b.cashierName ?? req.user!.name ?? req.user!.email).slice(0, 120)
+  const client = await pool.connect()
+  try {
+    await client.query('BEGIN')
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`pos_shift:${tenantId}`])
+    // One open shift per counter, and one per cashier
+    const { rows: [busy] } = await client.query(
+      `SELECT id, cashier_name, counter_name FROM pos_cash_sessions
+        WHERE tenant_id = $1 AND status = 'Open' AND (cashier_id = $2 OR ($3::int IS NOT NULL AND counter_id = $3)) LIMIT 1`,
+      [tenantId, cashierId, counterId])
+    if (busy) throw new RuleError(`${busy.counter_name || 'This register'} already has an open shift (${busy.cashier_name || 'another cashier'}) — close it first.`)
+    const { rows } = await client.query(
+      `INSERT INTO pos_cash_sessions (tenant_id, cashier_id, cashier_name, opening_balance, counter_id, counter_name, status)
+       VALUES ($1,$2,$3,$4,$5,$6,'Open') RETURNING *`,
+      [tenantId, cashierId, cashierName, r2(opening), counterId, counterId ? String(b.counterName ?? '').slice(0, 80) || null : null])
+    await client.query('COMMIT')
+    // Tell the register whether the Admins get an email (sent after the response — never holds it up)
+    const notify = await posMailPlan(tenantId, 'opened').catch(() => null)
+    res.status(201).json({ ...toCamel(rows[0]), notify })
+    void notifyPosSession(tenantId, rows[0].id as number, 'opened')
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {})
+    throw err
+  } finally {
+    client.release()
+  }
 })
 
 /**
@@ -239,7 +369,7 @@ router.post('/sessions', async (req, res) => {
  * Expected cash = opening cash + the cash taken on this shift's bills (split payments counted
  * by their parts), worked out here from the bills rather than taken from the screen.
  */
-router.put('/sessions/:id/close', async (req, res) => {
+router.put('/sessions/:id/close', requireRole(...POS_ROLES), async (req, res) => {
   const tenantId = req.user!.tenantId
   const b = req.body ?? {}
   const closing = Number(b.closingBalance)

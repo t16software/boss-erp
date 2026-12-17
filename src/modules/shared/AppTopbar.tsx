@@ -30,6 +30,7 @@ import {
   CalendarCheck,
   Search,
   X,
+  PackageCheck,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useShell } from '../../contexts/ShellContext'
@@ -182,6 +183,18 @@ export function AppTopbar() {
                 >
                   <Mail size={14}/> Create Letter
                 </button>
+                {userCan('purchase:write') && enabledModules?.purchases !== false && (
+                  <button
+                    className="topbar-menu-item"
+                    title="Receive goods from a vendor into stock — a phone-friendly page"
+                    onMouseDown={() => {
+                      window.open('/quick-grn', '_blank')
+                      setShowQuickAccess(false)
+                    }}
+                  >
+                    <PackageCheck size={14}/> Goods Received (GRN)
+                  </button>
+                )}
               </div>
             )}
           </div>

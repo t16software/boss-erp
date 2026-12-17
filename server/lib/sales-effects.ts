@@ -266,6 +266,55 @@ export async function reverseStockOut(client: PoolClient, tenantId: number, refN
   }
 }
 
+/**
+ * Goods returned by the customer on a credit note: 'Sales Return' stock in, valued at what the sale
+ * took out (the invoice's / delivery's own movements, `saleRefs`), else the current purchase price.
+ * The cost goes back from COGS to Inventory on its own voucher CNR-<cnNo>. Idempotent per credit note.
+ */
+export async function postSalesReturn(
+  client: PoolClient, tenantId: number, cnNo: string, date: string, branchCode: string,
+  lines: StockLine[], saleRefs: string[],
+) {
+  const { rowCount: done } = await client.query(
+    `SELECT 1 FROM stock_movements WHERE tenant_id = $1 AND reference_no = $2 AND type = 'Sales Return' LIMIT 1`,
+    [tenantId, cnNo])
+  if (done) return
+  const { rows: sold } = saleRefs.length ? await client.query<{ product_id: number; cost: number }>(
+    `SELECT product_id, (SUM(total_cost) / NULLIF(SUM(qty), 0))::float AS cost FROM stock_movements
+      WHERE tenant_id = $1 AND reference_no = ANY($2) AND type = 'Sales Delivery' GROUP BY product_id`,
+    [tenantId, saleRefs]) : { rows: [] }
+  const saleCost = new Map(sold.map(r => [Number(r.product_id), Number(r.cost) || 0]))
+  let value = 0
+  for (const { product, qty, unit } of await stockedProducts(client, tenantId, lines)) {
+    const cost = round2(saleCost.get(product.id) ?? product.purchasePrice)
+    await client.query(
+      `INSERT INTO stock_movements
+         (tenant_id, mov_no, date, type, product_id, product_code, product_name, unit, qty, unit_cost, total_cost, reference_no, branch_code)
+       VALUES ($1,$2,$3,'Sales Return',$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+      [tenantId, `SR-${cnNo}-${product.id}`.slice(0, 40), date, product.id, product.code, product.name,
+       unit, qty, cost, round2(cost * qty), cnNo, branchCode ?? ''])
+    await client.query('UPDATE products SET stock_qty = stock_qty + $1 WHERE id = $2 AND tenant_id = $3', [qty, product.id, tenantId])
+    value += cost * qty
+  }
+  value = round2(value)
+  if (value <= 0.001) return
+  await postVoucher(client, tenantId, `CNR-${cnNo}`, date, branchCode, [
+    { coaCode: await accountFor(client, tenantId, 'inventory'), debit: value, credit: 0, narration: `Goods returned — ${cnNo}` },
+    { coaCode: await accountFor(client, tenantId, 'cogs'),      debit: 0, credit: value, narration: `COGS reversed — ${cnNo}` },
+  ])
+}
+
+/** Take back a credit note's returned goods (credit note cancelled), with their COGS voucher */
+export async function reverseSalesReturn(client: PoolClient, tenantId: number, cnNo: string, date: string, branchCode: string) {
+  const { rows } = await client.query(
+    `DELETE FROM stock_movements WHERE tenant_id = $1 AND reference_no = $2 AND type = 'Sales Return' RETURNING product_id, qty`,
+    [tenantId, cnNo])
+  for (const row of rows) {
+    if (row.product_id) await client.query('UPDATE products SET stock_qty = stock_qty - $1 WHERE id = $2 AND tenant_id = $3', [Number(row.qty), row.product_id, tenantId])
+  }
+  if (await isVoucherOpen(client, tenantId, `CNR-${cnNo}`)) await reverseVoucher(client, tenantId, `CNR-${cnNo}`, date, branchCode)
+}
+
 export async function hasStockOut(client: PoolClient, tenantId: number, refNo: string) {
   const { rowCount } = await client.query(
     `SELECT 1 FROM stock_movements WHERE tenant_id = $1 AND reference_no = $2 AND type = 'Sales Delivery' LIMIT 1`,

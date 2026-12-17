@@ -49,7 +49,7 @@ const openingStock = (req: Request, res: Response, next: NextFunction) => {
           await client.query(
             `INSERT INTO stock_movements (tenant_id, mov_no, date, type, product_id, product_code, product_name, unit, qty, unit_cost, total_cost, reference_no, notes)
              VALUES ($1,$2,$3,'Opening Stock',$4,$5,$6,$7,$8,$9,$10,'Opening stock','Entered when the product was created')`,
-            [t, `OPEN-${p.code}`.slice(0, 40), todayStr(), p.id, p.code, p.name, p.unit ?? 'Nos', qty, cost, Math.round(qty * cost * 100) / 100])
+            [t, `OPEN-${p.id}-${p.code}`.slice(0, 40), todayStr(), p.id, p.code, p.name, p.unit ?? 'Nos', qty, cost, Math.round(qty * cost * 100) / 100])
           await client.query('UPDATE products SET stock_qty = stock_qty + $1 WHERE id = $2', [qty, p.id])
           row.stockQty = qty
         }

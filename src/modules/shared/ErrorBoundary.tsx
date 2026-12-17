@@ -7,6 +7,7 @@
  */
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { reportError } from '../../services/errorReporter'
+import { isStaleChunkError, reloadForNewVersion } from '../../services/staleBuild'
 
 type State = { error: Error | null }
 
@@ -16,11 +17,24 @@ export class ErrorBoundary extends Component<{ children: ReactNode; inPage?: boo
   static getDerivedStateFromError(error: Error): State { return { error } }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
+    // A screen from an older build that is no longer on the server: reload to the new version
+    if (isStaleChunkError(error) && reloadForNewVersion()) return
     reportError({ kind: 'render', message: error.message, name: error.name, stack: error.stack, component: info.componentStack ?? '' })
   }
 
   render() {
     if (!this.state.error) return this.props.children
+    if (isStaleChunkError(this.state.error)) return (
+      <div className={`err-boundary${this.props.inPage ? ' err-boundary--page' : ''}`} role="status">
+        <div className="err-boundary-card">
+          <h1>A new version is available</h1>
+          <p>BOSS was updated while this page was open. Reload to continue — your saved work is safe.</p>
+          <div className="err-boundary-actions">
+            <button type="button" className="err-btn-primary" onClick={() => window.location.reload()}>Reload now</button>
+          </div>
+        </div>
+      </div>
+    )
     if (this.props.inPage) return (
       <div className="err-boundary err-boundary--page" role="alert">
         <div className="err-boundary-card">

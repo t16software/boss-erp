@@ -4,7 +4,7 @@
  * Proposals, Packing Lists → generic CRUD (no side effects)
  * Delivery Vouchers        → custom: stock movement on "Delivered", returned on "Cancelled"
  * Sales Invoices           → custom: ledger + COGS when Posted/Paid/Overdue; reversal on "Cancelled"
- * Credit Notes             → custom: ledger when Issued/Settled; reversal on "Cancelled"
+ * Credit Notes             → custom: ledger when Issued/Settled (+ goods back to stock when "restock"); reversal on "Cancelled"
  * Proforma Invoices        → generic CRUD
  *
  * Status transitions for documents with side effects are enforced here
@@ -24,6 +24,7 @@ import {
   postStockOut, reverseStockOut, hasStockOut, type StockLine,
   postInvoiceLedger, postInvoiceReceipt, reverseInvoiceReceipt,
   postCreditNoteLedger, postCreditNoteRefund, reverseCreditNoteRefund,
+  postSalesReturn, reverseSalesReturn, stockedProducts,
   assertWithinCreditLimit,
 } from '../lib/sales-effects.js'
 import {
@@ -754,7 +755,7 @@ router.patch('/invoices/:id/restore', async (req: Request, res: Response, next) 
 
 const CN_COLS = `id, tenant_id, cn_no AS doc_no, date, sinv_id, customer_id, branch_code,
                  reason, amount, subtotal, notes, status, items,
-                 total_discount, total_tax, gst_type, updated_by, deleted_at, created_at`
+                 total_discount, total_tax, gst_type, restock, updated_by, deleted_at, created_at`
 
 async function fetchCn(tenantId: number, id: number) {
   const { rows } = await pool.query(
@@ -765,12 +766,13 @@ async function fetchCn(tenantId: number, id: number) {
 }
 
 /**
- * Ledger effects for a credit note moving prevStatus → newStatus:
- * Issued/Settled → credit booked; Settled → refund paid out; Cancelled → both reversed.
+ * Ledger / stock effects for a credit note moving prevStatus → newStatus:
+ * Issued/Settled → credit booked, and returned goods back in stock when it restocks;
+ * Settled → refund paid out; Cancelled → all of it reversed.
  */
 async function applyCnEffects(
   client: PoolClient, tenantId: number, cnNo: string, prevStatus: string | null, newStatus: string,
-  row: { date: unknown; branchCode: unknown; amount: unknown; totalTax: unknown; gstType?: unknown },
+  row: { date: unknown; branchCode: unknown; amount: unknown; totalTax: unknown; gstType?: unknown; restock?: unknown; items?: unknown; sinvId?: unknown },
 ) {
   const grandTotal = Number(row.amount ?? 0)
   const totalTax   = Math.min(Number(row.totalTax ?? 0), grandTotal)
@@ -780,11 +782,47 @@ async function applyCnEffects(
     const { rowCount } = await client.query(
       'SELECT 1 FROM ledger_entries WHERE tenant_id = $1 AND voucher_no = $2 LIMIT 1', [tenantId, voucherNo])
     if (!rowCount && grandTotal > 0) await postCreditNoteLedger(client, tenantId, cnNo, sqlDate(row.date), branch, grandTotal, totalTax, row.gstType)
+    if (row.restock === true) await postSalesReturn(client, tenantId, cnNo, sqlDate(row.date), branch, stockLines(row.items), await saleRefs(client, tenantId, row.sinvId))
     if (newStatus === 'Settled') await postCreditNoteRefund(client, tenantId, cnNo, todayStr(), branch, grandTotal)
     else if (prevStatus === 'Settled') await reverseCreditNoteRefund(client, tenantId, cnNo, todayStr(), branch)
   } else if (newStatus === 'Cancelled') {
     await reverseCreditNoteRefund(client, tenantId, cnNo, todayStr(), branch)
     if (await isVoucherOpen(client, tenantId, voucherNo)) await reverseVoucher(client, tenantId, voucherNo, todayStr(), branch)
+    await reverseSalesReturn(client, tenantId, cnNo, todayStr(), branch)
+  }
+}
+
+/** Documents whose stock movements took the invoice's goods out: the invoice itself, or its delivery */
+async function saleRefs(client: PoolClient, tenantId: number, sinvId: unknown): Promise<string[]> {
+  if (!sinvId) return []
+  const { rows } = await client.query(
+    `SELECT i.sinv_no, d.dv_no FROM sales_invoices i LEFT JOIN delivery_vouchers d ON d.id = i.dv_id AND d.tenant_id = i.tenant_id
+      WHERE i.id = $1 AND i.tenant_id = $2`, [sinvId, tenantId])
+  return rows[0] ? [rows[0].sinv_no, rows[0].dv_no].filter(Boolean) : []
+}
+
+/**
+ * Goods returned on credit notes can't exceed what the invoice sold, product by product
+ * (other restocking credit notes on the same invoice count too). Without an invoice, every
+ * returned line must at least be a stocked product.
+ */
+async function assertReturnWithinInvoice(client: PoolClient, tenantId: number, sinvId: unknown, items: unknown, excludeCnId: number | null) {
+  const returning = await stockedProducts(client, tenantId, stockLines(items))
+  if (!returning.length) throw new RuleError('Nothing to put back in stock — none of the lines is a stocked product. Untick "Return goods to stock" for a price-only credit note.')
+  if (!sinvId) return
+  const { rows: [inv] } = await client.query('SELECT sinv_no, items FROM sales_invoices WHERE id = $1 AND tenant_id = $2', [sinvId, tenantId])
+  if (!inv) return
+  const sold = new Map((await stockedProducts(client, tenantId, stockLines(inv.items))).map(s => [s.product.id, s.qty]))
+  const { rows: others } = await client.query(
+    `SELECT items FROM credit_notes WHERE tenant_id = $1 AND sinv_id = $2 AND deleted_at IS NULL AND status <> 'Cancelled' AND restock
+        AND ($3::int IS NULL OR id <> $3)`, [tenantId, sinvId, excludeCnId])
+  const returned = new Map<number, number>()
+  for (const o of others) for (const r of await stockedProducts(client, tenantId, stockLines(o.items))) returned.set(r.product.id, (returned.get(r.product.id) ?? 0) + r.qty)
+  for (const { product, qty } of returning) {
+    const soldQty = sold.get(product.id) ?? 0
+    if (!soldQty) throw new RuleError(`${product.name} is not on invoice ${inv.sinv_no} — it can't be returned against it.`)
+    const left = Math.round((soldQty - (returned.get(product.id) ?? 0)) * 1000) / 1000
+    if (qty > left + 1e-9) throw new RuleError(`${product.name}: ${qty} returned, but only ${Math.max(0, left)} of the ${soldQty} sold on ${inv.sinv_no} can still be returned.`)
   }
 }
 
@@ -846,14 +884,16 @@ export async function insertCreditNote(client: PoolClient, tenantId: number, b: 
   const totalTax = Number(b.totalTax ?? b.total_tax ?? 0)
   if (!(totalTax >= 0 && totalTax <= amount)) throw new RuleError('Credit note tax must be between zero and the credit amount.')
   const sinvId = b.sinvId ?? b.sinv_id ?? null
+  const restock = b.restock === true
     await assertCnWithinInvoice(client, tenantId, sinvId, amount, null, b.customerId ?? b.partyId ?? b.customer_id)
+    if (restock) await assertReturnWithinInvoice(client, tenantId, sinvId, b.items, null)
     const cnNo = await nextDocNo(client, 'credit_notes', 'cn_no', tenantId, b.cnNo ?? b.docNo ?? b.cn_no, 'CN-')
-    const row = { date, branchCode: b.branchCode ?? b.branch_code ?? '', amount, totalTax, gstType: b.gstType ?? b.gst_type ?? '' }
+    const row = { date, branchCode: b.branchCode ?? b.branch_code ?? '', amount, totalTax, gstType: b.gstType ?? b.gst_type ?? '', restock, items: b.items ?? [], sinvId }
     const { rows } = await client.query(
       `INSERT INTO credit_notes
          (tenant_id, cn_no, date, sinv_id, customer_id, branch_code,
-          reason, amount, notes, status, items, total_discount, total_tax, gst_type, updated_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
+          reason, amount, notes, status, items, total_discount, total_tax, gst_type, updated_by, restock)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id`,
       [tenantId, cnNo, row.date, sinvId,
        b.customerId ?? b.partyId ?? b.customer_id,
        row.branchCode, b.reason ?? '', amount,
@@ -863,6 +903,7 @@ export async function insertCreditNote(client: PoolClient, tenantId: number, b: 
        row.totalTax,
        b.gstType ?? b.gst_type ?? '',
        b.updatedBy ?? b.updated_by ?? '',
+       restock,
       ],
     )
     const cnId = rows[0].id as number
@@ -913,18 +954,19 @@ router.put('/credit-notes/:id', async (req: Request, res: Response, next) => {
     const v = locked
       ? { date: prev.date, sinvId: prev.sinv_id, customerId: prev.customer_id, branchCode: prev.branch_code,
           reason: prev.reason, amount: Number(prev.amount), items: prev.items, totalDiscount: prev.total_discount,
-          totalTax: prev.total_tax, gstType: prev.gst_type }
+          totalTax: prev.total_tax, gstType: prev.gst_type, restock: prev.restock === true }
       : { date: b.date, sinvId: b.sinvId ?? b.sinv_id ?? null, customerId: b.customerId ?? b.partyId ?? b.customer_id,
           branchCode: b.branchCode ?? b.branch_code ?? '', reason: b.reason ?? '',
           amount: Number(b.amount ?? b.grandTotal ?? b.grand_total ?? 0), items: b.items ?? [],
           totalDiscount: b.totalDiscount ?? b.total_discount ?? 0, totalTax: b.totalTax ?? b.total_tax ?? 0,
-          gstType: b.gstType ?? b.gst_type ?? '' }
+          gstType: b.gstType ?? b.gst_type ?? '', restock: b.restock === undefined ? prev.restock === true : b.restock === true }
     if (newStatus !== 'Cancelled') {
       if (!(v.amount > 0)) throw new RuleError('Credit note amount must be more than zero.')
       if (!locked) {
         v.date = assertDate('Credit note date', v.date)
         if (!(Number(v.totalTax) >= 0 && Number(v.totalTax) <= v.amount)) throw new RuleError('Credit note tax must be between zero and the credit amount.')
         await assertCnWithinInvoice(client, tenantId, v.sinvId, v.amount, cnId, v.customerId)
+        if (v.restock) await assertReturnWithinInvoice(client, tenantId, v.sinvId, v.items, cnId)
       }
     }
 
@@ -932,12 +974,12 @@ router.put('/credit-notes/:id', async (req: Request, res: Response, next) => {
       `UPDATE credit_notes SET
          date=$3, sinv_id=$4, customer_id=$5, branch_code=$6,
          reason=$7, amount=$8, notes=$9, status=$10, items=$11,
-         total_discount=$12, total_tax=$13, gst_type=$14, updated_by=$15
+         total_discount=$12, total_tax=$13, gst_type=$14, updated_by=$15, restock=$16
        WHERE id=$1 AND tenant_id=$2`,
       [cnId, tenantId, v.date, v.sinvId, v.customerId, v.branchCode,
        v.reason, v.amount, b.notes ?? prev.notes ?? '', newStatus,
        JSON.stringify(v.items ?? []), v.totalDiscount, v.totalTax, v.gstType,
-       b.updatedBy ?? b.updated_by ?? '',
+       b.updatedBy ?? b.updated_by ?? '', v.restock,
       ],
     )
 

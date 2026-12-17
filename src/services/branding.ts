@@ -10,6 +10,8 @@ export type HostTenantBrand = {
   logoText?: string
   primaryColor?: string
   accentColor?: string
+  /** Has a home-screen icon (its version) — /api/branding/icon/:size.png */
+  appIcon?: string
 }
 
 export type HostBranding = {

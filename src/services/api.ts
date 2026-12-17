@@ -12,13 +12,36 @@ const TOKEN_KEY = 'freerp_jwt'
 let inFlight = 0
 /** Number of API requests currently in flight */
 export const apiInFlight = () => inFlight
+
+/** A save the server accepted: method and the path after /api (e.g. POST /purchase-flow/grns) */
+export type ApiChange = { method: string; path: string }
+const changeListeners = new Set<(c: ApiChange) => void>()
+/**
+ * Be told after every successful save (POST / PUT / PATCH / DELETE) — through `api` or a page's own
+ * fetch — so data the server changed as a side effect can be re-read. Returns the unsubscribe.
+ */
+export function onApiChange(fn: (c: ApiChange) => void): () => void {
+  changeListeners.add(fn)
+  return () => { changeListeners.delete(fn) }
+}
+
 if (typeof window !== 'undefined' && typeof window.fetch === 'function') {
   const nativeFetch = window.fetch.bind(window)
   window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
     if (!url.includes('/api/')) return nativeFetch(input, init)
+    const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase()
     inFlight++
-    return nativeFetch(input, init).finally(() => { inFlight-- })
+    return nativeFetch(input, init)
+      .then(res => {
+        if (res.ok && method !== 'GET' && method !== 'HEAD' && changeListeners.size) {
+          const pathname = new URL(url, window.location.href).pathname
+          const change = { method, path: pathname.slice(pathname.indexOf('/api/') + 4) }
+          queueMicrotask(() => changeListeners.forEach(fn => { try { fn(change) } catch (e) { console.error(e) } }))
+        }
+        return res
+      })
+      .finally(() => { inFlight-- })
   }
 }
 

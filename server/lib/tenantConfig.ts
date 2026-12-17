@@ -441,7 +441,7 @@ export async function importTenantConfig(tenantId: number, cfg: TenantConfig,
           await c.query(
             `INSERT INTO stock_movements (tenant_id, mov_no, date, type, product_id, product_code, product_name, unit, qty, unit_cost, total_cost, reference_no, notes)
              VALUES ($1,$2,$3,'Opening Stock',$4,$5,$6,$7,$8,$9,$10,'Opening stock','From the imported config file')`,
-            [tenantId, `OPEN-${code}`.slice(0, 40), todayStr(), id, code, p.name, p.unit ?? 'Nos', p.openingStock, cost, Math.round(p.openingStock * cost * 100) / 100])
+            [tenantId, `OPEN-${id}-${code}`.slice(0, 40), todayStr(), id, code, p.name, p.unit ?? 'Nos', p.openingStock, cost, Math.round(p.openingStock * cost * 100) / 100])
           await c.query('UPDATE products SET stock_qty = stock_qty + $1 WHERE id = $2 AND tenant_id = $3', [p.openingStock, id, tenantId])
           summary.products.openingStock = (summary.products.openingStock ?? 0) + 1
         }

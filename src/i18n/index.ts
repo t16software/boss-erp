@@ -29,7 +29,8 @@ i18n
     interpolation: { escapeValue: false },
   })
 
-const API_BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:5000/api'
+// Same API base as services/api.ts — the production image sets VITE_API_BASE_URL (or serves /api itself)
+const API_BASE = import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || '/api'
 
 /** Apply an organisation's custom wording for one language over the built-in text */
 export function applyCustomTranslations(lang: string, custom: Record<string, unknown> | null | undefined) {

@@ -6,6 +6,8 @@
  *   { baseDomain, tenant: { name, logoUrl, … } }      acme.<base> — that organisation
  *   { baseDomain, tenant: null, unknown: true }       a subdomain nobody owns
  * Only what a sign-in page shows is returned.
+ *
+ * GET /api/branding/icon/:size.png?host=<host>  (size 192 | 512) — the organisation's home-screen icon
  */
 import { Router } from 'express'
 import { BASE_DOMAIN, tenantForHost } from '../lib/subdomain.js'
@@ -28,8 +30,24 @@ router.get('/', async (req, res) => {
       logoText:     pick('logoText'),
       primaryColor: pick('primaryColor'),
       accentColor:  pick('accentColor'),
+      // The organisation has a home-screen icon (its version, so a new logo is picked up)
+      appIcon:      typeof theme.appIcon512 === 'string' ? (pick('appIconKey') ?? '1') : undefined,
     },
   })
+})
+
+/** The organisation's square home-screen icon ("Add to Home Screen" / installed app) */
+router.get('/icon/:size.png', async (req, res) => {
+  const size = req.params.size
+  if (size !== '192' && size !== '512') { res.status(404).end(); return }
+  const t = await tenantForHost(req.query.host)
+  const data = t && t !== 'unknown' ? (t.theme ?? {})[`appIcon${size}`] : undefined
+  const m = typeof data === 'string' ? /^data:image\/png;base64,(.+)$/.exec(data) : null
+  if (!m) { res.status(404).end(); return }
+  // Cross-origin: the app and the API live on different addresses
+  res.set('Cross-Origin-Resource-Policy', 'cross-origin')
+  res.set('Cache-Control', 'public, max-age=86400')
+  res.type('png').send(Buffer.from(m[1], 'base64'))
 })
 
 export default router

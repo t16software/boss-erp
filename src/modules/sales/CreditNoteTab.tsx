@@ -55,6 +55,8 @@ export type CNDoc = {
   items: CNItem[]
   deletedAt?: string | null
   gstType?: 'cgst_sgst' | 'igst'
+  /** The customer sent the goods back: they go back into stock when the note is issued */
+  restock?: boolean
 }
 
 export type CNSeed = {
@@ -101,11 +103,12 @@ type FormDraft = {
   status: CNStatus
   gstType: 'cgst_sgst' | 'igst'
   items: CNItem[]
+  restock: boolean
 }
 
 const EMPTY_FORM: FormDraft = {
   partyId: 0, date: today(), branchCode: '', sinvRef: '',
-  reason: '', notes: '', status: 'Draft', gstType: 'cgst_sgst', items: [],
+  reason: '', notes: '', status: 'Draft', gstType: 'cgst_sgst', items: [], restock: false,
 }
 
 type Props = {
@@ -197,6 +200,8 @@ export default function CreditNoteTab({ customers, branches, products, tenantId,
       notes:      `From ${seed.fromRef}`,
       gstType:    seed.gstType ?? 'cgst_sgst',
       items:      seed.items,
+      // Raised from an invoice: usually the goods came back
+      restock:    true,
     })
     setFullPage(false)
     setShowForm(true)
@@ -262,6 +267,7 @@ export default function CreditNoteTab({ customers, branches, products, tenantId,
       status:     d.status,
       gstType:    d.gstType ?? 'cgst_sgst',
       items:      Array.isArray(d.items) ? d.items.map(i => ({ ...i })) : [],
+      restock:    d.restock === true,
     })
     setFullPage(false); setShowForm(true)
   }
@@ -303,6 +309,7 @@ export default function CreditNoteTab({ customers, branches, products, tenantId,
       notes:         form.notes,
       status:        form.status,
       gstType:       form.gstType,
+      restock:       form.restock,
       items:         filledItems,
       amount:        formTotals.grandTotal,
       subtotal:      formTotals.subtotal,
@@ -708,6 +715,11 @@ export default function CreditNoteTab({ customers, branches, products, tenantId,
               <label>
                 Reason
                 <input maxLength={2000} type="text" placeholder="Reason for credit note…" value={form.reason} onChange={e => setForm(p => ({ ...p, reason: e.target.value }))}/>
+              </label>
+              <label style={{ flexDirection: 'row', alignItems: 'center', gap: '0.4rem', cursor: 'pointer' }}
+                title="Ticked: the listed products go back into stock (Sales Return) when the note is issued. Leave unticked for a price-only credit (discount, rate difference).">
+                <input type="checkbox" style={{ width: 'auto' }} checked={form.restock} onChange={e => setForm(p => ({ ...p, restock: e.target.checked }))}/>
+                Return goods to stock
               </label>
               <label>
                 GST Type

@@ -149,7 +149,7 @@ export type StockLocation = {
 
 export type MovementType =
   | 'Purchase Receipt' | 'Sales Delivery' | 'Transfer In' | 'Transfer Out'
-  | 'Opening Stock' | 'Adjustment In' | 'Adjustment Out' | 'Purchase Return'
+  | 'Opening Stock' | 'Adjustment In' | 'Adjustment Out' | 'Purchase Return' | 'Sales Return'
   | 'Production In' | 'Production Out'
 
 export type StockMovement = {
@@ -304,6 +304,8 @@ export type PosCartItem = {
 }
 
 export type PosOrder = {
+  /** Shift the bill was booked to; the cart's checkout reference; the counter it was rung up on */
+  sessionId?: number | null; clientRef?: string; counterId?: number
   id: number; orderNo: string; date: string
   customerId: number | null; customerName: string; cashierId: number
   items: PosCartItem[]; subtotal: number; totalDiscount: number

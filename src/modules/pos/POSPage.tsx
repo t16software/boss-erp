@@ -65,6 +65,13 @@ type HeldOrder = {
   orderDiscValue: number
 }
 
+/** A fresh checkout reference for a cart (32 letters / digits) */
+function newCartRef(): string {
+  const c = globalThis.crypto
+  if (c?.randomUUID) return c.randomUUID().replace(/-/g, '')
+  return Array.from({ length: 32 }, () => Math.floor(Math.random() * 36).toString(36)).join('')
+}
+
 function recalcItem(i: PosCartItem): PosCartItem {
   const base = i.qty * i.unitPrice
   const disc = base * (i.discountPct / 100)
@@ -215,6 +222,11 @@ export default function POSPage({
   const [splitMethod,    setSplitMethod]    = useState<PosPaymentMethod>('UPI')
   const [splitAmt,       setSplitAmt]       = useState('')
   const payFe = useFieldErrors({ amountTendered, splitAmt })
+  /**
+   * One reference per cart, sent with the sale: if the reply to a charge is lost and the cashier charges
+   * again, the server returns the sale already booked instead of billing twice. A changed cart is a new sale.
+   */
+  const [cartRef, setCartRef] = useState(newCartRef)
 
   // cash drawer
   const [showOpenCash,     setShowOpenCash]     = useState(false)
@@ -259,7 +271,13 @@ export default function POSPage({
 
 
   // -- Auto open-cash: when entering register view, require active session -----
-  const hasActiveSession = cashSessions.some(s => s.tenantId === tenantId && s.status === 'Open')
+  // This register's shift: the cashier's own, else the one open on the chosen counter (the server books the bill to it)
+  const myShift = cashSessions.find(s => s.tenantId === tenantId && s.status === 'Open' && s.cashierId === cashierId)
+    ?? cashSessions.find(s => s.tenantId === tenantId && s.status === 'Open' && selectedCounterId !== null && s.counterId === selectedCounterId)
+  const hasActiveSession = !!myShift
+  /** Bills of a shift: by the shift they were booked to (older bills: the cashier's since it opened) */
+  const shiftBills = (shift: PosCashSession) => orders.filter(o => o.tenantId === tenantId && o.status === 'Paid' &&
+    (o.sessionId != null ? o.sessionId === shift.id : o.cashierId === shift.cashierId && new Date(o.date) >= new Date(shift.openedAt)))
   // On the Register, billing is blocked until a shift is open — the open-cash form cannot be dismissed
   const openCashRequired = view === 'pos' && !hasActiveSession
   const openCashVisible = !hasActiveSession && (showOpenCash || (openCashRequired && !showCounterSelect))
@@ -406,6 +424,22 @@ export default function POSPage({
   }
 
   const removeItem = (productId: number) => setCartItems(prev => prev.filter(i => i.productId !== productId))
+  useEffect(() => { setCartRef(newCartRef()) }, [cartItems, selectedCustomerId, orderDiscType, orderDiscValue])
+
+  // Prices and GST rates follow the product list: a price changed since the item went in the cart
+  // (the server refuses the old one) is updated here, so charging again uses the current price
+  useEffect(() => {
+    setCartItems(prev => {
+      let changed = false
+      const next = prev.map(i => {
+        const p = tenantProducts.find(x => x.id === i.productId)
+        if (!p || (p.sellingPrice === i.unitPrice && p.taxPct === i.taxPct)) return i
+        changed = true
+        return recalcItem({ ...i, unitPrice: p.sellingPrice, taxPct: p.taxPct })
+      })
+      return changed ? next : prev
+    })
+  }, [tenantProducts])
 
   const clearCart = () => {
     setMobilePane('products')
@@ -460,6 +494,7 @@ export default function POSPage({
       change:     payMethod === 'Cash' && !splitEnabled ? change : 0,
       paymentMethod: payMethod, status: 'Paid',
       branchCode: '', tenantId,   // server tags the organisation's active branch
+      clientRef: cartRef, counterId: myShift?.counterId ?? selectedCounterId ?? undefined,
       note:             orderNote.trim() || undefined,
       orderDiscountAmt: orderDiscAmt > 0 ? orderDiscAmt : undefined,
       splitPayment:     splitEnabled ? `${splitMethod}: ${fmtCurrency(splitAmtNum)}` : undefined,
@@ -478,7 +513,11 @@ export default function POSPage({
       clearCart()
       onSuccess(`${saved.orderNo} — ${fmtCurrency(grandTotal)} collected`)
     } catch (err) {
-      onError(`Sale not saved: ${err instanceof Error ? err.message : String(err)}`)
+      const msg = err instanceof Error ? err.message : String(err)
+      // No reply (connection dropped): the sale may have been booked — charging again is safe, it won't bill twice
+      onError(/fetch|network|load failed/i.test(msg)
+        ? 'No reply from the server — the connection may have dropped. Press Charge again: if the sale went through, it will not be billed twice.'
+        : `Sale not saved: ${msg}`)
     } finally {
       setCharging(false)
     }
@@ -579,8 +618,7 @@ export default function POSPage({
           <button
             className={`pos-cash-session-btn${hasActiveSession ? ' open' : ' closed'}`}
             onClick={() => {
-              const open = cashSessions.find(s => s.tenantId === tenantId && s.status === 'Open')
-              if (open) setShowCloseCash(true); else setShowOpenCash(true)
+              if (myShift) setShowCloseCash(true); else setShowOpenCash(true)
             }}
           >
             <IndianRupee size={13}/>
@@ -1282,12 +1320,9 @@ export default function POSPage({
 
       {/* -------- CLOSE CASH SESSION ---------------------------------------- */}
       {showCloseCash && (() => {
-        const activeSession = cashSessions.find(s => s.tenantId === tenantId && s.status === 'Open')
+        const activeSession = myShift
         if (!activeSession) return null
-        const sessionOrders = orders.filter(o =>
-          o.tenantId === tenantId && o.status === 'Paid' &&
-          new Date(o.date) >= new Date(activeSession.openedAt)
-        )
+        const sessionOrders = shiftBills(activeSession)
         // A split bill ("UPI: ₹500.00") counts its parts under each method — the same rule as the closing email
         const paid = (method: string) => sessionOrders.reduce((s, o) => s + (paymentsOf(o)[method] ?? 0), 0)
         const cashSales = paid('Cash'), cardSales = paid('Card'), upiSales = paid('UPI')
@@ -1380,8 +1415,8 @@ export default function POSPage({
 
       {/* -------- EXIT WARNING (session still open) -------------------------- */}
       {showExitWarning && (() => {
-        const open = cashSessions.find(s => s.tenantId === tenantId && s.status === 'Open')
-        const bills = open ? orders.filter(o => o.tenantId === tenantId && o.status === 'Paid' && new Date(o.date) >= new Date(open.openedAt)) : []
+        const open = myShift
+        const bills = open ? shiftBills(open) : []
         const sales = bills.reduce((t, o) => t + o.grandTotal, 0)
         const cash = bills.reduce((t, o) => t + (paymentsOf(o).Cash ?? 0), 0)
         // Cashiers who count blind don't see the drawer total here either

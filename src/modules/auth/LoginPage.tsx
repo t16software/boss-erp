@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import type { FormEvent, CSSProperties } from 'react'
-import { Eye, EyeOff, ArrowRight, Mail, Lock, ShieldCheck, Receipt, BookOpenCheck, Warehouse, AlertTriangle } from 'lucide-react'
+import { Eye, EyeOff, ArrowRight, Mail, Lock, ShieldCheck, TrendingUp, Clock3, Wallet, Rocket, AlertTriangle, CheckCircle2 } from 'lucide-react'
 import type { AppUser } from '../../types'
 import { api, setToken } from '../../services/api'
 import { fetchLook } from '../../services/lookCache'
@@ -12,12 +12,16 @@ type Props = {
   onSignup?: () => void
 }
 
+const KEEP_KEY = 'boss_keep_signed_in'
+
 export default function LoginPage({ onLogin, onSignup }: Props) {
   const [email, setEmail]       = useState('')
   const [password, setPassword] = useState('')
   const [error, setError]       = useState('')
   const [loading, setLoading]   = useState(false)
   const [showPwd, setShowPwd]   = useState(false)
+  // "Keep me signed in on this device" (7 days) — the last choice on this device is remembered
+  const [remember, setRemember] = useState(() => { try { return localStorage.getItem(KEEP_KEY) === '1' } catch { return false } })
   // Which organisation this address belongs to (acme.<domain>) — its logo, name and colour.
   // Until that is known nothing platform-branded is shown (no BOSS logo, no sign-up), so an
   // organisation's address never flashes the defaults; a repeat visit opens branded at once.
@@ -44,8 +48,9 @@ export default function LoginPage({ onLogin, onSignup }: Props) {
       const res = await api.post<{ token: string; user: { id: number; tenantId: number; name: string; email: string; role: string; mustChangePassword?: boolean
         support?: AppUser['support'] } }>(
         '/auth/login',
-        { email: email.trim().toLowerCase(), password, host: window.location.host },
+        { email: email.trim().toLowerCase(), password, host: window.location.host, remember },
       )
+      try { localStorage.setItem(KEEP_KEY, remember ? '1' : '0') } catch { /* private mode */ }
       setToken(res.token)
       const appUser: AppUser = {
         id:        res.user.id,
@@ -102,38 +107,51 @@ export default function LoginPage({ onLogin, onSignup }: Props) {
             on <span className="lpx-accent">one operating system.</span>
           </h1>
           <p className="lpx-sub">
-            Accounts, sales, inventory, POS, CRM and payroll — connected in one place
-            and ready for GST from the first invoice.
+            <b>BOSS — the Business OS Suite</b> — brings everything your business runs on into one
+            secure place. It takes care of the routine work, keeps every number up to date and shows
+            you, every day, where you stand — so your time goes into customers and growth, not paperwork.
           </p>
+
+          <div className="lpx-why">
+            <div className="lpx-why-title">Why businesses choose BOSS</div>
+            <ul className="lpx-why-list">
+              {[
+                'GST-ready from day one',
+                'Works on desktop, tablet and phone',
+                'Your own logo, colours and web address',
+                'The right access for every team member',
+                'A private database for your business',
+                'Starts simple, grows with you',
+              ].map(t => <li key={t}><CheckCircle2 size={15} aria-hidden="true" /> {t}</li>)}
+            </ul>
+          </div>
 
           <div className="lpx-cards">
             <div className="lpx-card">
-              <span className="lpx-card-icon"><Receipt size={17} /></span>
-              <div className="lpx-card-title">GST-ready billing</div>
-              <div className="lpx-card-desc">Tax invoices, e-way bills and GSTR-1 from the same entries</div>
+              <span className="lpx-card-icon"><TrendingUp size={17} /></span>
+              <div className="lpx-card-title">Know your numbers today</div>
+              <div className="lpx-card-desc">Sales, profit, cash and dues as they happen — not at month end</div>
             </div>
             <div className="lpx-card">
-              <span className="lpx-card-icon"><BookOpenCheck size={17} /></span>
-              <div className="lpx-card-title">Books that keep themselves</div>
-              <div className="lpx-card-desc">Every sale and purchase posts to the ledger automatically</div>
+              <span className="lpx-card-icon"><Clock3 size={17} /></span>
+              <div className="lpx-card-title">Hours back every week</div>
+              <div className="lpx-card-desc">Enter it once — everything that follows updates itself</div>
             </div>
             <div className="lpx-card">
-              <span className="lpx-card-icon"><Warehouse size={17} /></span>
-              <div className="lpx-card-title">Stock across branches</div>
-              <div className="lpx-card-desc">Branches, warehouses and stock counts in one view</div>
+              <span className="lpx-card-icon"><Wallet size={17} /></span>
+              <div className="lpx-card-title">Get paid sooner</div>
+              <div className="lpx-card-desc">See who owes what and follow up before it becomes a problem</div>
             </div>
             <div className="lpx-card">
-              <span className="lpx-card-icon"><ShieldCheck size={17} /></span>
-              <div className="lpx-card-title">Private by design</div>
-              <div className="lpx-card-desc">Every organisation runs on its own separate database</div>
+              <span className="lpx-card-icon"><Rocket size={17} /></span>
+              <div className="lpx-card-title">Ready when you grow</div>
+              <div className="lpx-card-desc">Add people and locations without changing how you work</div>
             </div>
           </div>
         </div>
 
         <div className="lpx-bottom">
-          <div className="lpx-modules" aria-label="Included modules">
-            {['Accounts', 'Sales', 'Purchase', 'Inventory', 'POS', 'CRM', 'HR & Payroll', 'Helpdesk'].map(m => <span key={m}>{m}</span>)}
-          </div>
+          <p className="lpx-trust"><ShieldCheck size={14} /> Secure sign-in · your data is never shared with other businesses</p>
           <p className="lpx-copy">&copy; {new Date().getFullYear()} BOSS · Business OS Suite</p>
         </div>
       </div>
@@ -212,6 +230,12 @@ export default function LoginPage({ onLogin, onSignup }: Props) {
                 </button>
               </div>
             </div>
+
+            <label className="lp-remember">
+              <input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)}/>
+              <span>Keep me signed in on this device <small>for 7 days</small></span>
+            </label>
+            <p className="lp-remember-hint">Don't tick this on a shared or public computer.</p>
 
             {error && <div className="lp-error" role="alert">{error}</div>}
 

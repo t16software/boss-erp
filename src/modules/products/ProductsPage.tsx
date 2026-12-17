@@ -1,6 +1,7 @@
 import { Fragment, useState, useMemo, useEffect, useRef } from 'react'
-import { Plus, Search, Pencil, Trash2, ChevronLeft, ChevronRight, X, Package, Tag, Maximize2, Minimize2, ArrowLeft, RotateCcw, CalendarDays, Clock, Download, Upload, AlertCircle, CheckCircle2 } from 'lucide-react'
-import type { Product, ProductCategory, ProductType } from '../../types'
+import { Plus, Search, Pencil, Trash2, ChevronLeft, ChevronRight, X, Package, Tag, Maximize2, Minimize2, ArrowLeft, RotateCcw, CalendarDays, Clock, Download, Upload, AlertCircle, CheckCircle2, ArrowRightLeft } from 'lucide-react'
+import type { Product, ProductCategory, ProductType, StockMovement } from '../../types'
+import StockLedger from '../shared/StockLedger'
 import type { GstRate } from '../../types'
 import * as ProductService from '../../services/product.service'
 import { api } from '../../services/api'
@@ -56,11 +57,16 @@ type Props = {
   activeTab?: 'products' | 'category'
   onTabChange?: (tab: string) => void
   gstRates?: GstRate[]
+  /** Stock movements (Inventory) — shown as the product's stock ledger in its view. Omitted without inventory access. */
+  movements?: StockMovement[]
+  /** Open the product's stock detail on the Inventory page */
+  onOpenInventory?: (productId: number) => void
 }
 
 export default function ProductsPage({
   products, categories, onUpdate, onUpdateCategories, onReload, onReloadCategories,
   canWrite, canImport = false, tenantId, onError, onSuccess, activeTab: activeTabProp, onTabChange, gstRates,
+  movements, onOpenInventory,
 }: Props) {
   const [pageSize, setPageSize] = usePageSize()
   const [activeTab, setActiveTabInternal] = useState<'products' | 'category'>(activeTabProp ?? 'products')
@@ -635,9 +641,10 @@ export default function ProductsPage({
       {showDetail && (() => {
         const p = showDetail
         const cat = p.categoryId != null ? catById[p.categoryId] : null
+        const showLedger = p.type !== 'Service' && !!movements
         return (
           <div className="coa-modal-overlay">
-            <div className="coa-modal" style={{ width: 'min(580px,95vw)' }} onClick={e => e.stopPropagation()}>
+            <div className="coa-modal" style={{ width: showLedger ? 'min(780px,95vw)' : 'min(580px,95vw)' }} onClick={e => e.stopPropagation()}>
               <div className="coa-modal-header">
                 <h4 className="coa-form-title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                   <span style={{ width: 30, height: 30, borderRadius: '50%', background: 'rgba(255,255,255,0.22)', color: '#fff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: '0.85rem', flexShrink: 0 }}>
@@ -671,6 +678,20 @@ export default function ProductsPage({
                     </div>
                   ))}
                 </div>
+                {showLedger && (
+                  <div style={{ marginTop: '1rem', paddingTop: '0.85rem', borderTop: '1px solid #e2e8f0' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', marginBottom: '0.5rem' }}>
+                      <strong style={{ fontSize: '0.82rem', color: '#0f172a', display: 'inline-flex', alignItems: 'center', gap: 6 }}><ArrowRightLeft size={14}/> Stock movements</strong>
+                      {onOpenInventory && (
+                        <button type="button" className="coa-btn-outline" style={{ fontSize: '0.75rem', padding: '0.25rem 0.6rem' }}
+                          onClick={() => { setShowDetail(null); onOpenInventory(p.id) }}>
+                          Open in Inventory
+                        </button>
+                      )}
+                    </div>
+                    <StockLedger movements={movements} product={p} maxHeight={300}/>
+                  </div>
+                )}
               </div>
               <div className="coa-modal-footer">
                 <button className="coa-btn-outline" onClick={() => setShowDetail(null)}>Close</button>

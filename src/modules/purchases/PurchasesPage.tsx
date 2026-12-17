@@ -43,6 +43,8 @@ type PurchaseDoc = {
   requester: string
   department: string
   receiver?: string
+  /** Debit note: the goods went back to the vendor (stock out); false = price-only note */
+  returnStock?: boolean
   notes: string
   gstType: 'cgst_sgst' | 'igst'
   taxMode: 'exclusive' | 'inclusive' | 'exempt'
@@ -69,6 +71,7 @@ type FormDraft = {
   requester: string
   department: string
   receiver: string
+  returnStock: boolean
   notes: string
   gstType: 'cgst_sgst' | 'igst'
   taxMode: 'exclusive' | 'inclusive' | 'exempt'
@@ -268,7 +271,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
       vendorId: 0, date: today(), dueDate: '',
       branchCode: defaultBranch(branches),
       status: tab.defaultStatus,
-      requester: '', department: '', receiver: '',
+      requester: '', department: '', receiver: '', returnStock: true,
       notes: '', gstType: 'cgst_sgst', taxMode: 'exclusive', items: [], linkId: 0,
     }
   }
@@ -364,6 +367,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
       requester:  pr.requester  ?? '',
       department: pr.department ?? '',
       receiver:   '',
+      returnStock: true,
       notes:      pr.notes      ?? '',
       gstType:    pr.gstType    ?? 'cgst_sgst',
       taxMode:    pr.taxMode    ?? 'exclusive',
@@ -390,6 +394,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
       requester:  d.requester  ?? '',
       department: d.department ?? '',
       receiver:   d.receiver   ?? '',
+      returnStock: d.returnStock !== false,
       notes:      d.notes      ?? '',
       gstType:    d.gstType    ?? 'cgst_sgst',
       taxMode:    d.taxMode    ?? 'exclusive',
@@ -459,6 +464,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
         requester:  form.requester,
         department: form.department,
         ...(tab.key === 'grn' ? { receiver: form.receiver } : {}),
+        ...(tab.key === 'debit-note' ? { returnStock: form.returnStock } : {}),
         ...(link ? { [link.key]: form.linkId || null } : {}),
         notes:      form.notes,
         gstType:    form.gstType,
@@ -709,6 +715,13 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
           <label>
             Receiver
             <input maxLength={80} placeholder="Received by (name)" value={form.receiver} onChange={e => setForm(p => ({ ...p, receiver: e.target.value }))}/>
+          </label>
+        )}
+        {tab.key === 'debit-note' && (
+          <label style={{ flexDirection: 'row', alignItems: 'center', gap: '0.4rem', cursor: 'pointer' }}
+            title="Ticked: the listed products leave stock (Purchase Return) when the note is issued. Untick for a price-only debit note (rate difference, short billing).">
+            <input type="checkbox" style={{ width: 'auto' }} checked={form.returnStock} onChange={e => setForm(p => ({ ...p, returnStock: e.target.checked }))}/>
+            Goods returned to vendor
           </label>
         )}
         <label className="coa-form-full">

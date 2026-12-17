@@ -20,7 +20,8 @@ import type {
   InventoryData,
   StockAdjustmentItem, MovementType, AdjustmentReason, ValuationMethod,
 } from '../../types'
-import type { Product } from '../../types'
+import type { Product, StockMovement } from '../../types'
+import StockLedger from '../shared/StockLedger'
 import * as InventoryService from '../../services/inventory.service'
 import { api } from '../../services/api'
 import { logActivity, buildSummary } from '../../services/activity-log'
@@ -36,10 +37,20 @@ type Tab = 'stocks' | 'movements' | 'adjustments' | 'valuation'
 
 const MOVEMENT_TYPES: MovementType[] = [
   'Purchase Receipt','Sales Delivery','Transfer In','Transfer Out',
-  'Opening Stock','Adjustment In','Adjustment Out','Production In','Production Out','Purchase Return',
+  'Opening Stock','Adjustment In','Adjustment Out','Production In','Production Out','Purchase Return','Sales Return',
 ]
-/** Movements that can be entered by hand — the rest come from GRNs, invoices, deliveries and adjustments */
-const MANUAL_MOVEMENT_TYPES: MovementType[] = ['Opening Stock', 'Transfer In', 'Transfer Out', 'Production In', 'Production Out']
+/**
+ * Movements that can be entered by hand — the rest come from GRNs, invoices, deliveries, credit / debit
+ * notes and adjustments. A Transfer is saved as a Transfer Out + Transfer In pair, so total stock is unchanged.
+ */
+type ManualMovementType = 'Opening Stock' | 'Transfer' | 'Production In' | 'Production Out'
+const MANUAL_MOVEMENT_TYPES: ManualMovementType[] = ['Opening Stock', 'Transfer', 'Production In', 'Production Out']
+const MANUAL_HINT: Record<ManualMovementType, string> = {
+  'Opening Stock':  'Adds stock the business already had before it started using the system.',
+  Transfer:         'Moves goods from one location to another — total stock does not change.',
+  'Production In':  'Adds finished goods made outside a work order.',
+  'Production Out': 'Takes out materials used up outside a work order.',
+}
 const ADJ_REASONS: AdjustmentReason[] = [
   'Physical Count','Damage / Expiry','Theft / Loss','Correction','Opening Balance','Other',
 ]
@@ -56,6 +67,7 @@ const MOVTYPE_COLOR: Record<string, string> = {
   'Production In':    '#009970',
   'Production Out':   '#f97316',
   'Purchase Return':  '#e11d48',
+  'Sales Return':     '#0ea5e9',
 }
 
 const ADJSTATUS_COLOR: Record<string, string> = {
@@ -77,16 +89,19 @@ interface Props {
   activeTab?: Tab
   onTabChange?: (tab: string) => void
   onGoToProducts?: () => void
+  /** Open this product's stock detail (e.g. "Open in Inventory" from the product view) */
+  focusProductId?: number | null
+  onFocusConsumed?: () => void
 }
 
 
 type MovementForm = {
-  date: string; type: MovementType; productId: number
+  date: string; type: ManualMovementType; productId: number
   qty: number; unitCost: number; fromLocationId: number | null
   toLocationId: number | null; referenceNo: string; branchCode: string; notes: string
 }
 
-export default function InventoryPage({ data, products, onUpdate, onReload, canWrite, tenantId, onError, onSuccess, activeTab: activeTabProp, onGoToProducts }: Props) {
+export default function InventoryPage({ data, products, onUpdate, onReload, canWrite, tenantId, onError, onSuccess, activeTab: activeTabProp, onGoToProducts, focusProductId, onFocusConsumed }: Props) {
   const [pageSize, setPageSize] = usePageSize()
   const [tab, setTabInternal] = useState<Tab>(activeTabProp ?? 'stocks')
 
@@ -111,6 +126,13 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
   const [detailMovSearch, setDetailMovSearch] = useState('')
   const [detailMovTypeFilter, setDetailMovTypeFilter] = useState('')
   const [detailAdjSearch, setDetailAdjSearch] = useState('')
+  useEffect(() => {
+    if (!focusProductId) return
+    setTabInternal('stocks'); setSelectedStockId(focusProductId); setDetailTab('movements')
+    setDetailMovSearch(''); setDetailMovTypeFilter(''); setDetailAdjSearch('')
+    onFocusConsumed?.()
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusProductId])
 
   // movement form
   const [showMovForm, setShowMovForm] = useState(false)
@@ -158,6 +180,9 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
       productId: !prod && 'Select a product.',
       qty:       !(movForm.qty > 0) && 'Quantity must be greater than 0.',
       unitCost:  movForm.unitCost < 0 && 'Unit cost cannot be negative.',
+      fromLocationId: movForm.type === 'Transfer' && !movForm.fromLocationId && 'Choose where the goods leave from.',
+      toLocationId:   movForm.type === 'Transfer' && (!movForm.toLocationId ? 'Choose where the goods go.'
+        : movForm.toLocationId === movForm.fromLocationId && 'Choose a different location.'),
     }) || !prod) return
     try {
       const saved = await api.post<{ movNo: string }>('/inventory/movements', { ...movForm, productCode: prod.code, productName: prod.name, unit: prod.unit })
@@ -190,7 +215,7 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
   const saveAdj = async () => {
     if (!adjFe.validate({
       date:       !adjForm.date && 'Date is required.',
-      locationId: !adjForm.locationId && 'Location is required.',
+      locationId: data.locations.length > 0 && !adjForm.locationId && 'Location is required.',
       items:      adjForm.items.length === 0 && 'Add at least one product.',
     })) return
     const result = InventoryService.addAdjustment(data, {
@@ -278,10 +303,10 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
 
   const activeCount = tab === 'stocks' ? filteredValRows.length : tab === 'movements' ? filteredMovs.length : tab === 'adjustments' ? filteredAdjs.length : filteredValRows.length
   const totalPages = Math.max(1, Math.ceil(activeCount / pageSize))
-  const pagedValRowsStocks = useMemo(() => sortedValRowsStocks.slice((page - 1) * pageSize, page * pageSize), [sortedValRowsStocks, page])
-  const pagedMovs          = useMemo(() => sortedMovs.slice((page - 1) * pageSize, page * pageSize),          [sortedMovs, page])
-  const pagedAdjs          = useMemo(() => sortedAdjs.slice((page - 1) * pageSize, page * pageSize),          [sortedAdjs, page])
-  const pagedValRows       = useMemo(() => sortedValRows.slice((page - 1) * pageSize, page * pageSize),       [sortedValRows, page])
+  const pagedValRowsStocks = useMemo(() => sortedValRowsStocks.slice((page - 1) * pageSize, page * pageSize), [sortedValRowsStocks, page, pageSize])
+  const pagedMovs          = useMemo(() => sortedMovs.slice((page - 1) * pageSize, page * pageSize),          [sortedMovs, page, pageSize])
+  const pagedAdjs          = useMemo(() => sortedAdjs.slice((page - 1) * pageSize, page * pageSize),          [sortedAdjs, page, pageSize])
+  const pagedValRows       = useMemo(() => sortedValRows.slice((page - 1) * pageSize, page * pageSize),       [sortedValRows, page, pageSize])
 
   const paginationBar = (label: string) => (
     <div className="coa-pagination">
@@ -428,11 +453,10 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
         const selProd = products.find(p => p.id === selectedStockId)
         if (!selRow || !selProd) return null
         const closeDetail = () => { setSelectedStockId(null); setDetailFullPage(false) }
-        const detailMovs = data.movements
-          .filter(m => m.productId === selectedStockId
-            && (!detailMovSearch || m.movNo.toLowerCase().includes(detailMovSearch.toLowerCase()) || m.referenceNo.toLowerCase().includes(detailMovSearch.toLowerCase()))
-            && (!detailMovTypeFilter || m.type === detailMovTypeFilter))
-          .slice().sort((a, b) => b.date.localeCompare(a.date))
+        const movFilter = (m: StockMovement) =>
+          (!detailMovSearch || m.movNo.toLowerCase().includes(detailMovSearch.toLowerCase()) || m.referenceNo.toLowerCase().includes(detailMovSearch.toLowerCase()))
+          && (!detailMovTypeFilter || m.type === detailMovTypeFilter)
+        const detailMovs = data.movements.filter(m => m.productId === selectedStockId && movFilter(m))
         const detailAdjs = data.adjustments
           .filter(a => a.items.some(i => i.productId === selectedStockId)
             && (!detailAdjSearch || a.adjNo.toLowerCase().includes(detailAdjSearch.toLowerCase())))
@@ -483,28 +507,7 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
                     {MOVEMENT_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
                   </select>
                 </div>
-                {detailMovs.length === 0 ? (
-                  <div style={{ textAlign: 'center', color: '#94a3b8', padding: '2rem 0', fontSize: '0.82rem' }}>No movements found</div>
-                ) : (
-                  <div className="coa-table-wrap">
-                    <table className="coa-table">
-                      <thead><tr><th>Date</th><th>Mov No</th><th>Type</th><th style={{ textAlign: 'right' }}>Qty</th><th style={{ textAlign: 'right' }}>Unit Cost</th><th style={{ textAlign: 'right' }}>Total</th><th>Ref</th></tr></thead>
-                      <tbody>
-                        {detailMovs.map(m => (
-                          <tr key={m.id}>
-                            <td style={{ color: '#475569' }}>{m.date}</td>
-                            <td className="inv-mono">{m.movNo}</td>
-                            <td><span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><span style={{ display: 'inline-block', width: 6, height: 6, borderRadius: '50%', background: MOVTYPE_COLOR[m.type] ?? '#94a3b8' }}/>{m.type}</span></td>
-                            <td className="inv-num">{m.qty.toLocaleString('en-IN')}</td>
-                            <td className="inv-num">₹{m.unitCost.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                            <td className="inv-num" style={{ fontWeight: 600 }}>₹{m.totalCost.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                            <td style={{ color: '#64748b' }}>{m.referenceNo || '—'}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
+                <StockLedger movements={data.movements} product={selProd} filter={movFilter}/>
               </div>
             )}
             {/* Adjustments tab */}
@@ -978,11 +981,14 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
               </label>
               <label>
                 <span>Movement Type <span className="req">*</span></span>
-                <select value={movForm.type} onChange={e => setMovForm(f => ({ ...f, type: e.target.value as MovementType }))}>
+                <select value={movForm.type} onChange={e => setMovForm(f => ({ ...f, type: e.target.value as ManualMovementType }))}>
                   {MANUAL_MOVEMENT_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
                 </select>
               </label>
             </div>
+            <p style={{ margin: '-0.2rem 0 0.6rem', fontSize: '0.75rem', color: '#64748b' }}>
+              {MANUAL_HINT[movForm.type]} Sales, purchases, returns and stock counts move stock from their own documents.
+            </p>
             <div className="inv-form-row">
               <label style={{ flex: '2 1 200px' }}>
                 <span>Product <span className="req">*</span></span>
@@ -1029,20 +1035,22 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
               </label>
             </div>
             <div className="inv-form-row">
-              <label>
-                <span>From Location</span>
-                <select value={movForm.fromLocationId ?? ''} onChange={e => setMovForm(f => ({ ...f, fromLocationId: e.target.value ? Number(e.target.value) : null }))}>
+              {movForm.type !== 'Opening Stock' && movForm.type !== 'Production In' && (<label>
+                <span>From Location {movForm.type === 'Transfer' && <span className="req">*</span>}</span>
+                <select className={movFe.cls('fromLocationId')} value={movForm.fromLocationId ?? ''} onChange={e => setMovForm(f => ({ ...f, fromLocationId: e.target.value ? Number(e.target.value) : null }))}>
                   <option value="">— None —</option>
                   {data.locations.map(l => <option key={l.id} value={l.id}>{l.code} – {l.name}</option>)}
                 </select>
-              </label>
-              <label>
-                <span>To Location</span>
-                <select value={movForm.toLocationId ?? ''} onChange={e => setMovForm(f => ({ ...f, toLocationId: e.target.value ? Number(e.target.value) : null }))}>
+                <FieldError msg={movFe.errors.fromLocationId}/>
+              </label>)}
+              {movForm.type !== 'Production Out' && (<label>
+                <span>To Location {movForm.type === 'Transfer' && <span className="req">*</span>}</span>
+                <select className={movFe.cls('toLocationId')} value={movForm.toLocationId ?? ''} onChange={e => setMovForm(f => ({ ...f, toLocationId: e.target.value ? Number(e.target.value) : null }))}>
                   <option value="">— None —</option>
                   {data.locations.map(l => <option key={l.id} value={l.id}>{l.code} – {l.name}</option>)}
                 </select>
-              </label>
+                <FieldError msg={movFe.errors.toLocationId}/>
+              </label>)}
             </div>
             <div className="inv-form-row">
               <label>
@@ -1111,6 +1119,7 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
               <label>
                 <span>Location <span className="req">*</span></span>
                 <select className={adjFe.cls('locationId')} value={adjForm.locationId} onChange={e => setAdjForm(f => ({ ...f, locationId: Number(e.target.value) }))}>
+                  {data.locations.length === 0 && <option value={0}>Main Store (set up on save)</option>}
                   {data.locations.map(l => <option key={l.id} value={l.id}>{l.code} – {l.name}</option>)}
                 </select>
                 <FieldError msg={adjFe.errors.locationId}/>

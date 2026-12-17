@@ -240,6 +240,8 @@ export type AppTheme = {
   logoText?: string
   brandName?: string
   logoUrl?: string
+  /** Version of the home-screen icon drawn from the logo / initials (services/appIcon.ts) */
+  appIconKey?: string
 }
 
 /** A named GST rate slab managed from GST Management */

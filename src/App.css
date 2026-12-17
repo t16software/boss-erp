@@ -4269,6 +4269,17 @@ td > .branch-tag:first-child, .branch-meta .branch-tag { margin-left: 0; }
 }
 .lp-pwd-toggle:hover { color: #6b7280; }
 
+/* "Keep me signed in on this device" */
+.lp-remember {
+  display: flex; align-items: center; gap: 0.55rem; margin-top: 0.1rem;
+  font-size: 0.82rem; font-weight: 500; color: #374151; cursor: pointer; user-select: none;
+}
+.lp-remember input {
+  width: 17px; height: 17px; margin: 0; flex-shrink: 0; cursor: pointer;
+  accent-color: var(--lp-primary, #2f55e6);
+}
+.lp-remember small { color: #9ca3af; font-size: 0.76rem; font-weight: 500; }
+.lp-remember-hint { margin: -0.45rem 0 0 1.65rem; font-size: 0.72rem; color: #9ca3af; text-align: left; }
 .lp-error {
   background: #fef2f2; border: 1.5px solid #fecaca; color: #dc2626;
   border-radius: 10px; padding: 0.55rem 0.85rem;
@@ -4440,30 +4451,37 @@ td > .branch-tag:first-child, .branch-meta .branch-tag { margin-left: 0; }
   background: linear-gradient(90deg, #1aa7d8 0%, #2f55e6 55%, #6a4ff0 100%);
   -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
 }
-.lpx-sub { margin: 0 0 2rem; max-width: 440px; font-size: 0.95rem; line-height: 1.65; color: #4a5578; }
+.lpx-sub { margin: 0 0 1.4rem; max-width: 540px; font-size: 0.93rem; line-height: 1.65; color: #4a5578; }
+.lpx-sub b { color: var(--lpx-navy); font-weight: 700; }
+/* "Why businesses choose BOSS" */
+.lpx-why { margin: 0 0 1.5rem; max-width: 560px; }
+.lpx-why-title { margin-bottom: 0.55rem; font-size: 0.72rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: #2f55e6; }
+.lpx-why-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.45rem 1.25rem; }
+.lpx-why-list li { display: flex; align-items: flex-start; gap: 0.45rem; font-size: 0.82rem; font-weight: 600; line-height: 1.35; color: #2b3660; }
+.lpx-why-list svg { flex-shrink: 0; margin-top: 1px; color: #16a34a; }
 
 .lpx-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; max-width: 560px; }
 .lpx-card {
-  padding: 1rem 1rem 0.95rem; border-radius: 14px;
+  /* icon beside the title, the line below them both */
+  display: grid; grid-template-columns: 34px minmax(0, 1fr); column-gap: 0.7rem; align-items: start;
+  padding: 0.85rem 0.95rem; border-radius: 14px;
   background: rgba(255,255,255,0.85); border: 1px solid #e1e7f5;
   box-shadow: 0 4px 14px rgba(18,16,79,0.05);
   transition: transform 0.18s, box-shadow 0.18s, border-color 0.18s;
 }
 .lpx-card:hover { transform: translateY(-2px); border-color: rgba(47,85,230,0.35); box-shadow: 0 10px 24px rgba(47,85,230,0.12); }
 .lpx-card-icon {
-  width: 34px; height: 34px; border-radius: 10px; margin-bottom: 0.65rem;
+  grid-row: span 2;
+  width: 34px; height: 34px; border-radius: 10px;
   display: flex; align-items: center; justify-content: center;
   color: var(--lpx-blue); background: linear-gradient(135deg, rgba(34,198,238,0.16), rgba(47,85,230,0.14));
 }
 .lpx-card-title { font-size: 0.88rem; font-weight: 700; color: var(--lpx-navy); margin-bottom: 0.25rem; }
 .lpx-card-desc { font-size: 0.76rem; line-height: 1.5; color: #64708f; }
 
-.lpx-modules { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 1rem; }
-.lpx-modules span {
-  padding: 0.22rem 0.65rem; border-radius: 99px; font-size: 0.7rem; font-weight: 600;
-  color: #3b4670; background: #fff; border: 1px solid #dfe5f3;
-}
 .lpx-copy { margin: 0; font-size: 0.7rem; color: #8a93ad; }
+.lpx-trust { display: flex; align-items: center; gap: 0.45rem; margin: 0 0 0.9rem; font-size: 0.78rem; font-weight: 600; color: #3d4a73; }
+.lpx-trust svg { color: #2f55e6; flex-shrink: 0; }
 
 /* Right side */
 .lp-shell--brand .lp-right {
@@ -4507,12 +4525,16 @@ td > .branch-tag:first-child, .branch-meta .branch-tag { margin-left: 0; }
   .lpx-left { padding: 1.75rem 2.5rem; }
   .lpx-logo { height: 62px; }
   .lpx-title { font-size: 2.15rem; }
-  .lpx-sub { margin-bottom: 1.4rem; }
-  .lpx-card { padding: 0.8rem 0.9rem; }
-  .lpx-card-icon { margin-bottom: 0.45rem; }
+  .lpx-sub { margin-bottom: 1rem; font-size: 0.88rem; }
+  .lpx-why { margin-bottom: 1rem; }
+  .lpx-body { padding: 1.25rem 0; }
+  .lpx-card { padding: 0.75rem 0.85rem; }
+}
+@media (max-height: 740px) {
+  .lpx-card-desc { display: none; }
 }
 @media (max-height: 680px) {
-  .lpx-sub, .lpx-card-desc { display: none; }
+  .lpx-sub, .lpx-why { display: none; }
 }
 /* Phones / narrow: brand header on top, sign-in right below */
 @media (max-width: 768px) {
@@ -4527,7 +4549,8 @@ td > .branch-tag:first-child, .branch-meta .branch-tag { margin-left: 0; }
   .lpx-body { padding: 1.25rem 0 0.5rem; }
   .lpx-title { font-size: 1.85rem; }
   .lpx-sub { margin-bottom: 0; font-size: 0.88rem; }
-  .lpx-cards, .lpx-bottom { display: none; }
+  /* Phones: sign-in stays near the top — the points and cards are for larger screens */
+  .lpx-why, .lpx-cards, .lpx-bottom { display: none; }
   .lpx-logo { height: 56px; }
 }
 

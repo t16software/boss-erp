@@ -54,7 +54,11 @@ import {
 import type { ModuleKey, ModuleManifest, CoaAccount, LedgerEntry, Branch, AppUser, Tenant, Document, DocFolder, DocLinkedModule, Notification, SystemConfig, SalesOrder, Vendor, VendorGroupDef, Customer, CustomerGroupDef, Product, ProductCategory, PurchaseFlowData, SalesFlowData, InventoryData, PosOrder, PosConfig, PosCashSession, PosCounter, ExtensionConfig, Plan, RoleRecord } from './types'
 import { ROLE_PERMISSIONS, can } from './services/rbac'
 import { DEFAULT_CONFIG, DEFAULT_VENDOR_GROUPS, DEFAULT_CUSTOMER_GROUPS } from './services/store'
-import { api, apiInFlight, getToken, clearToken, decodeJwt, setWorkingBranch } from './services/api'
+import { api, apiInFlight, getToken, clearToken, decodeJwt, setWorkingBranch, onApiChange } from './services/api'
+import { affectedBy, neededOn, ALL_SHARED, type SharedData } from './services/liveRefresh'
+import { applyInstallBranding } from './services/installBranding'
+import { ensureAppIcons } from './services/appIcon'
+import { loadHostBranding, storedHostBranding } from './services/branding'
 import i18n, { loadCustomTranslations } from './i18n'
 import { applyLanguage, applyTheme, effectiveTheme, readLook, saveLook } from './services/lookCache'
 import { loadTemplateData } from './services/docTemplates'
@@ -127,6 +131,7 @@ const GSTPage          = React.lazy(() => import('./modules/gst/GSTPage'))
 const StickerPrintPage = React.lazy(() => import('./modules/print/StickerPrintPage'))
 const CreateLetterPage = React.lazy(() => import('./modules/print/CreateLetterPage'))
 const QuickInvoicePage = React.lazy(() => import('./modules/print/QuickInvoicePage'))
+const QuickGrnPage     = React.lazy(() => import('./modules/purchases/QuickGrnPage'))
 const DashboardPage    = React.lazy(() => import('./modules/shared/DashboardPage'))
 
 /** Coerce Postgres NUMERIC string fields on PosCashSession rows to numbers */
@@ -257,6 +262,11 @@ const DEFAULT_ENABLED: Record<ModuleKey, boolean> = {
 function App() {
   const location   = useLocation()
   const navigate   = useNavigate()
+  // "Add to Home Screen": BOSS with this address's organisation icon (services/installBranding.ts)
+  useEffect(() => {
+    applyInstallBranding(storedHostBranding(), location.pathname)
+    void loadHostBranding().then(b => applyInstallBranding(b, location.pathname))
+  }, [location.pathname])
   const [loggedInUser, setLoggedInUser] = useState<AppUser | null>(() => {
     try {
       const token = getToken()
@@ -351,6 +361,13 @@ function App() {
       </React.Suspense>
     )
   }
+  if (location.pathname === '/quick-grn') {
+    return (
+      <React.Suspense fallback={<div style={{ display:'flex', alignItems:'center', justifyContent:'center', height:'100vh', color:'#64748b', fontSize:14 }}>Loading…</div>}>
+        <QuickGrnPage />
+      </React.Suspense>
+    )
+  }
   if (location.pathname === '/create-letter') {
     return (
       <React.Suspense fallback={<div style={{ display:'flex', alignItems:'center', justifyContent:'center', height:'100vh', color:'#64748b', fontSize:14 }}>Loading…</div>}>
@@ -415,6 +432,8 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
   const [warehouseTab, setWarehouseTab] = useState<WarehouseTab>('locations')
   const [productTab, setProductTab]   = useState<ProductTab>('products')
   const [inventoryTab, setInventoryTab] = useState<InventoryTab>('stocks')
+  /** Product whose stock detail the Inventory page opens with (from the product view) */
+  const [inventoryFocus, setInventoryFocus] = useState<number | null>(null)
   const [reportTab, setReportTab] = useState<ReportTab>('sales')
   const [gstTab, setGstTab] = useState<GstTab>('settings')
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('company')
@@ -906,6 +925,18 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
     setInventoryData(newData)
   }
 
+  // The organisation's home-screen icon follows its logo / initials and colour — drawn again (once)
+  // by an Admin's browser when they change (services/appIcon.ts)
+  useEffect(() => {
+    if (activeUser.role !== 'Admin' || activeUser.support) return
+    const t = tenants.find(x => x.id === activeUser.tenantId)
+    if (!t) return
+    const theme = { ...sysConfig.theme, ...(t.theme ?? {}) }
+    void ensureAppIcons(theme, theme.brandName || t.name)
+      .then(u => { if (u) setTenants(prev => prev.map(x => x.id === u.id ? { ...x, ...u } : x)) })
+      .catch(() => { /* tried again next time */ })
+  }, [tenants, activeUser.role, activeUser.tenantId, activeUser.support, sysConfig.theme])
+
   /** Fresh stock movements, adjustments and product stock after the server changed them */
   const reloadInventory = async () => {
     const [movements, adjustments, prods] = await Promise.all([
@@ -917,12 +948,111 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
     setProducts(prods)
   }
 
+  /**
+   * Live refresh: after a save, the shared data the server may have changed as a side effect (a GRN
+   * adds stock, an invoice posts to the ledger …) is marked out of date. What the open page shows is
+   * re-read at once; the rest when a page that shows it opens (services/liveRefresh.ts). Saves in quick
+   * succession are gathered into one refresh. Coming back to the tab after a while marks everything
+   * out of date, to pick up what other users changed meanwhile.
+   */
+  const staleRef = useRef(new Set<SharedData>())
+  const flushStaleRef = useRef<() => void>(() => {})
+  const pathRef = useRef(location.pathname)
+  useEffect(() => { pathRef.current = location.pathname; flushStaleRef.current() }, [location.pathname])
+  useEffect(() => {
+    if (dataLoading) return
+    let stopped = false
+    let timer: number | undefined
+    const keep = <T,>(set: (v: T) => void) => (r: PromiseSettledResult<T>) => { if (!stopped && r.status === 'fulfilled') set(r.value) }
+
+    const refresh = (what: Set<SharedData>) => {
+      if (what.has('products')) void Promise.allSettled([api.get<Product[]>('/products')]).then(([r]) => keep(setProducts)(r))
+      if (what.has('inventory')) {
+        void Promise.allSettled([
+          api.get<InventoryData['movements']>('/inventory/movements'),
+          api.get<InventoryData['adjustments']>('/inventory/adjustments'),
+          api.get<InventoryData['locations']>('/inventory/locations'),
+        ]).then(([mv, adj, loc]) => {
+          if (stopped) return
+          setInventoryData(prev => ({
+            ...prev,
+            ...(mv.status === 'fulfilled' ? { movements: mv.value } : {}),
+            ...(adj.status === 'fulfilled' ? { adjustments: adj.value } : {}),
+            ...(loc.status === 'fulfilled' ? { locations: loc.value } : {}),
+          }))
+        })
+      }
+      if (what.has('purchases')) {
+        const keys = ['requests', 'quotations', 'orders', 'grns', 'invoices', 'debitNotes'] as const
+        const paths = ['requests', 'quotations', 'orders', 'grns', 'invoices', 'debit-notes']
+        void Promise.allSettled(paths.map(p => api.get<unknown[]>(`/purchase-flow/${p}`))).then(rs => {
+          if (stopped) return
+          const loaded: Partial<PurchaseFlowData> = {}
+          rs.forEach((r, i) => { if (r.status === 'fulfilled') (loaded as Record<string, unknown>)[keys[i]] = r.value })
+          setPfData(prev => ({ ...prev, ...loaded }))
+        })
+      }
+      if (what.has('sales')) {
+        const keys = ['proposals', 'packingLists', 'deliveryVouchers', 'invoices', 'creditNotes', 'proformaInvoices'] as const
+        const paths = ['proposals', 'packing-lists', 'delivery-vouchers', 'invoices', 'credit-notes', 'proforma']
+        void Promise.allSettled(paths.map(p => api.get<unknown[]>(`/sales-flow/${p}`))).then(rs => {
+          if (stopped) return
+          const raw: Record<string, unknown[]> = {}
+          rs.forEach((r, i) => { if (r.status === 'fulfilled') raw[keys[i]] = r.value })
+          setSfData(prev => ({ ...prev, ...normalizeSalesFlow(raw as Parameters<typeof normalizeSalesFlow>[0]) }))
+        })
+      }
+      if (what.has('ledger')) {
+        void Promise.allSettled([api.get<LedgerEntry[]>('/ledger'), api.get<CoaAccount[]>('/coa')]).then(([led, coa]) => {
+          keep(setLedgers)(led); keep(setCoaList)(coa)
+        })
+      }
+    }
+
+    /** Re-read what is out of date and shown on the open page */
+    const flush = () => {
+      const now = new Set(neededOn(pathRef.current).filter(d => staleRef.current.has(d)))
+      if (!now.size) return
+      now.forEach(d => staleRef.current.delete(d))
+      refresh(now)
+    }
+    flushStaleRef.current = flush
+    flush()
+
+    const offChange = onApiChange(({ path }) => {
+      const hit = affectedBy(path)
+      if (!hit.length) return
+      hit.forEach(d => staleRef.current.add(d))
+      window.clearTimeout(timer)
+      timer = window.setTimeout(flush, 300)
+    })
+
+    let hiddenAt = 0
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return }
+      if (hiddenAt && Date.now() - hiddenAt > 60_000) { ALL_SHARED.forEach(d => staleRef.current.add(d)); flush() }
+      hiddenAt = 0
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+
+    return () => {
+      stopped = true
+      window.clearTimeout(timer)
+      flushStaleRef.current = () => {}
+      offChange()
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [dataLoading, activeUser.tenantId])
+
   /** POS checkout: the server saves the order and books its paid invoice in one transaction */
   const handlePosCheckout = async (order: PosOrder) => {
-    const saved = await api.post<PosOrder>('/pos/orders', order)
+    const saved = await api.post<PosOrder>('/pos/orders', order).catch(err => {
+      // Refused (e.g. a price changed): the register re-prices its cart from the fresh product list
+      api.get<Product[]>('/products').then(setProducts).catch(() => {})
+      throw err
+    })
     setPosOrders(prev => [saved, ...prev])
-    // Stock and the invoice list changed on the server — refresh what the app shows
-    api.get<Product[]>('/products').then(setProducts).catch(console.error)
+    // Stock and the invoice changed on the server — live refresh re-reads them
     return saved
   }
 
@@ -930,7 +1060,6 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
   const handlePosVoid = async (id: number) => {
     const saved = await api.patch<PosOrder>(`/pos/orders/${id}/void`, {})
     setPosOrders(prev => prev.map(o => o.id === id ? saved : o))
-    api.get<Product[]>('/products').then(setProducts).catch(console.error)
     return saved
   }
 
@@ -1520,6 +1649,8 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
                   activeTab={productTab}
                   onTabChange={tab => setProductTab(tab as ProductTab)}
                   gstRates={sysConfig.gstRates}
+                  movements={userCan('inventory:read') ? inventoryData.movements : undefined}
+                  onOpenInventory={userCan('inventory:read') ? id => { setInventoryFocus(id); setInventoryTab('stocks'); navigate('/inventory') } : undefined}
                 />
           )}/>
 
@@ -1538,6 +1669,8 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
                   activeTab={inventoryTab}
                   onTabChange={tab => setInventoryTab(tab as InventoryTab)}
                   onGoToProducts={() => navigate('/products')}
+                  focusProductId={inventoryFocus}
+                  onFocusConsumed={() => setInventoryFocus(null)}
                 />
           )}/>
 

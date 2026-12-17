@@ -123,7 +123,9 @@ router.post('/login', async (req, res) => {
     email: user.email as string, role: user.role as string, mustChangePassword: user.must_change_password === true,
     branchCode: (user.branch_code as string | undefined) ?? '',
   }
-  res.json({ token: signToken(sessionUser), user: sessionUser })
+  // "Keep me signed in on this device" — a 7-day session instead of the usual one
+  const remember = (req.body as { remember?: unknown })?.remember === true
+  res.json({ token: signToken(sessionUser, undefined, { remember }), user: sessionUser })
 })
 
 /** POST /api/auth/support/exit — leave an organisation the Super Admin signed in to; back to the platform session */

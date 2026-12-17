@@ -1,5 +1,5 @@
 /**
- * Tenant configuration file (JSON) — company profile, branches, users, customer / vendor groups,
+ * Tenant configuration file (JSON, or Excel / CSV — services/dataFileFormats.ts) — company profile, branches, users, customer / vendor groups,
  * customers, vendors, product categories, products and document templates in one file (format "boss-erp-tenant-config", server/lib/tenantConfig.ts).
  *
  *   <ConfigFilePicker>   in Add Tenant: pick a file; it is imported once the organisation is created
@@ -8,14 +8,19 @@
  * Importing adds what is new and updates what matches (by code, else name). Nothing is deleted.
  */
 import { useRef, useState } from 'react'
-import { Download, FileJson, Upload, CheckCircle2, AlertTriangle, X, FileDown, KeyRound } from 'lucide-react'
+import { Download, FileJson, FileSpreadsheet, Upload, CheckCircle2, AlertTriangle, X, FileDown, KeyRound } from 'lucide-react'
 import type { Tenant } from '../../types'
 import { api } from '../../services/api'
+import { FORMATS, IMPORT_ACCEPT, csvAsSection, formatOf, readDataFile, saveDataFile, type FileFormat } from '../../services/dataFileFormats'
 
 export const CONFIG_FORMAT = 'boss-erp-tenant-config'
 const MAX_FILE = 6 * 1024 * 1024
 
-export type ConfigFile = { name: string; data: Record<string, unknown> }
+export type ConfigFile = {
+  name: string; data: Record<string, unknown>
+  /** A CSV file: its rows and the section they were read as */
+  csv?: { table: (string | number | boolean | null)[][]; section: SectionKey; options: SectionKey[] }
+}
 export type NewUserPassword = { name: string; email: string; tempPassword: string }
 export type ImportSummary = {
   company: boolean
@@ -57,25 +62,56 @@ const TEMPLATE = {
   templates: { sales: { termsText: 'Payment within 30 days.' } },
 }
 
-export const saveJson = (data: unknown, filename: string) => {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }))
-  const a = document.createElement('a')
-  a.href = url; a.download = filename
-  document.body.appendChild(a); a.click(); a.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
+/** Saves exported sections as JSON, Excel or CSV (CSV: one file per section). `base` has no extension. */
+export const saveConfig = (data: Record<string, unknown>, base: string, format: FileFormat, sections: readonly SectionKey[] = ALL_SECTIONS) =>
+  saveDataFile(data, base, format, [...sections], SECTIONS)
+
+/**
+ * Read and lightly check a chosen JSON, Excel or CSV file (the server checks every row on import).
+ * `only`: the sections a CSV can hold (it is matched by file name, else by its columns).
+ */
+export async function readConfig(file: File, only: readonly SectionKey[] = ALL_SECTIONS): Promise<ConfigFile> {
+  if (file.size > MAX_FILE) throw new Error('The file is too large (max 6 MB).')
+  const { data: d, csv } = await readDataFile(file, SECTIONS, only)
+  if (d.format !== undefined && d.format !== CONFIG_FORMAT) throw new Error(`This is not a tenant config file ("format" should be "${CONFIG_FORMAT}").`)
+  return { name: file.name, data: d, ...(csv ? { csv: csv as ConfigFile['csv'] } : {}) }
 }
 
-/** Read and lightly check a chosen file (the server checks every row on import) */
-export async function readConfig(file: File): Promise<ConfigFile> {
-  if (!/\.json$/i.test(file.name)) throw new Error('Choose a .json file.')
-  if (file.size > MAX_FILE) throw new Error('The file is too large (max 6 MB).')
-  let data: unknown
-  try { data = JSON.parse(await file.text()) } catch { throw new Error('This file is not valid JSON.') }
-  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('The file must contain one JSON object.')
-  const d = data as Record<string, unknown>
-  if (d.format !== undefined && d.format !== CONFIG_FORMAT) throw new Error(`This is not a tenant config file ("format" should be "${CONFIG_FORMAT}").`)
-  return { name: file.name, data: d }
+/** A CSV read as another section */
+export const withCsvSection = (file: ConfigFile, section: SectionKey): ConfigFile =>
+  file.csv ? { ...file, data: csvAsSection(file.csv.table, section), csv: { ...file.csv, section } } : file
+
+/** Export format choice */
+export function FormatPicker({ value, onChange }: { value: FileFormat; onChange: (f: FileFormat) => void }) {
+  return (
+    <div className="tcf-sections-head" style={{ marginTop: '0.5rem' }}>
+      <span>Format</span>
+      {FORMATS.map(f => (
+        <label key={f.key} className="tcf-tick">
+          <input type="radio" name="tcf-format" checked={value === f.key} onChange={() => onChange(f.key)}/> {f.label}
+        </label>
+      ))}
+    </div>
+  )
 }
+
+/** For a CSV: which section it holds (guessed from its name / columns; can be changed) */
+export function CsvSection({ file, onChange }: { file: ConfigFile; onChange: (f: ConfigFile) => void }) {
+  if (!file.csv) return null
+  return (
+    <label className="tcf-hint" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', margin: '0.4rem 0 0' }}>
+      This CSV holds
+      <select className="coa-input" style={{ width: 'auto', padding: '0.2rem 0.4rem' }} value={file.csv.section}
+        onChange={e => onChange(withCsvSection(file, e.target.value as SectionKey))}>
+        {file.csv.options.map(k => <option key={k} value={k}>{SECTIONS.find(([s]) => s === k)![1]}</option>)}
+      </select>
+    </label>
+  )
+}
+
+/** File icon by format */
+export const FileIcon = ({ name, size }: { name: string; size: number }) =>
+  formatOf(name) === 'json' ? <FileJson size={size}/> : <FileSpreadsheet size={size}/>
 
 const count = (v: unknown) => (Array.isArray(v) ? v.length : 0)
 
@@ -220,19 +256,23 @@ export function ConfigFilePicker({ value, onChange }: { value: ConfigFile | null
     <div className="tcf-picker">
       <div className="tcf-picker-head">
         <span><FileJson size={14}/> Configuration file <small>(optional)</small></span>
-        <button type="button" className="tcf-link" onClick={() => saveJson(TEMPLATE, 'tenant-config-template.json')}><FileDown size={12}/> Template</button>
+        <span style={{ display: 'inline-flex', gap: '0.6rem' }}>
+          <button type="button" className="tcf-link" onClick={() => void saveConfig(TEMPLATE, 'tenant-config-template', 'xlsx')}><FileDown size={12}/> Excel template</button>
+          <button type="button" className="tcf-link" onClick={() => void saveConfig(TEMPLATE, 'tenant-config-template', 'json')}><FileDown size={12}/> JSON template</button>
+        </span>
       </div>
-      <p className="tcf-hint">Company profile, branches, users, customers, vendors, products (with their groups and categories) and document templates from a JSON file — imported as soon as the tenant is created.</p>
+      <p className="tcf-hint">Company profile, branches, users, customers, vendors, products (with their groups and categories) and document templates from an Excel, CSV or JSON file — imported as soon as the tenant is created.</p>
       {value ? (
         <div className="tcf-file">
-          <span className="tcf-file-name"><FileJson size={13}/> {value.name}</span>
+          <span className="tcf-file-name"><FileIcon name={value.name} size={13}/> {value.name}</span>
           <button type="button" className="tcf-icon" onClick={() => { onChange(null); if (input.current) input.current.value = '' }} aria-label="Remove file"><X size={13}/></button>
+          <CsvSection file={value} onChange={onChange}/>
           <Contents file={value}/>
         </div>
       ) : (
-        <button type="button" className="coa-btn-outline" onClick={() => input.current?.click()}><Upload size={13}/> Choose .json file</button>
+        <button type="button" className="coa-btn-outline" onClick={() => input.current?.click()}><Upload size={13}/> Choose file (.xlsx, .csv, .json)</button>
       )}
-      <input ref={input} type="file" accept=".json,application/json" hidden onChange={e => void pick(e.target.files?.[0])}/>
+      <input ref={input} type="file" accept={IMPORT_ACCEPT} hidden onChange={e => void pick(e.target.files?.[0])}/>
       {error && <Problems message={error}/>}
     </div>
   )
@@ -255,6 +295,7 @@ export function TenantConfigPanel({ tenant, onImported, onSuccess, onError }: {
   /** Sections to export, and the sections of the chosen file to import */
   const [exportPick, setExportPick] = useState<Set<SectionKey>>(() => new Set(ALL_SECTIONS))
   const [importPick, setImportPick] = useState<Set<SectionKey>>(new Set())
+  const [format, setFormat] = useState<FileFormat>('xlsx')
 
   const pick = async (f: File | undefined) => {
     setProblem(null); setChecked(false); setResult(null)
@@ -272,9 +313,9 @@ export function TenantConfigPanel({ tenant, onImported, onSuccess, onError }: {
     try {
       const all = exportPick.size === ALL_SECTIONS.length
       const chosen = ALL_SECTIONS.filter(k => exportPick.has(k))
-      const data = await api.get<unknown>(`/tenants/${tenant.id}/config${all ? '' : `?sections=${chosen.join(',')}`}`)
+      const data = await api.get<Record<string, unknown>>(`/tenants/${tenant.id}/config${all ? '' : `?sections=${chosen.join(',')}`}`)
       const part = all ? 'config' : chosen.length <= 3 ? chosen.join('-') : 'config-part'
-      saveJson(data, `${tenant.code.toLowerCase()}-${part}-${new Date().toISOString().slice(0, 10)}.json`)
+      await saveConfig(data, `${tenant.code.toLowerCase()}-${part}-${new Date().toISOString().slice(0, 10)}`, format, chosen)
     } catch (e) { onError(e instanceof Error ? e.message : 'Could not download the configuration') }
     finally { setBusy('') }
   }
@@ -302,35 +343,37 @@ export function TenantConfigPanel({ tenant, onImported, onSuccess, onError }: {
         <h3 className="cfg-panel-title">Configuration File</h3>
       </div>
       <p className="tcf-hint" style={{ maxWidth: 680 }}>
-        Set up or update <b>{tenant.name}</b> from one JSON file: company profile, branches, users, customers and vendors with their
+        Set up or update <b>{tenant.name}</b> from one Excel (a sheet per section), CSV (a section per file) or JSON file: company profile, branches, users, customers and vendors with their
         groups, products with their categories, and document templates. Importing adds what is new and updates what matches —
         branches by code, users by email, customers / vendors / products by code (else by name), groups and categories by name.
-        Fields left out keep their current value; nothing is deleted. Opening stock is set only for products the file creates — existing stock is not changed. New users get a
+        Fields left out (or blank cells in Excel / CSV) keep their current value; nothing is deleted. Opening stock is set only for products the file creates — existing stock is not changed. New users get a
         temporary password (emailed, shown once here).
       </p>
 
       <div className="tcf-box">
         <h4 className="tcf-box-title"><Download size={14}/> Export</h4>
         <SectionPicker value={exportPick} onChange={setExportPick}/>
+        <FormatPicker value={format} onChange={setFormat}/>
         <div className="tcf-actions">
           <button type="button" className="coa-btn-outline" onClick={() => void download()} disabled={!!busy || !exportPick.size}>
             <Download size={13}/> {busy === 'export' ? 'Preparing…' : exportPick.size === ALL_SECTIONS.length ? 'Download full config' : `Download ${exportPick.size} section${exportPick.size === 1 ? '' : 's'}`}
           </button>
-          <button type="button" className="coa-btn-outline" onClick={() => saveJson(TEMPLATE, 'tenant-config-template.json')}><FileDown size={13}/> Blank template</button>
+          <button type="button" className="coa-btn-outline" onClick={() => void saveConfig(TEMPLATE, 'tenant-config-template', format)}><FileDown size={13}/> Blank template</button>
         </div>
       </div>
 
       <div className="tcf-box">
         <h4 className="tcf-box-title"><Upload size={14}/> Import</h4>
         <div className="tcf-actions">
-          <button type="button" className="coa-btn-primary" onClick={() => input.current?.click()} disabled={!!busy}><Upload size={13}/> Upload config (.json)</button>
-          <input ref={input} type="file" accept=".json,application/json" hidden onChange={e => void pick(e.target.files?.[0])}/>
+          <button type="button" className="coa-btn-primary" onClick={() => input.current?.click()} disabled={!!busy}><Upload size={13}/> Upload config (.xlsx, .csv, .json)</button>
+          <input ref={input} type="file" accept={IMPORT_ACCEPT} hidden onChange={e => void pick(e.target.files?.[0])}/>
         </div>
 
       {file && (
         <div className="tcf-file tcf-file--panel">
-          <span className="tcf-file-name"><FileJson size={13}/> {file.name}</span>
+          <span className="tcf-file-name"><FileIcon name={file.name} size={13}/> {file.name}</span>
           <button type="button" className="tcf-icon" onClick={() => { setFile(null); setChecked(false); setProblem(null) }} aria-label="Remove file"><X size={13}/></button>
+          <CsvSection file={file} onChange={f => { setFile(f); setImportPick(new Set(fileSections(f.data))); setChecked(false) }}/>
           <p className="tcf-hint" style={{ margin: '0.4rem 0 0' }}>Tick the sections to import:</p>
           <Contents file={file} picked={importPick} onPick={s => { setImportPick(s); setChecked(false) }}/>
           {checked && <p className="tcf-ok"><CheckCircle2 size={13}/> The ticked sections are valid — ready to import.</p>}

@@ -29,6 +29,16 @@ async function onlyTenantColumns(body: Record<string, unknown>): Promise<Record<
 }
 
 const router = Router()
+
+/** A tenant row for the app — without the home-screen icon images (served by /api/branding/icon) */
+function presentTenant(row: Record<string, unknown>) {
+  const t = toCamel(row)
+  if (t.theme && typeof t.theme === 'object') {
+    const { appIcon192: _a, appIcon512: _b, ...theme } = t.theme as Record<string, unknown>
+    t.theme = theme
+  }
+  return t
+}
 router.use(authenticate)
 
 /** GET /api/tenants — Super Admin sees all; others see only their own */
@@ -44,7 +54,7 @@ router.get('/', async (req, res, next) => {
     }
     sql += ' ORDER BY name'
     const { rows } = await pool.query(sql, params)
-    res.json(rows.map(toCamel))
+    res.json(rows.map(presentTenant))
   } catch (err) { next(err) }
 })
 
@@ -112,15 +122,20 @@ router.put('/me/profile', requireRole('Super Admin', 'Admin'), async (req, res, 
     )
     if (!rows[0]) { res.status(404).json({ error: 'Not found' }); return }
     await syncTenantRow(tenantId)
-    res.json(toCamel(rows[0]))
+    res.json(presentTenant(rows[0]))
   } catch (err) { next(err) }
 })
 
 /**
  * PUT /api/tenants/me/branding — Admin or Super Admin updates their own tenant's
  * look: theme colours, logo initials, brand name and uploaded logo (data URL).
- * Body: { primaryColor, darkColor, accentColor, lightTint, midTint, tintBg, logoText, brandName, logoUrl }
+ * Body: { primaryColor, darkColor, accentColor, lightTint, midTint, tintBg, logoText, brandName, logoUrl,
+ *         appIcon192, appIcon512, appIconKey }
+ * The app icons are square PNGs the browser makes from the logo (or initials) — the "Add to Home
+ * Screen" icon, served by GET /api/branding/icon/:size.png (src/services/appIcon.ts).
  */
+const ICON_RE = /^data:image\/png;base64,[A-Za-z0-9+/]+=*$/
+const MAX_ICON_CHARS = 400_000
 const HEX_RE  = /^#[0-9a-f]{6}$/i
 const LOGO_RE = /^data:image\/(png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/]+=*$/
 const MAX_LOGO_CHARS = 700_000   // ≈ 500 KB image after base64
@@ -136,6 +151,14 @@ router.put('/me/branding', requireRole('Admin', 'Super Admin'), async (req, res,
       }
       theme[key] = b[key]
     }
+    for (const key of ['appIcon192', 'appIcon512']) {
+      if (b[key] === undefined) continue
+      if (typeof b[key] !== 'string' || !ICON_RE.test(b[key] as string) || (b[key] as string).length > MAX_ICON_CHARS) {
+        res.status(400).json({ error: 'App icon must be a PNG image under 300 KB.' }); return
+      }
+      theme[key] = b[key]
+    }
+    if (typeof b.appIconKey === 'string') theme.appIconKey = b.appIconKey.slice(0, 40)
     if (typeof b.logoText === 'string')  theme.logoText  = b.logoText.trim().slice(0, 3).toUpperCase()
     if (typeof b.brandName === 'string') theme.brandName = b.brandName.trim().slice(0, 60)
     if (b.logoUrl !== undefined && b.logoUrl !== null && b.logoUrl !== '') {
@@ -159,7 +182,7 @@ router.put('/me/branding', requireRole('Admin', 'Super Admin'), async (req, res,
       [JSON.stringify(merged), tenantId]
     )
     await syncTenantRow(tenantId)
-    res.json(toCamel(rows[0]))
+    res.json(presentTenant(rows[0]))
   } catch (err) { next(err) }
 })
 
@@ -168,7 +191,7 @@ router.get('/:id', async (req, res, next) => {
   try {
     const { rows } = await pool.query('SELECT * FROM tenants WHERE id = $1', [req.params.id])
     if (!rows[0]) { res.status(404).json({ error: 'Not found' }); return }
-    res.json(toCamel(rows[0]))
+    res.json(presentTenant(rows[0]))
   } catch (err) { next(err) }
 })
 
@@ -309,7 +332,7 @@ router.post('/', requireRole('Super Admin'), async (req, res, next) => {
       if (status && status < 500) { res.status(status).json({ error: (err as Error).message }); return }
       throw err
     }
-    res.status(201).json({ ...toCamel(rows[0]), ...(adminUser ? { adminUser } : {}) })
+    res.status(201).json({ ...presentTenant(rows[0]), ...(adminUser ? { adminUser } : {}) })
   } catch (err) {
     const e = err as { code?: string; constraint?: string }
     if (e.code === '23505' && e.constraint === 'idx_tenants_subdomain') {
@@ -364,7 +387,7 @@ router.put('/:id', requireRole('Super Admin'), async (req, res, next) => {
     if (!rows[0]) { res.status(404).json({ error: 'Not found' }); return }
     await syncTenantRow(rows[0].id as number)
     if ('status' in body) forgetAccessCache()
-    res.json(toCamel(rows[0]))
+    res.json(presentTenant(rows[0]))
   } catch (err) {
     const e = err as { code?: string; constraint?: string }
     if (e.code === '23505' && e.constraint === 'idx_tenants_subdomain') {

@@ -122,7 +122,8 @@ router.post('/me/password', async (req, res, next) => {
     await pool.query('UPDATE app_users SET password_hash = $1, must_change_password = FALSE WHERE id = $2', [hash, userId])
     // Fresh, unrestricted session (replaces a temporary-password token)
     const u = req.user!
-    res.json({ ok: true, token: signToken({ id: u.userId, tenantId: u.tenantId, name: u.name ?? u.email, role: u.role, email: u.email }) })
+    // (a "Keep me signed in" session stays kept; every other session of this user is signed out)
+    res.json({ ok: true, token: signToken({ id: u.userId, tenantId: u.tenantId, name: u.name ?? u.email, role: u.role, email: u.email }, undefined, { remember: u.rem }) })
   } catch (err) { next(err) }
 })
 

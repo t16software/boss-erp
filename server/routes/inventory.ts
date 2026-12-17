@@ -6,13 +6,26 @@ import { authenticate } from '../middleware/auth.js'
 import { toCamel } from '../lib/transform.js'
 import type { PoolClient } from 'pg'
 import { accountFor, postVoucher, round2 } from '../lib/sales-effects.js'
-import { RuleError, sqlDate, nextDocNo } from '../lib/sales-rules.js'
+import { RuleError, sqlDate, nextDocNo, assertDate } from '../lib/sales-rules.js'
 
 const router = Router()
 router.use(authenticate)
 
 const WRITE_ROLES = ['Super Admin', 'Admin', 'Finance Manager', 'Branch Accountant']
 const SUPER_ADMIN = 'Super Admin'
+const ADJ_REASONS = ['Physical Count', 'Damage / Expiry', 'Theft / Loss', 'Correction', 'Opening Balance', 'Other']
+
+/**
+ * Which way each movement type moves a product's stock. Stock only ever changes through a
+ * movement (products.ts ignores stock on edit), so a product's stock on any date is its current
+ * stock less the movements dated after it.
+ */
+const STOCK_IN  = ['Purchase Receipt', 'Opening Stock', 'Adjustment In', 'Transfer In', 'Production In', 'Sales Return']
+const STOCK_OUT = ['Sales Delivery', 'Adjustment Out', 'Transfer Out', 'Production Out', 'Purchase Return']
+
+/** Serialises stock changes of one organisation (also taken by manual movements and production) */
+const lockStock = (client: PoolClient, tenantId: number) =>
+  client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`stock_movements:${tenantId}`])
 
 /** Fetch all adjustment rows with their items via LEFT JOIN + json_agg */
 const ADJ_SELECT = `
@@ -40,30 +53,81 @@ const ADJ_SELECT = `
   LEFT JOIN stock_adjustment_items i ON i.adj_id = a.id
 `
 
-async function insertItems(db: { query: PoolClient['query'] }, adjId: number, items: Record<string, unknown>[]) {
-  if (items.length === 0) return
-  const vals: unknown[] = []
-  const placeholders = items.map((it, idx) => {
-    const b = idx * 9
-    vals.push(
-      adjId,
-      it.productId ?? it.product_id,
-      it.productCode ?? it.product_code,
-      it.productName ?? it.product_name,
-      it.unit ?? 'pcs',
-      it.systemQty ?? it.system_qty ?? 0,
-      it.physicalQty ?? it.physical_qty ?? 0,
-      it.unitCost ?? it.unit_cost ?? 0,
-      idx,
-    )
-    return `($${b+1},$${b+2},$${b+3},$${b+4},$${b+5},$${b+6},$${b+7},$${b+8},$${b+9})`
-  }).join(',')
-  await db.query(
-    `INSERT INTO stock_adjustment_items
-       (adj_id, product_id, product_code, product_name, unit, system_qty, physical_qty, unit_cost, sort_order)
-     VALUES ${placeholders}`,
-    vals,
-  )
+type AdjItem = { productId: number; physicalQty: number; unitCost: number }
+
+/**
+ * Adjustment lines: each a stocked product of this organisation, listed once, with a
+ * non-negative physical count. Product code / name / unit come from the product itself.
+ */
+async function checkAdjItems(client: Pick<PoolClient, 'query'>, tenantId: number, raw: unknown): Promise<AdjItem[]> {
+  const items = Array.isArray(raw) ? raw as Record<string, unknown>[] : []
+  if (items.length === 0) throw new RuleError('Add at least one product to the adjustment.')
+  const ids = items.map((it, n) => {
+    const id = Number(it.productId ?? it.product_id)
+    if (!id) throw new RuleError(`Line ${n + 1}: product is missing.`)
+    return id
+  })
+  const { rows } = await client.query('SELECT id, name, type FROM products WHERE tenant_id = $1 AND id = ANY($2) AND deleted_at IS NULL', [tenantId, ids])
+  const byId = new Map(rows.map(r => [Number(r.id), r]))
+  const seen = new Set<number>()
+  return items.map((it, n) => {
+    const p = byId.get(ids[n])
+    if (!p) throw new RuleError(`Line ${n + 1} (${it.productName ?? ''}): the product no longer exists.`)
+    if (p.type === 'Service') throw new RuleError(`${p.name} is a service — services don't hold stock.`)
+    if (seen.has(p.id)) throw new RuleError(`${p.name} is listed twice — count it on one line.`)
+    seen.add(p.id)
+    const phys = Number(it.physicalQty ?? it.physical_qty)
+    if (!(phys >= 0)) throw new RuleError(`${p.name}: physical quantity can't be negative.`)
+    const cost = Number(it.unitCost ?? it.unit_cost ?? 0)
+    return { productId: p.id, physicalQty: phys, unitCost: cost > 0 ? cost : 0 }
+  })
+}
+
+async function insertItems(client: Pick<PoolClient, 'query'>, adjId: number, items: AdjItem[]) {
+  for (const [idx, it] of items.entries()) {
+    await client.query(
+      `INSERT INTO stock_adjustment_items
+         (adj_id, product_id, product_code, product_name, unit, system_qty, physical_qty, unit_cost, sort_order)
+       SELECT $1, p.id, p.code, p.name, COALESCE(p.unit, 'Nos'), 0, $3, $4, $5 FROM products p WHERE p.id = $2`,
+      [adjId, it.productId, it.physicalQty, it.unitCost, idx])
+  }
+}
+
+/**
+ * Count the adjustment against the books: each line's system quantity becomes the product's stock
+ * on the adjustment date (sales, receipts … after that date are not part of the count), a line
+ * without a cost takes the product's purchase price, and the total variance is updated.
+ * Run when a draft is saved and again just before posting, so a draft posted days later is still right.
+ */
+async function countAgainstStock(client: Pick<PoolClient, 'query'>, tenantId: number, adjId: number) {
+  await client.query(
+    `UPDATE stock_adjustment_items i SET
+        system_qty = p.stock_qty - COALESCE((
+          SELECT SUM(CASE WHEN m.type = ANY($3) THEN m.qty WHEN m.type = ANY($4) THEN -m.qty ELSE 0 END)
+            FROM stock_movements m
+           WHERE m.tenant_id = $2 AND m.product_id = p.id AND m.date > a.date), 0),
+        unit_cost = CASE WHEN i.unit_cost > 0 THEN i.unit_cost ELSE COALESCE(p.purchase_price, 0) END
+       FROM stock_adjustments a, products p
+      WHERE i.adj_id = $1 AND a.id = i.adj_id AND p.id = i.product_id AND p.tenant_id = $2`,
+    [adjId, tenantId, STOCK_IN, STOCK_OUT])
+  await client.query(
+    `UPDATE stock_adjustments SET total_variance_cost = COALESCE((SELECT SUM(variance_cost) FROM stock_adjustment_items WHERE adj_id = $1), 0)
+      WHERE id = $1`, [adjId])
+}
+
+/** The location named, if it is this organisation's; else its first active one (a "Main Store" is set up if there is none) */
+async function adjLocation(client: Pick<PoolClient, 'query'>, tenantId: number, wanted: unknown): Promise<number> {
+  if (wanted) {
+    const { rows } = await client.query('SELECT id FROM stock_locations WHERE id = $1 AND tenant_id = $2', [wanted, tenantId])
+    if (!rows[0]) throw new RuleError('The chosen stock location no longer exists.')
+    return rows[0].id
+  }
+  const { rows } = await client.query(`SELECT id FROM stock_locations WHERE tenant_id = $1 AND status = 'Active' ORDER BY id LIMIT 1`, [tenantId])
+  if (rows[0]) return rows[0].id
+  const { rows: [loc] } = await client.query(
+    `INSERT INTO stock_locations (tenant_id, code, name, type, address, status) VALUES ($1, 'MAIN', 'Main Store', 'Store', '', 'Active')
+     ON CONFLICT (tenant_id, code) DO UPDATE SET status = 'Active' RETURNING id`, [tenantId])
+  return loc.id
 }
 
 async function fetchAdj(id: number) {
@@ -86,6 +150,8 @@ async function postAdjustmentEffects(client: PoolClient, tenantId: number, adjId
     `SELECT 1 FROM stock_movements WHERE tenant_id = $1 AND reference_no = $2 AND type IN ('Adjustment In','Adjustment Out') LIMIT 1`,
     [tenantId, adj.adj_no])
   if (done) return
+  await lockStock(client, tenantId)
+  await countAgainstStock(client, tenantId, adjId)
   const { rows: items } = await client.query(
     `SELECT i.product_id, i.product_code, i.product_name, i.unit, i.variance::float AS variance, i.unit_cost::float AS unit_cost, p.type
        FROM stock_adjustment_items i JOIN products p ON p.id = i.product_id AND p.tenant_id = $2
@@ -114,14 +180,11 @@ async function postAdjustmentEffects(client: PoolClient, tenantId: number, adjId
        { coaCode: inventory, debit: 0, credit: -value, narration: `Stock loss ${adj.adj_no}` }])
 }
 
-/** Adjustment lines must name a product and a non-negative physical count */
-function assertAdjItems(items: Record<string, unknown>[]) {
-  if (items.length === 0) throw new RuleError('Add at least one product to the adjustment.')
-  items.forEach((it, n) => {
-    if (!(it.productId ?? it.product_id)) throw new RuleError(`Line ${n + 1}: product is missing.`)
-    const phys = Number(it.physicalQty ?? it.physical_qty)
-    if (!(phys >= 0)) throw new RuleError(`Line ${n + 1} (${it.productName ?? ''}): physical quantity can't be negative.`)
-  })
+/** Header fields shared by create and update */
+function adjHeader(b: Record<string, unknown>) {
+  const reason = String(b.reason ?? '').trim() || 'Physical Count'
+  if (!ADJ_REASONS.includes(reason)) throw new RuleError(`Reason must be one of: ${ADJ_REASONS.join(', ')}.`)
+  return { date: assertDate('Adjustment date', b.date), reason, notes: String(b.notes ?? ''), branchCode: String(b.branchCode ?? b.branch_code ?? '') }
 }
 
 /** GET /adjustments */
@@ -141,78 +204,55 @@ router.post('/adjustments', async (req: Request, res: Response, next) => {
     if (!WRITE_ROLES.includes(req.user!.role)) { res.status(403).json({ error: 'Insufficient permissions' }); return }
     const tenantId = req.user!.tenantId
     const b = req.body as Record<string, unknown>
-    const items = Array.isArray(b.items) ? b.items as Record<string, unknown>[] : []
-    assertAdjItems(items)
     const status = String(b.status ?? 'Draft')
     if (!['Draft', 'Posted'].includes(status)) throw new RuleError(`A new adjustment can't start as ${status}.`)
-    if (!(b.locationId ?? b.location_id)) {
-      const { rows: loc } = await pool.query(`SELECT id FROM stock_locations WHERE tenant_id = $1 AND status = 'Active' ORDER BY id LIMIT 1`, [tenantId])
-      if (!loc[0]) throw new RuleError('Add a stock location first (Warehouse → Locations).')
-      b.locationId = loc[0].id
-    }
-    if (!String(b.reason ?? '').trim()) b.reason = 'Physical Count'
+    const h = adjHeader(b)
     const client = await pool.connect()
     try {
-    await client.query('BEGIN')
-    const adjNo = await nextDocNo(client, 'stock_adjustments', 'adj_no', tenantId, b.adjNo ?? b.adj_no, 'ADJ-', 5)
-    const { rows: [adj] } = await client.query(
-      `INSERT INTO stock_adjustments
-         (tenant_id, adj_no, date, location_id, reason, status, total_variance_cost, approved_by, notes, branch_code)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
-      [
-        tenantId,
-        adjNo,
-        b.date,
-        b.locationId ?? b.location_id,
-        b.reason,
-        status,
-        b.totalVarianceCost ?? b.total_variance_cost ?? 0,
-        status === 'Posted' ? req.user!.email : null,
-        b.notes ?? '',
-        b.branchCode ?? b.branch_code ?? '',
-      ],
-    )
-    await insertItems(client, adj.id as number, items)
-    if (status === 'Posted') await postAdjustmentEffects(client, tenantId, adj.id as number)
-    await client.query('COMMIT')
-    res.status(201).json(await fetchAdj(adj.id as number))
+      await client.query('BEGIN')
+      const items = await checkAdjItems(client, tenantId, b.items)
+      const locationId = await adjLocation(client, tenantId, b.locationId ?? b.location_id)
+      const adjNo = await nextDocNo(client, 'stock_adjustments', 'adj_no', tenantId, b.adjNo ?? b.adj_no, 'ADJ-', 5)
+      const { rows: [adj] } = await client.query(
+        `INSERT INTO stock_adjustments
+           (tenant_id, adj_no, date, location_id, reason, status, total_variance_cost, approved_by, notes, branch_code)
+         VALUES ($1,$2,$3,$4,$5,$6,0,$7,$8,$9) RETURNING id`,
+        [tenantId, adjNo, h.date, locationId, h.reason, status, status === 'Posted' ? req.user!.email : null, h.notes, h.branchCode])
+      await insertItems(client, adj.id as number, items)
+      await countAgainstStock(client, tenantId, adj.id as number)
+      if (status === 'Posted') await postAdjustmentEffects(client, tenantId, adj.id as number)
+      await client.query('COMMIT')
+      res.status(201).json(await fetchAdj(adj.id as number))
     } catch (err) { await client.query('ROLLBACK').catch(() => {}); throw err } finally { client.release() }
   } catch (err) { next(err) }
 })
 
-/** PUT /adjustments/:id */
+/** PUT /adjustments/:id — edit a draft, or move it to Posted / Rejected */
 router.put('/adjustments/:id', async (req: Request, res: Response, next) => {
   try {
     if (!WRITE_ROLES.includes(req.user!.role)) { res.status(403).json({ error: 'Insufficient permissions' }); return }
     const id = Number(req.params.id)
-    const tenantId = req.user!.tenantId
     const isSuperAdmin = req.user!.role === SUPER_ADMIN
     const b = req.body as Record<string, unknown>
-    const items = Array.isArray(b.items) ? b.items as Record<string, unknown>[] : []
-    const { rows: prevRows } = await pool.query('SELECT status, tenant_id FROM stock_adjustments WHERE id = $1', [id])
-    const prev = prevRows[0]
-    if (!prev || (!isSuperAdmin && prev.tenant_id !== tenantId)) { res.status(404).json({ error: 'Not found' }); return }
-    if (prev.status !== 'Draft') throw new RuleError(`This adjustment is already ${prev.status} and can't be changed.`)
-    if (!['Draft', 'Posted', 'Rejected'].includes(String(b.status))) throw new RuleError('Invalid adjustment status.')
-    assertAdjItems(items)
-    if (b.status === 'Posted') b.approvedBy = req.user!.email
-    const baseParams = [
-      b.adjNo ?? b.adj_no, b.date, b.locationId ?? b.location_id, b.reason, b.status,
-      b.totalVarianceCost ?? b.total_variance_cost ?? 0,
-      b.approvedBy ?? b.approved_by ?? null,
-      b.notes ?? '', b.branchCode ?? b.branch_code ?? '', id,
-    ]
-    const sql = isSuperAdmin
-      ? `UPDATE stock_adjustments SET adj_no=$1,date=$2,location_id=$3,reason=$4,status=$5,total_variance_cost=$6,approved_by=$7,notes=$8,branch_code=$9 WHERE id=$10`
-      : `UPDATE stock_adjustments SET adj_no=$1,date=$2,location_id=$3,reason=$4,status=$5,total_variance_cost=$6,approved_by=$7,notes=$8,branch_code=$9 WHERE id=$10 AND tenant_id=$11`
-    const params = isSuperAdmin ? baseParams : [...baseParams, tenantId]
+    const status = String(b.status ?? 'Draft')
+    if (!['Draft', 'Posted', 'Rejected'].includes(status)) throw new RuleError('Invalid adjustment status.')
     const client = await pool.connect()
     try {
       await client.query('BEGIN')
-      await client.query(sql, params)
+      const { rows: [prev] } = await client.query('SELECT status, tenant_id FROM stock_adjustments WHERE id = $1 FOR UPDATE', [id])
+      if (!prev || (!isSuperAdmin && prev.tenant_id !== req.user!.tenantId)) { await client.query('ROLLBACK'); res.status(404).json({ error: 'Not found' }); return }
+      if (prev.status !== 'Draft') throw new RuleError(`This adjustment is already ${prev.status} and can't be changed.`)
+      const tenantId = prev.tenant_id as number
+      const h = adjHeader(b)
+      const items = await checkAdjItems(client, tenantId, b.items)
+      const locationId = await adjLocation(client, tenantId, b.locationId ?? b.location_id)
+      await client.query(
+        `UPDATE stock_adjustments SET date=$2, location_id=$3, reason=$4, status=$5, approved_by=$6, notes=$7, branch_code=$8 WHERE id=$1`,
+        [id, h.date, locationId, h.reason, status, status === 'Posted' ? req.user!.email : null, h.notes, h.branchCode])
       await client.query('DELETE FROM stock_adjustment_items WHERE adj_id=$1', [id])
       await insertItems(client, id, items)
-      if (b.status === 'Posted') await postAdjustmentEffects(client, prev.tenant_id, id)
+      await countAgainstStock(client, tenantId, id)
+      if (status === 'Posted') await postAdjustmentEffects(client, tenantId, id)
       await client.query('COMMIT')
     } catch (err) { await client.query('ROLLBACK').catch(() => {}); throw err } finally { client.release() }
     res.json(await fetchAdj(id))
@@ -225,14 +265,10 @@ router.delete('/adjustments/:id', async (req: Request, res: Response, next) => {
     if (!WRITE_ROLES.includes(req.user!.role)) { res.status(403).json({ error: 'Insufficient permissions' }); return }
     const id = Number(req.params.id)
     const isSuperAdmin = req.user!.role === SUPER_ADMIN
-    const { rows: cur } = await pool.query('SELECT status FROM stock_adjustments WHERE id = $1', [id])
-    if (cur[0]?.status === 'Posted') throw new RuleError('A posted adjustment has changed stock and accounts and can\'t be deleted.')
-    await pool.query(
-      isSuperAdmin
-        ? 'DELETE FROM stock_adjustments WHERE id=$1'
-        : 'DELETE FROM stock_adjustments WHERE id=$1 AND tenant_id=$2',
-      isSuperAdmin ? [id] : [id, req.user!.tenantId],
-    )
+    const { rows: cur } = await pool.query('SELECT status, tenant_id FROM stock_adjustments WHERE id = $1', [id])
+    if (!cur[0] || (!isSuperAdmin && cur[0].tenant_id !== req.user!.tenantId)) { res.status(404).json({ error: 'Not found' }); return }
+    if (cur[0].status === 'Posted') throw new RuleError('A posted adjustment has changed stock and accounts and can\'t be deleted.')
+    await pool.query('DELETE FROM stock_adjustments WHERE id=$1', [id])
     res.status(204).end()
   } catch (err) { next(err) }
 })
@@ -243,6 +279,9 @@ router.use('/locations', crudRouter({ table: 'stock_locations',   orderBy: 'name
  * movements; here only opening stock, transfers and production can be entered, and each
  * one changes the product's stock in the same transaction. Movements are an audit trail:
  * they can't be edited or deleted (post a counter-movement or an adjustment instead).
+ *
+ * A 'Transfer' moves goods between two locations: it is recorded as a Transfer Out from one and a
+ * Transfer In to the other, so the product's total stock does not change.
  */
 const MANUAL_IN  = ['Opening Stock', 'Transfer In', 'Production In']
 const MANUAL_OUT = ['Transfer Out', 'Production Out']
@@ -253,36 +292,57 @@ router.post('/movements', async (req: Request, res: Response, next) => {
     const tenantId = req.user!.tenantId
     const b = req.body as Record<string, unknown>
     const type = String(b.type ?? '')
-    if (![...MANUAL_IN, ...MANUAL_OUT].includes(type)) {
-      throw new RuleError(`"${type}" movements come from their documents (GRN, invoice, delivery, adjustment). Choose Opening Stock, Transfer or Production.`)
+    if (![...MANUAL_IN, ...MANUAL_OUT, 'Transfer'].includes(type)) {
+      throw new RuleError(`"${type}" movements come from their documents (GRN, invoice, delivery, credit / debit note, adjustment). Choose Opening Stock, Transfer or Production.`)
     }
     const qty = Number(b.qty)
     if (!(qty > 0)) throw new RuleError('Quantity must be more than zero.')
-    const date = sqlDate(b.date)
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new RuleError('Date is missing or not valid.')
+    const date = assertDate('Movement date', b.date)
+    const unitCostIn = Number(b.unitCost ?? b.unit_cost)
+    if (unitCostIn < 0) throw new RuleError('Unit cost can\'t be negative.')
+    const fromLoc = Number(b.fromLocationId ?? b.from_location_id) || null
+    const toLoc   = Number(b.toLocationId ?? b.to_location_id) || null
+    if (type === 'Transfer') {
+      if (!fromLoc || !toLoc) throw new RuleError('Choose the location the goods leave and the one they go to.')
+      if (fromLoc === toLoc) throw new RuleError('Choose two different locations for a transfer.')
+    }
+    const locIds = [fromLoc, toLoc].filter(Boolean)
+    if (locIds.length) {
+      const { rows } = await pool.query('SELECT id FROM stock_locations WHERE tenant_id = $1 AND id = ANY($2)', [tenantId, locIds])
+      if (rows.length !== new Set(locIds).size) throw new RuleError('A chosen stock location no longer exists.')
+    }
     const { rows: prod } = await pool.query('SELECT id, code, name, unit, type, purchase_price FROM products WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL', [b.productId ?? b.product_id, tenantId])
     const p = prod[0]
     if (!p) throw new RuleError('Choose a product.')
     if (p.type === 'Service') throw new RuleError(`${p.name} is a service — services don't hold stock.`)
-    const unitCost = Number(b.unitCost ?? b.unit_cost ?? p.purchase_price) || 0
+    const unitCost = unitCostIn > 0 ? unitCostIn : Number(p.purchase_price) || 0
+    // A transfer is two legs that cancel out; anything else is one movement
+    const legs = type === 'Transfer'
+      ? [{ type: 'Transfer Out', from: fromLoc, to: null }, { type: 'Transfer In', from: null, to: toLoc }]
+      : [{ type, from: fromLoc, to: toLoc }]
     const client = await pool.connect()
     try {
       await client.query('BEGIN')
-      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`stock_movements:${tenantId}`])
-      // Highest existing number + 1 (deleted rows and every branch included) — a count would repeat numbers
-      const movNo = await nextDocNo(client, 'stock_movements', 'mov_no', tenantId, null, 'MOV-', 5)
-      const { rows: [mov] } = await client.query(
-        `INSERT INTO stock_movements
-           (tenant_id, mov_no, date, type, product_id, product_code, product_name, unit, qty, unit_cost, total_cost,
-            from_location_id, to_location_id, reference_no, branch_code, notes)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *`,
-        [tenantId, movNo, date, type, p.id, p.code, p.name, p.unit ?? 'Nos', qty, unitCost,
-         Math.round(qty * unitCost * 100) / 100, b.fromLocationId ?? null, b.toLocationId ?? null,
-         b.referenceNo ?? '', b.branchCode ?? '', b.notes ?? ''])
-      await client.query('UPDATE products SET stock_qty = stock_qty + $1 WHERE id = $2 AND tenant_id = $3',
-        [MANUAL_IN.includes(type) ? qty : -qty, p.id, tenantId])
+      await lockStock(client, tenantId)
+      const saved = []
+      for (const leg of legs) {
+        // Highest existing number + 1 (deleted rows and every branch included) — a count would repeat numbers
+        const movNo = await nextDocNo(client, 'stock_movements', 'mov_no', tenantId, null, 'MOV-', 5)
+        const { rows: [mov] } = await client.query(
+          `INSERT INTO stock_movements
+             (tenant_id, mov_no, date, type, product_id, product_code, product_name, unit, qty, unit_cost, total_cost,
+              from_location_id, to_location_id, reference_no, branch_code, notes)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *`,
+          [tenantId, movNo, date, leg.type, p.id, p.code, p.name, p.unit ?? 'Nos', qty, unitCost,
+           round2(qty * unitCost), leg.from, leg.to, b.referenceNo ?? '', b.branchCode ?? '', b.notes ?? ''])
+        saved.push(mov)
+      }
+      if (type !== 'Transfer') {
+        await client.query('UPDATE products SET stock_qty = stock_qty + $1 WHERE id = $2 AND tenant_id = $3',
+          [MANUAL_IN.includes(type) ? qty : -qty, p.id, tenantId])
+      }
       await client.query('COMMIT')
-      res.status(201).json(toCamel(mov))
+      res.status(201).json({ ...toCamel(saved[0]), movNo: saved.map(m => m.mov_no).join(' / ') })
     } catch (err) { await client.query('ROLLBACK').catch(() => {}); throw err } finally { client.release() }
   } catch (err) { next(err) }
 })

@@ -5,8 +5,8 @@
  * GRNs                         → custom: stock in on "Received"/"Partial", removed on "Cancelled"
  * Purchase Invoices            → custom: payable + input GST ledger when Posted/Paid/Overdue,
  *                                stock in when not raised against a GRN, vendor payment on "Paid"
- * Debit Notes                  → custom: payable reduction + stock return when Issued/Settled,
- *                                refund received on "Settled"
+ * Debit Notes                  → custom: payable reduction when Issued/Settled (+ stock return when
+ *                                "returnStock" — off for a price-only note), refund received on "Settled"
  *
  * Booked documents can't be edited or deleted — they must be cancelled, which reverses
  * their stock / ledger effects (see lib/purchase-effects.ts). Mirrors sales-flow.ts.
@@ -24,6 +24,7 @@ import {
   postPurchaseInvoiceLedger, postVendorPayment, reverseVendorPayment,
   postDebitNoteLedger, postDebitNoteRefund, reverseDebitNoteRefund,
 } from '../lib/purchase-effects.js'
+import { stockedProducts } from '../lib/sales-effects.js'
 import {
   RuleError, assertTransition, nextDocNo, reverseVoucher, isVoucherOpen,
   sqlDate, todayStr, assertDate, termsToDays, addDays, computeTotals,
@@ -79,6 +80,31 @@ async function fetchDoc(kind: Kind, tenantId: number, id: number) {
 type Content = {
   date: string; vendorId: number; branchCode: string; linkId: number | null; dueDate: string | null
   subtotal: number; totalTax: number; grandTotal: number; taxMode: string; gstType: string; items: unknown[]
+  /** Debit note: the goods go back to the vendor (stock out). Always true for other documents. */
+  returnStock: boolean
+}
+
+/**
+ * Goods returned on debit notes can't exceed what the invoice bought, product by product
+ * (other returning debit notes on the same invoice count too).
+ */
+async function assertReturnWithinInvoice(client: PoolClient, tenantId: number, pinvId: number | null, items: unknown[], excludeId: number | null) {
+  const returning = await stockedProducts(client, tenantId, purchaseLines(items))
+  if (!returning.length || !pinvId) return   // services only: nothing leaves stock anyway
+  const { rows: [inv] } = await client.query('SELECT pinv_no, items FROM purchase_invoices WHERE id = $1 AND tenant_id = $2', [pinvId, tenantId])
+  if (!inv) return
+  const bought = new Map((await stockedProducts(client, tenantId, purchaseLines(inv.items))).map(s => [s.product.id, s.qty]))
+  const { rows: others } = await client.query(
+    `SELECT items FROM debit_notes WHERE tenant_id = $1 AND pinv_id = $2 AND deleted_at IS NULL AND status <> 'Cancelled' AND return_stock
+        AND ($3::int IS NULL OR id <> $3)`, [tenantId, pinvId, excludeId])
+  const returned = new Map<number, number>()
+  for (const o of others) for (const r of await stockedProducts(client, tenantId, purchaseLines(o.items))) returned.set(r.product.id, (returned.get(r.product.id) ?? 0) + r.qty)
+  for (const { product, qty } of returning) {
+    const boughtQty = bought.get(product.id) ?? 0
+    if (!boughtQty) throw new RuleError(`${product.name} is not on invoice ${inv.pinv_no} — it can't be returned against it.`)
+    const left = Math.round((boughtQty - (returned.get(product.id) ?? 0)) * 1000) / 1000
+    if (qty > left + 1e-9) throw new RuleError(`${product.name}: ${qty} returned, but only ${Math.max(0, left)} of the ${boughtQty} bought on ${inv.pinv_no} can still be returned.`)
+  }
 }
 
 /** Validate an editable document and derive its money fields from the line items */
@@ -129,10 +155,13 @@ async function prepare(client: PoolClient, kind: Kind, tenantId: number, b: Reco
     }
   }
 
+  const returnStock = kind !== DN || (b.returnStock ?? b.return_stock) !== false
+  if (kind === DN && returnStock) await assertReturnWithinInvoice(client, tenantId, linkId, money.items, docId)
+
   return {
     date, vendorId, branchCode: String(b.branchCode ?? b.branch_code ?? ''), linkId, dueDate,
     subtotal: money.subtotal, totalTax: money.totalTax, grandTotal: money.grandTotal,
-    taxMode: money.taxMode, gstType: String(b.gstType ?? b.gst_type ?? 'cgst_sgst'), items: money.items,
+    taxMode: money.taxMode, gstType: String(b.gstType ?? b.gst_type ?? 'cgst_sgst'), items: money.items, returnStock,
   }
 }
 
@@ -166,8 +195,9 @@ async function applyEffects(client: PoolClient, kind: Kind, tenantId: number, do
   const voucher = `DN-${docNo}`
   if (DN.booked.includes(newStatus)) {
     const { rowCount } = await client.query('SELECT 1 FROM ledger_entries WHERE tenant_id = $1 AND voucher_no = $2 LIMIT 1', [tenantId, voucher])
-    if (!rowCount) await postDebitNoteLedger(client, tenantId, docNo, v.date, branch, v.grandTotal, v.totalTax, lines, v.gstType)
-    await postPurchaseReturn(client, tenantId, docNo, v.date, branch, lines)
+    // Price-only note: nothing leaves stock, so the whole credit goes to Purchases
+    if (!rowCount) await postDebitNoteLedger(client, tenantId, docNo, v.date, branch, v.grandTotal, v.totalTax, v.returnStock ? lines : [], v.gstType)
+    if (v.returnStock) await postPurchaseReturn(client, tenantId, docNo, v.date, branch, lines)
     if (newStatus === 'Settled') await postDebitNoteRefund(client, tenantId, docNo, today, branch, v.grandTotal)
     else if (prevStatus === 'Settled') await reverseDebitNoteRefund(client, tenantId, docNo, today, branch)
   } else if (newStatus === 'Cancelled') {
@@ -226,10 +256,10 @@ function docRoutes(path: string, kind: Kind) {
       const extra = EXTRA[kind.key]
       const cols = [kind.noCol, 'date', 'vendor_id', 'branch_code', kind.linkCol, 'subtotal', 'total_tax', 'grand_total',
                     'notes', 'status', 'items', 'requester', 'department', 'tax_mode', 'gst_type',
-                    ...(kind === PINV ? ['due_date'] : []), ...(kind === DN ? ['amount'] : []), ...extra]
+                    ...(kind === PINV ? ['due_date'] : []), ...(kind === DN ? ['amount', 'return_stock'] : []), ...extra]
       const vals = [docNo, v.date, v.vendorId, v.branchCode, v.linkId, v.subtotal, v.totalTax, v.grandTotal,
                     b.notes ?? '', status, JSON.stringify(v.items), b.requester ?? '', b.department ?? '', v.taxMode, v.gstType,
-                    ...(kind === PINV ? [v.dueDate] : []), ...(kind === DN ? [v.grandTotal] : []), ...extra.map(c => b[c] ?? '')]
+                    ...(kind === PINV ? [v.dueDate] : []), ...(kind === DN ? [v.grandTotal, v.returnStock] : []), ...extra.map(c => b[c] ?? '')]
       const { rows } = await client.query(
         `INSERT INTO ${kind.table} (tenant_id, ${cols.join(', ')}) VALUES ($1, ${cols.map((_, i) => `$${i + 2}`).join(', ')}) RETURNING id`,
         [tenantId, ...vals])
@@ -270,7 +300,8 @@ function docRoutes(path: string, kind: Kind) {
       const v: Content = locked
         ? { date: sqlDate(prev.date), vendorId: Number(prev.vendor_id), branchCode: prev.branch_code ?? '', linkId: prev[kind.linkCol] ?? null,
             dueDate: prev.due_date ? sqlDate(prev.due_date) : null, subtotal: Number(prev.subtotal), totalTax: Number(prev.total_tax),
-            grandTotal: Number(prev.grand_total), taxMode: prev.tax_mode, gstType: prev.gst_type, items: prev.items ?? [] }
+            grandTotal: Number(prev.grand_total), taxMode: prev.tax_mode, gstType: prev.gst_type, items: prev.items ?? [],
+            returnStock: kind !== DN || prev.return_stock !== false }
         : await prepare(client, kind, tenantId, b, id)
       if (locked && kind === PINV && (b.dueDate ?? b.due_date)) {
         const due = assertDate('Due date', b.dueDate ?? b.due_date)
@@ -285,10 +316,10 @@ function docRoutes(path: string, kind: Kind) {
       const extra = EXTRA[kind.key]
       const sets = ['date', 'vendor_id', 'branch_code', kind.linkCol, 'subtotal', 'total_tax', 'grand_total', 'notes', 'status',
                     'items', 'requester', 'department', 'tax_mode', 'gst_type',
-                    ...(kind === PINV ? ['due_date'] : []), ...(kind === DN ? ['amount'] : []), ...extra]
+                    ...(kind === PINV ? ['due_date'] : []), ...(kind === DN ? ['amount', 'return_stock'] : []), ...extra]
       const vals = [v.date, v.vendorId, v.branchCode, v.linkId, v.subtotal, v.totalTax, v.grandTotal, b.notes ?? prev.notes ?? '', newStatus,
                     JSON.stringify(v.items), b.requester ?? prev.requester ?? '', b.department ?? prev.department ?? '', v.taxMode, v.gstType,
-                    ...(kind === PINV ? [v.dueDate] : []), ...(kind === DN ? [v.grandTotal] : []), ...extra.map(c => b[c] ?? prev[c] ?? '')]
+                    ...(kind === PINV ? [v.dueDate] : []), ...(kind === DN ? [v.grandTotal, v.returnStock] : []), ...extra.map(c => b[c] ?? prev[c] ?? '')]
       await client.query(
         `UPDATE ${kind.table} SET ${sets.map((c, i) => `${c} = $${i + 3}`).join(', ')} WHERE id = $1 AND tenant_id = $2`,
         [id, tenantId, ...vals])
