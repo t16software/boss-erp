@@ -11989,3 +11989,12 @@ button.prod-bulk-all:hover { background: #fef2f2; border-color: #fca5a5; color: 
 .prod-bulk-type { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.82rem; color: #475569; }
 .prod-bulk-type .coa-input { width: 100%; letter-spacing: 0.08em; }
 @media (max-width: 600px) { .prod-bulk-del { margin-left: 0; width: 100%; justify-content: center; } }
+
+/* Product Catalogue → Category list (same look as the Products list) */
+.coa-table tr.prod-catlist-row { cursor: pointer; }
+.prod-cat-name { display: flex; align-items: center; gap: 0.6rem; font-size: 0.86rem; font-weight: 600; color: #1e293b; }
+.prod-cat-swatch { width: 12px; height: 12px; border-radius: 4px; flex-shrink: 0; box-shadow: 0 0 0 2px #fff, 0 0 0 3px rgba(15, 23, 42, 0.08); }
+.coa-table td.prod-cat-num { text-align: right; font-size: 0.8rem; color: #475569; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.prod-cat-link { font-weight: 700; color: var(--bp, #2563eb); }
+.coa-table tr.prod-catlist-row:hover .prod-cat-link { text-decoration: underline; text-underline-offset: 2px; }
+.prod-cat-zero { color: #cbd5e1; }

@@ -155,10 +155,21 @@ export default function ProductsPage({
     return tenantedCats.filter(c => !q || c.name.toLowerCase().includes(q))
   }, [tenantedCats, catSearch])
 
-  const { sort: catSort, onSort: onCatSort } = useTableSort<'name' | 'count'>('name', 'asc')
+  const { sort: catSort, onSort: onCatSort } = useTableSort<'name' | 'count' | 'active' | 'stockQty' | 'stockValue'>('name', 'asc')
+  /** Each category's products, active ones, stock on hand and its value (at purchase price) */
   const catsWithCount = useMemo(() =>
-    filteredCats.map(c => ({ ...c, count: tenantedProds.filter(p => p.categoryId === c.id).length })),
+    filteredCats.map(c => {
+      const items = tenantedProds.filter(p => p.categoryId === c.id)
+      const goods = items.filter(p => p.type !== 'Service')
+      return {
+        ...c, count: items.length, active: items.filter(p => p.status === 'Active').length,
+        stockQty: goods.reduce((n, p) => n + (Number(p.stockQty) || 0), 0),
+        stockValue: goods.reduce((n, p) => n + (Number(p.stockQty) || 0) * (Number(p.purchasePrice) || 0), 0),
+      }
+    }),
   [filteredCats, tenantedProds])
+  const uncategorised = useMemo(() => tenantedProds.filter(p => p.categoryId == null || !catById[p.categoryId]).length, [tenantedProds, catById])
+  const showCatProducts = (id: number) => { setActiveTab('products'); setCatFilter(id); setSearch(''); setStatusFilter('All'); setTypeFilter('All'); setPage(1) }
   const sortedCats = useMemo(() => applySortFilter(catsWithCount, catSort as import('../shared/tableUtils').SortState<string>, (a, b) => a.name.localeCompare(b.name)), [catsWithCount, catSort])
 
   const catTotalPages = Math.max(1, Math.ceil(sortedCats.length / pageSize))
@@ -626,12 +637,19 @@ export default function ProductsPage({
         />
       </>)}
       {tenantedCats.length > 0 && !showDeletedCats && (<>
+        {/* Summary strip — as on the Products list */}
+        <div className="summary-strip" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '3px 12px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 6, marginBottom: '0.2rem', flexWrap: 'wrap' }}>
+          <span style={{ fontSize: '0.7rem', fontWeight: 600, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.06em', whiteSpace: 'nowrap', flexShrink: 0 }}>Summary</span>
+          <span style={{ width: 1, height: 12, background: '#e2e8f0', flexShrink: 0 }}/>
+          <span style={{ fontSize: '0.8rem', whiteSpace: 'nowrap' }}><strong style={{ color: '#1e293b' }}>{tenantedCats.length}</strong><span style={{ color: '#6b7280' }}> categor{tenantedCats.length !== 1 ? 'ies' : 'y'}</span></span>
+          <span style={{ width: 1, height: 12, background: '#e2e8f0', flexShrink: 0 }}/>
+          <span style={{ fontSize: '0.8rem', whiteSpace: 'nowrap' }}><strong style={{ color: '#1e293b' }}>{tenantedProds.length - uncategorised}</strong><span style={{ color: '#6b7280' }}> products in them</span></span>
+          <span style={{ width: 1, height: 12, background: '#e2e8f0', flexShrink: 0 }}/>
+          <span style={{ fontSize: '0.8rem', whiteSpace: 'nowrap' }}><strong style={{ color: uncategorised ? '#d97706' : '#1e293b' }}>{uncategorised}</strong><span style={{ color: '#6b7280' }}> uncategorised</span></span>
+          <span style={{ width: 1, height: 12, background: '#e2e8f0', flexShrink: 0 }}/>
+          <span style={{ fontSize: '0.8rem', whiteSpace: 'nowrap' }}><strong style={{ color: '#6b7280' }}>{catsWithCount.filter(c => !c.count).length}</strong><span style={{ color: '#6b7280' }}> empty</span></span>
+        </div>
         <div className="coa-toolbar">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexShrink: 0 }}>
-            <span style={{ fontSize: '0.78rem', color: '#64748b', whiteSpace: 'nowrap' }}>
-              <strong style={{ color: '#1e293b' }}>{filteredCats.length}</strong> categor{filteredCats.length !== 1 ? 'ies' : 'y'}
-            </span>
-          </div>
           <div className="coa-search-wrap" style={{ flex: '1 1 180px', minWidth: 140 }}>
             <Search size={14} className="coa-search-icon"/>
             <input maxLength={100} className="coa-search" placeholder="Search categories…" value={catSearch}
@@ -666,42 +684,42 @@ export default function ProductsPage({
                       onChange={() => setSelCats(prev => { const n = new Set(prev); for (const id of pageCatIds) { if (allPageCats) n.delete(id); else n.add(id) } return n })}/>
                   </th>
                 )}
-                <SortTh col="name"  label="Category Name" sort={catSort} onSort={onCatSort} style={{ width: '35%' }}/>
-                <th style={{ width: '12%' }}>Color</th>
-                <SortTh col="count" label="Products"       sort={catSort} onSort={onCatSort} style={{ width: '15%' }} align="right"/>
-                {canWrite && <th style={{ width: '12%', textAlign: 'center' }}>Actions</th>}
+                <SortTh col="name"       label="Category"     sort={catSort} onSort={onCatSort}/>
+                <SortTh col="count"      label="Products"     sort={catSort} onSort={onCatSort} style={{ width: 110 }} align="right"/>
+                <SortTh col="active"     label="Active"       sort={catSort} onSort={onCatSort} style={{ width: 100 }} align="right"/>
+                <SortTh col="stockQty"   label="Stock"        sort={catSort} onSort={onCatSort} style={{ width: 110 }} align="right"/>
+                <SortTh col="stockValue" label="Stock value ₹" sort={catSort} onSort={onCatSort} style={{ width: 150 }} align="right"/>
+                {canWrite && <th style={{ width: 110, textAlign: 'center' }}>Actions</th>}
               </tr>
             </thead>
             <tbody>
               {catPaged.length === 0 && (
-                <tr><td colSpan={(canWrite ? 4 : 3) + (bulkCatsOn ? 1 : 0)} className="coa-empty-row">No categories found. Click "Add Category" to create one.</td></tr>
+                <tr><td colSpan={(canWrite ? 6 : 5) + (bulkCatsOn ? 1 : 0)} className="coa-empty-row">No categories found. Click "Add Category" to create one.</td></tr>
               )}
               {catPaged.map(c => {
                 const count = c.count
                 return (
-                  <tr key={c.id} className={selCats.has(c.id) ? 'prod-row-selected' : undefined}>
+                  <tr key={c.id} className={`prod-catlist-row${selCats.has(c.id) ? ' prod-row-selected' : ''}`}
+                    onClick={() => showCatProducts(c.id)} title={`Show the products in ${c.name}`}>
                     {bulkCatsOn && (
-                      <td className="prod-check-col">
+                      <td className="prod-check-col" onClick={e => e.stopPropagation()}>
                         <input type="checkbox" className="prod-check" aria-label={`Select ${c.name}`} checked={selCats.has(c.id)} onChange={() => setSelCats(prev => toggleIn(prev, c.id))}/>
                       </td>
                     )}
                     <td>
-                      <span className="prod-cat-badge" style={{ background: c.color + '1a', color: c.color }}>
-                        <span className="prod-cat-badge-dot" style={{ background: c.color }}/>{c.name}
-                      </span>
+                      <div className="prod-cat-name">
+                        <span className="prod-cat-swatch" style={{ background: c.color }}/>
+                        <span>{c.name}</span>
+                      </div>
                     </td>
-                    <td>
-                      <span style={{ display: 'inline-block', width: 18, height: 18, borderRadius: 4, background: c.color, verticalAlign: 'middle' }}/>
-                      <span style={{ marginLeft: '0.4rem', fontSize: '0.75rem', color: '#64748b' }}>{c.color}</span>
+                    <td className="prod-cat-num">
+                      {count ? <span className="prod-cat-link">{count}</span> : <span className="prod-cat-zero">0</span>}
                     </td>
-                    <td style={{ textAlign: 'right', fontSize: '0.8rem', color: '#475569' }}>
-                      <button className="coa-btn-outline" style={{ fontSize: '0.75rem', padding: '0.15rem 0.6rem' }}
-                        onClick={() => { setActiveTab('products'); setCatFilter(c.id); setSearch(''); setStatusFilter('All'); setTypeFilter('All'); setPage(1) }}>
-                        {count} product{count !== 1 ? 's' : ''}
-                      </button>
-                    </td>
+                    <td className="prod-cat-num">{c.active || <span className="prod-cat-zero">0</span>}</td>
+                    <td className="prod-cat-num">{c.stockQty ? c.stockQty.toLocaleString('en-IN') : <span className="prod-cat-zero">0</span>}</td>
+                    <td className="prod-cat-num">{c.stockValue ? `₹${INR(c.stockValue)}` : <span className="prod-cat-zero">—</span>}</td>
                     {canWrite && (
-                      <td className="coa-actions" style={{ justifyContent: 'center' }}>
+                      <td className="coa-actions" style={{ justifyContent: 'center' }} onClick={e => e.stopPropagation()}>
                         <button className="coa-btn-edit" onClick={() => openEditCat(c)} title="Edit"><Pencil size={13}/></button>
                         <button className="coa-btn-edit" style={{ color: '#dc2626' }} onClick={() => setConfirmDeleteCat(c)} title="Delete"><Trash2 size={13}/></button>
                       </td>
