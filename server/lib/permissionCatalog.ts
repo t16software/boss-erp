@@ -53,6 +53,17 @@ const CRUD = ['view', 'create', 'edit', 'delete']
 const DOC = (extra: string[]) => [...CRUD, ...extra]
 
 export const CATALOG: ModuleDef[] = [
+  // ── General ──────────────────────────────────────────────────────────────────
+  { key: 'dashboard', label: 'Dashboard', group: 'General', legacy: [], pages: [
+    { key: 'dashboard.home', label: 'Dashboard', api: [], events: ['view'] },
+  ] },
+  // Topbar ⚡ Quick Access — each item can be given or kept from a role
+  { key: 'quick', label: 'Quick access', group: 'General', legacy: [], pages: [
+    { key: 'quick.invoice', label: 'Quick sales invoice', api: [], events: ['view'] },
+    { key: 'quick.quotation', label: 'Quick quotation', api: [], events: ['view'] },
+    { key: 'quick.letter', label: 'Create letter', api: [], events: ['view'] },
+    { key: 'quick.grn', label: 'Receive goods (GRN)', api: [], events: ['view'] },
+  ] },
   // ── Sales ────────────────────────────────────────────────────────────────────
   { key: 'customers', label: 'Customers', group: 'Sales', legacy: ['customer'], pages: [
     { key: 'customers.list', label: 'Customers', api: ['/api/customers'], events: DOC(['import', 'export']) },
@@ -119,6 +130,7 @@ export const CATALOG: ModuleDef[] = [
     { key: 'inventory.stock', label: 'Stock & movements', api: ['/api/inventory/movements', '/api/inventory'], events: ['view', 'create', 'export'] },
     { key: 'inventory.adjustment', label: 'Stock adjustments', api: ['/api/inventory/adjustments'], events: DOC(['approve']),
       status: { table: 'stock_adjustments', other: 'approve' } },
+    { key: 'inventory.valuation', label: 'Stock valuation', api: [], events: ['view', 'export'] },
     { key: 'inventory.locations', label: 'Warehouse locations', api: ['/api/inventory/locations', '/api/inventory/zones', '/api/inventory/aisles', '/api/inventory/racks', '/api/inventory/bins'], events: CRUD },
   ] },
   { key: 'mrp', label: 'Manufacturing', group: 'Inventory & production', legacy: ['mrp'], pages: [
@@ -134,14 +146,25 @@ export const CATALOG: ModuleDef[] = [
     { key: 'coa.accounts', label: 'Chart of accounts', api: ['/api/coa'], events: DOC(['import', 'export']) },
   ] },
   { key: 'ledgers', label: 'Ledgers & Vouchers', group: 'Finance', legacy: ['ledger'], pages: [
-    { key: 'ledgers.journal', label: 'Journal & ledgers', api: ['/api/ledger'], events: ['view', 'create', 'export', 'print'] },
+    { key: 'ledgers.journal', label: 'Journal entries', api: ['/api/ledger'], events: ['view', 'create', 'export', 'print'] },
+    { key: 'ledgers.gl', label: 'General ledger', api: [], events: ['view', 'export', 'print'] },
+    { key: 'ledgers.soa', label: 'Statement of accounts', api: [], events: ['view', 'export', 'print'] },
     { key: 'ledgers.vouchers', label: 'Vouchers', api: ['/api/vouchers'], events: DOC(['cancel', 'print']), actions: [[/\/cancel$/, 'cancel']] },
   ] },
   { key: 'gst', label: 'GST', group: 'Finance', legacy: ['gst'], pages: [
-    { key: 'gst.returns', label: 'GST returns & reports', api: [], events: ['view', 'export'] },
+    { key: 'gst.returns', label: 'GST report & returns (GSTR-1, 2, 3B, HSN, ITC)', api: [], events: ['view', 'export'] },
+    { key: 'gst.ewb', label: 'E-way bills', api: [], events: ['view', 'create', 'print'] },
+    { key: 'gst.setup', label: 'GST settings & rate slabs', api: [], events: ['view', 'edit'] },
   ] },
+  // One page per report tab — each report is its own API, so the server enforces them too
   { key: 'reports', label: 'Reports', group: 'Finance', legacy: ['reports'], pages: [
-    { key: 'reports.all', label: 'Business reports', api: ['/api/reports'], events: ['view', 'export', 'print'] },
+    { key: 'reports.sales', label: 'Sales report', api: ['/api/reports/sales'], events: ['view', 'export', 'print'] },
+    { key: 'reports.purchases', label: 'Purchase report', api: ['/api/reports/purchases'], events: ['view', 'export', 'print'] },
+    { key: 'reports.inventory', label: 'Inventory report', api: ['/api/reports/inventory'], events: ['view', 'export', 'print'] },
+    { key: 'reports.finance', label: 'Finance report', api: ['/api/reports/finance'], events: ['view', 'export', 'print'] },
+    { key: 'reports.customers', label: 'Customer report', api: ['/api/reports/customers'], events: ['view', 'export', 'print'] },
+    { key: 'reports.vendors', label: 'Vendor report', api: ['/api/reports/vendors'], events: ['view', 'export', 'print'] },
+    { key: 'reports.gst', label: 'GST report', api: ['/api/reports/gst'], events: ['view', 'export', 'print'] },
   ] },
   { key: 'documents', label: 'Documents', group: 'Finance', legacy: ['documents'], pages: [
     { key: 'documents.files', label: 'Document storage', api: ['/api/documents'], events: ['view', 'create', 'delete'] },
@@ -182,6 +205,24 @@ export const CATALOG: ModuleDef[] = [
       actions: [[/\/status$/, 'approve'], [/\/cancel$/, 'cancel'], [/\/invoice$/, 'convert'], [/\/book$/, 'create']] },
     { key: 'travel.setup', label: 'Tariffs, coupons & availability', api: ['/api/travel/tariffs', '/api/travel/coupons', '/api/travel/availability', '/api/travel'], events: CRUD },
   ] },
+  { key: 'projects', label: 'Projects', group: 'Operations', legacy: ['projects'], pages: [
+    { key: 'projects.board', label: 'Projects & tasks', api: [], events: CRUD },
+  ] },
+  { key: 'maintenance', label: 'Maintenance', group: 'Operations', legacy: ['maintenance'], pages: [
+    { key: 'maintenance.jobs', label: 'Maintenance jobs', api: [], events: CRUD },
+  ] },
+  { key: 'budget', label: 'Budget', group: 'Finance', legacy: ['budget'], pages: [
+    { key: 'budget.plans', label: 'Budgets', api: [], events: CRUD },
+  ] },
+  { key: 'recruitment', label: 'Recruitment', group: 'People', legacy: ['recruitment'], pages: [
+    { key: 'recruitment.hiring', label: 'Jobs & candidates', api: [], events: CRUD },
+  ] },
+  { key: 'helpdesk', label: 'Helpdesk', group: 'Support', legacy: ['helpdesk'], pages: [
+    { key: 'helpdesk.tickets', label: 'Tickets', api: [], events: CRUD },
+  ] },
+  { key: 'surveys', label: 'Surveys', group: 'Support', legacy: ['surveys'], pages: [
+    { key: 'surveys.forms', label: 'Surveys & feedback', api: [], events: CRUD },
+  ] },
   // ── Communication ────────────────────────────────────────────────────────────
   { key: 'whatsapp', label: 'WhatsApp', group: 'Communication', legacy: ['whatsapp'], pages: [
     { key: 'whatsapp.inbox', label: 'Inbox & contacts', api: ['/api/whatsapp/contacts', '/api/whatsapp/window', '/api/whatsapp/send-document', '/api/whatsapp/summary'], events: ['view', 'send', 'edit'],
@@ -196,6 +237,27 @@ export const CATALOG: ModuleDef[] = [
 ]
 
 export const ALL_PAGES = CATALOG.flatMap(m => m.pages.map(p => ({ ...p, module: m })))
+
+/**
+ * Pages split into several since a role was saved: a role holding the old page gets the same events
+ * on each new one (only where the role holds none of the new pages yet). Saving the role in the
+ * editor stores the new pages, so this only bridges roles saved before the split.
+ */
+/** Stored with every role saved since the split pages exist: its pages are exactly what it holds (no carry-over) */
+export const SPLITS_MARK = 'meta.splits.done'
+export const PAGE_SPLITS: Record<string, string[]> = {
+  'reports.all': ['reports.sales', 'reports.purchases', 'reports.inventory', 'reports.finance', 'reports.customers', 'reports.vendors', 'reports.gst'],
+  'ledgers.journal': ['ledgers.gl', 'ledgers.soa'],
+  'gst.returns': ['gst.ewb', 'gst.setup'],
+  'inventory.stock': ['inventory.valuation'],
+}
+
+/**
+ * Modules switched off unless the organisation turns them on (feature flags; src/App.tsx DEFAULT_ENABLED).
+ * Dashboard and Quick access are part of every organisation.
+ */
+export const DEFAULT_OFF_MODULES = new Set(['pos', 'crm', 'hrm', 'vehicle', 'assets', 'projects', 'payroll', 'mrp', 'helpdesk',
+  'whatsapp', 'budget', 'recruitment', 'maintenance', 'surveys', 'travel', 'ecommerce', 'chatbot'])
 export const PAGE_BY_KEY = new Map(ALL_PAGES.map(p => [p.key, p]))
 export const MODULE_BY_KEY = new Map(CATALOG.map(m => [m.key, m]))
 /** Longest API prefix first, so /api/customers/groups wins over /api/customers */

@@ -20,6 +20,7 @@ import { api } from '../../services/api'
 import { csvCell } from '../../services/csv'
 import { localToday, fromMax, clampFrom, clampTo } from '../../services/dates'
 import { multiBranch } from '../../services/branchScope'
+import { usePageAccess, REPORT_TAB_PAGE } from '../../services/rolePermissions'
 
 interface Props { activeUser: AppUser; gstEnabled?: boolean }
 type ReportTab = 'sales' | 'purchases' | 'inventory' | 'finance' | 'customers' | 'vendors' | 'gst'
@@ -112,6 +113,11 @@ function useReport(tab: ReportTab, f: Filters, reload: number) {
 /* ─── Page ───────────────────────────────────────────────────────────────── */
 export default function ReportsPage({ gstEnabled = true }: Props) {
   const { reportTab: tab, onReportTabChange } = useShell()
+  // Roles & Permissions: one page per report tab; export / print are events of that page
+  const canPage = usePageAccess()
+  const tabs = TABS.filter(t => canPage(REPORT_TAB_PAGE[t.key]))
+  const page = REPORT_TAB_PAGE[tab]
+  useEffect(() => { if (tabs.length && !tabs.some(t => t.key === tab)) onReportTabChange(tabs[0].key) }, [tab, tabs, onReportTabChange])
   const [filters, setFilters] = useState<Filters>(() => ({ preset: 'this-fy', ...presetRange('this-fy'), branch: '', compare: true }))
   const [branches, setBranches] = useState<{ code: string; name: string }[]>([])
   const [reload, setReload] = useState(0)
@@ -125,7 +131,7 @@ export default function ReportsPage({ gstEnabled = true }: Props) {
   return (
     <div className="reports-page rpt2">
       <div className="rpt-tabs">
-        {TABS.map(t => (
+        {tabs.map(t => (
           <button key={t.key} className={`rpt-tab${tab === t.key ? ' active' : ''}`} onClick={() => onReportTabChange(t.key)}>{t.label}</button>
         ))}
       </div>
@@ -156,8 +162,8 @@ export default function ReportsPage({ gstEnabled = true }: Props) {
         </label>
         <div className="rpt-toolbar-actions">
           <button className="rpt-icon-btn" onClick={() => setReload(n => n + 1)} title="Refresh"><RefreshCw size={14}/></button>
-          <button className="rpt-export-btn" onClick={exportCsv} disabled={!data}><Download size={13}/> Export CSV</button>
-          <button className="rpt-export-btn" onClick={print} disabled={!data}><Printer size={13}/> Print</button>
+          {canPage(page, 'export') && <button className="rpt-export-btn" onClick={exportCsv} disabled={!data}><Download size={13}/> Export CSV</button>}
+          {canPage(page, 'print') && <button className="rpt-export-btn" onClick={print} disabled={!data}><Printer size={13}/> Print</button>}
         </div>
       </div>
       {data && (

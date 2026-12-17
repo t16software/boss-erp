@@ -12,7 +12,7 @@
  */
 import type { Request, Response, NextFunction } from 'express'
 import pool from '../db.js'
-import { CATALOG, ALL_PAGES, PAGE_BY_KEY, MODULE_BY_KEY, API_PREFIXES, PAGE_BY_DOCTYPE, EVENT_DEFS, type PageDef } from './permissionCatalog.js'
+import { CATALOG, ALL_PAGES, PAGE_BY_KEY, MODULE_BY_KEY, API_PREFIXES, PAGE_BY_DOCTYPE, EVENT_DEFS, type PageDef, PAGE_SPLITS, SPLITS_MARK } from './permissionCatalog.js'
 
 export const FIXED_ROLES = ['Super Admin', 'Admin', 'Finance Manager', 'Branch Accountant', 'Auditor']
 /** Roles never limited by permissions */
@@ -46,6 +46,12 @@ export function grantsOf(perms: string[]): { grants: Grants; eventBased: boolean
       eventBased = true
       for (const page of MODULE_BY_KEY.get(mm[1])!.pages) if (page.events.includes(mm[2])) add(page.key, mm[2])
     }
+  }
+  // Roles saved before a page was split: the old page's events carry over to the new pages
+  for (const [old, parts] of perms.includes(SPLITS_MARK) ? [] : Object.entries(PAGE_SPLITS)) {
+    const had = perms.filter(p => p.startsWith(`${old}.`)).map(p => p.slice(old.length + 1))
+    if (!had.length || parts.some(part => perms.some(p => p.startsWith(`${part}.`)))) continue
+    for (const part of parts) for (const ev of had) if (PAGE_BY_KEY.get(part)?.events.includes(ev)) add(part, ev)
   }
   if (!eventBased) {
     // Older roles: <area>:read → view (and print / export), <area>:write → every event
@@ -81,6 +87,8 @@ export function normalisePermissions(input: string[], enabledModules: Set<string
     moduleRead.add(mod.key)
     if ([...evs].some(e => !EVENT_DEFS[e]?.screen && e !== 'view')) moduleWrite.add(mod.key)
   }
+  // Saved with the split pages: what is ticked is exactly what the role has
+  out.add(SPLITS_MARK)
   for (const key of moduleRead) for (const l of MODULE_BY_KEY.get(key)!.legacy) out.add(`${l}:read`)
   for (const key of moduleWrite) for (const l of MODULE_BY_KEY.get(key)!.legacy) out.add(`${l}:write`)
   return [...out].sort()

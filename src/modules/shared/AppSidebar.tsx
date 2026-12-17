@@ -28,7 +28,7 @@ import { useShell } from '../../contexts/ShellContext'
 import { BC_GROUPS, BC_MODULES, useBusinessControl } from './businessControl'
 import type { CustomerTab, VendorTab, CrmTab, FleetTab, TravelTab, HrTab, PayTab, MfgTab, EcomTab, ChatTab, WaTab, WarehouseTab, PurchaseTab, SalesTab, ProductTab, InventoryTab, ReportTab, GstTab } from '../../contexts/ShellContext'
 import type { ModuleKey } from '../../types'
-import { usePageAccess, SALES_TAB_PAGE, PURCHASE_TAB_PAGE } from '../../services/rolePermissions'
+import { usePageAccess, SALES_TAB_PAGE, PURCHASE_TAB_PAGE, REPORT_TAB_PAGE, GST_TAB_PAGE, LEDGER_TAB_PAGE, INVENTORY_TAB_PAGE } from '../../services/rolePermissions'
 
 /** Convert hyphenated module key to camelCase nav translation key */
 function navKey(key: string) {
@@ -342,9 +342,9 @@ export function AppSidebar() {
     if (ACCT_KEYS.includes(effectiveModule)) {
       return [
         { icon: <ListTree size={15}/>,    label: t('subNav.chartOfAccounts'),    isActive: effectiveModule === 'coa',                                 enabled: moduleAccess['coa']     ?? false, action: () => onModuleChange('coa') },
-        { icon: <NotebookPen size={15}/>, label: t('subNav.journalEntries'),      isActive: effectiveModule === 'ledgers' && ledgerTab === 'journal', enabled: moduleAccess['ledgers'] ?? false, action: () => { onModuleChange('ledgers'); onLedgerTabChange('journal') } },
-        { icon: <BookOpen size={15}/>,    label: t('subNav.generalLedger'),       isActive: effectiveModule === 'ledgers' && ledgerTab === 'gl',      enabled: moduleAccess['ledgers'] ?? false, action: () => { onModuleChange('ledgers'); onLedgerTabChange('gl') } },
-        { icon: <FileText size={15}/>,    label: t('subNav.statementOfAccounts'), isActive: effectiveModule === 'ledgers' && ledgerTab === 'soa',     enabled: moduleAccess['ledgers'] ?? false, action: () => { onModuleChange('ledgers'); onLedgerTabChange('soa') } },
+        ...(canPage(LEDGER_TAB_PAGE.journal) ? [{ icon: <NotebookPen size={15}/>, label: t('subNav.journalEntries'),      isActive: effectiveModule === 'ledgers' && ledgerTab === 'journal', enabled: moduleAccess['ledgers'] ?? false, action: () => { onModuleChange('ledgers'); onLedgerTabChange('journal') } }] : []),
+        ...(canPage(LEDGER_TAB_PAGE.gl) ? [{ icon: <BookOpen size={15}/>,    label: t('subNav.generalLedger'),       isActive: effectiveModule === 'ledgers' && ledgerTab === 'gl',      enabled: moduleAccess['ledgers'] ?? false, action: () => { onModuleChange('ledgers'); onLedgerTabChange('gl') } }] : []),
+        ...(canPage(LEDGER_TAB_PAGE.soa) ? [{ icon: <FileText size={15}/>,    label: t('subNav.statementOfAccounts'), isActive: effectiveModule === 'ledgers' && ledgerTab === 'soa',     enabled: moduleAccess['ledgers'] ?? false, action: () => { onModuleChange('ledgers'); onLedgerTabChange('soa') } }] : []),
         // Accounting Vouchers extension — only once installed
         ...(moduleAccess['accounting-vouchers'] ? [{ icon: <ReceiptText size={15}/>, label: 'Vouchers', isActive: effectiveModule === 'accounting-vouchers', enabled: true, action: () => onModuleChange('accounting-vouchers') }] : []),
       ]
@@ -416,12 +416,14 @@ export function AppSidebar() {
       const tabs: InventoryTab[] = ['stocks', 'movements', 'adjustments', 'valuation']
       const icons = [<Boxes size={15}/>, <ArrowRightLeft size={15}/>, <SlidersHorizontal size={15}/>, <Calculator size={15}/>]
       return labels.map((label, i) => ({ icon: icons[i], label, isActive: inventoryTab === tabs[i], enabled: moduleAccess['inventory'] ?? false, action: () => { onModuleChange('inventory'); onInventoryTabChange(tabs[i]) } }))
+        .filter((_, i) => canPage(INVENTORY_TAB_PAGE[tabs[i]]))
     }
     if (effectiveModule === 'reports') {
       const labels = [t('nav.sales'), t('nav.purchases'), t('nav.inventory'), t('subNav.finance'), t('nav.customers'), t('nav.vendors'), t('nav.gst')]
       const tabs: ReportTab[] = ['sales', 'purchases', 'inventory', 'finance', 'customers', 'vendors', 'gst']
       const icons = [<TrendingUp size={15}/>, <ShoppingCart size={15}/>, <Boxes size={15}/>, <Landmark size={15}/>, <Users size={15}/>, <Truck size={15}/>, <Percent size={15}/>]
       return labels.map((label, i) => ({ icon: icons[i], label, isActive: reportTab === tabs[i], enabled: moduleAccess['reports'] ?? false, action: () => { onModuleChange('reports'); onReportTabChange(tabs[i]) } }))
+        .filter((_, i) => canPage(REPORT_TAB_PAGE[tabs[i]]))
     }
     if (effectiveModule === 'gst') {
       const items: { label: string; tab: GstTab; icon: ReactNode }[] = [
@@ -435,7 +437,7 @@ export function AppSidebar() {
         { label: 'HSN / Rates',           tab: 'hsn',      icon: <Hash size={15}/> },
         { label: 'E-way Bill',            tab: 'ewb',      icon: <Truck size={15}/> },
       ]
-      return items.map(({ label, tab, icon }) => ({ icon, label, isActive: gstTab === tab, enabled: moduleAccess['gst'] ?? false, action: () => { onModuleChange('gst'); onGstTabChange(tab) } }))
+      return items.filter(({ tab }) => canPage(GST_TAB_PAGE[tab])).map(({ label, tab, icon }) => ({ icon, label, isActive: gstTab === tab, enabled: moduleAccess['gst'] ?? false, action: () => { onModuleChange('gst'); onGstTabChange(tab) } }))
     }
     if (effectiveModule === 'pos') {
       return [
@@ -529,9 +531,9 @@ export function AppSidebar() {
                 return renderSubmenu('accounts', <BookOpen size={18}/>, t('nav.coa'),
                   effectiveModule === 'coa' || effectiveModule === 'ledgers' || effectiveModule === 'accounting-vouchers', coaEnabled || ldgEnabled || vchEnabled, [
                     { label: t('subNav.chartOfAccounts'),     enabled: coaEnabled, isActive: effectiveModule === 'coa', action: () => onModuleChange('coa') },
-                    { label: t('subNav.journalEntries'),      enabled: ldgEnabled, isActive: effectiveModule === 'ledgers' && ledgerTab === 'journal', action: () => { onModuleChange('ledgers'); onLedgerTabChange('journal') } },
-                    { label: t('subNav.generalLedger'),       enabled: ldgEnabled, isActive: effectiveModule === 'ledgers' && ledgerTab === 'gl',      action: () => { onModuleChange('ledgers'); onLedgerTabChange('gl') } },
-                    { label: t('subNav.statementOfAccounts'), enabled: ldgEnabled, isActive: effectiveModule === 'ledgers' && ledgerTab === 'soa',     action: () => { onModuleChange('ledgers'); onLedgerTabChange('soa') } },
+                    ...(canPage(LEDGER_TAB_PAGE.journal) ? [{ label: t('subNav.journalEntries'),      enabled: ldgEnabled, isActive: effectiveModule === 'ledgers' && ledgerTab === 'journal', action: () => { onModuleChange('ledgers'); onLedgerTabChange('journal') } }] : []),
+                    ...(canPage(LEDGER_TAB_PAGE.gl) ? [{ label: t('subNav.generalLedger'),       enabled: ldgEnabled, isActive: effectiveModule === 'ledgers' && ledgerTab === 'gl',      action: () => { onModuleChange('ledgers'); onLedgerTabChange('gl') } }] : []),
+                    ...(canPage(LEDGER_TAB_PAGE.soa) ? [{ label: t('subNav.statementOfAccounts'), enabled: ldgEnabled, isActive: effectiveModule === 'ledgers' && ledgerTab === 'soa',     action: () => { onModuleChange('ledgers'); onLedgerTabChange('soa') } }] : []),
                     ...(vchEnabled ? [{ label: 'Vouchers', enabled: true, isActive: effectiveModule === 'accounting-vouchers', action: () => onModuleChange('accounting-vouchers') }] : []),
                   ])
               }
@@ -684,7 +686,7 @@ export function AppSidebar() {
                   { label: t('subNav.valuation'),   tab: 'valuation' },
                 ]
                 return renderSubmenu('inventory', <Boxes size={18}/>, t('nav.inventory'), iActive, iEnabled,
-                  tabs.map(fi => ({ label: fi.label, enabled: iEnabled, isActive: iActive && inventoryTab === fi.tab, action: () => { onModuleChange('inventory'); onInventoryTabChange(fi.tab) } })))
+                  tabs.filter(fi => canPage(INVENTORY_TAB_PAGE[fi.tab])).map(fi => ({ label: fi.label, enabled: iEnabled, isActive: iActive && inventoryTab === fi.tab, action: () => { onModuleChange('inventory'); onInventoryTabChange(fi.tab) } })))
               }
               // -- Warehouse submenu: Locations / Zones / Aisles / Racks / Bins
               if (item.key === 'warehouse') {
@@ -708,7 +710,7 @@ export function AppSidebar() {
                   { label: 'E-way Bill', tab: 'ewb' },
                 ]
                 return renderSubmenu('gst', item.icon, t('nav.gst', item.label), gActive, gEnabled,
-                  tabs.map(fi => ({ label: fi.label, enabled: gEnabled, isActive: gActive && gstTab === fi.tab, action: () => { onModuleChange('gst'); onGstTabChange(fi.tab) } })))
+                  tabs.filter(fi => canPage(GST_TAB_PAGE[fi.tab])).map(fi => ({ label: fi.label, enabled: gEnabled, isActive: gActive && gstTab === fi.tab, action: () => { onModuleChange('gst'); onGstTabChange(fi.tab) } })))
               }
               // -- Reports submenu -----------------------------------------
               if (item.key === 'reports') {
@@ -723,7 +725,7 @@ export function AppSidebar() {
                   { label: t('nav.vendors'),    tab: 'vendors'   },
                 ]
                 return renderSubmenu('reports', <BarChart2 size={18}/>, t('nav.reports'), rActive, rEnabled,
-                  tabs.map(fi => ({ label: fi.label, enabled: rEnabled, isActive: rActive && reportTab === fi.tab, action: () => { onModuleChange('reports'); onReportTabChange(fi.tab) } })))
+                  tabs.filter(fi => canPage(REPORT_TAB_PAGE[fi.tab])).map(fi => ({ label: fi.label, enabled: rEnabled, isActive: rActive && reportTab === fi.tab, action: () => { onModuleChange('reports'); onReportTabChange(fi.tab) } })))
               }
               // -- POS submenu: Register (in this tab) + Config ----------
               if (item.key === 'pos') {

@@ -53,8 +53,9 @@ import {
 
 import type { ModuleKey, ModuleManifest, CoaAccount, LedgerEntry, Branch, AppUser, Tenant, Document, DocFolder, DocLinkedModule, Notification, SystemConfig, SalesOrder, Vendor, VendorGroupDef, Customer, CustomerGroupDef, Product, ProductCategory, PurchaseFlowData, SalesFlowData, InventoryData, PosOrder, PosConfig, PosCashSession, PosCounter, ExtensionConfig, Plan, RoleRecord } from './types'
 import { ROLE_PERMISSIONS, can } from './services/rbac'
+import { canDo, LEDGER_TAB_PAGE, GST_TAB_PAGE, INVENTORY_TAB_PAGE, REPORT_TAB_PAGE } from './services/rolePermissions'
 import { DEFAULT_CONFIG, DEFAULT_VENDOR_GROUPS, DEFAULT_CUSTOMER_GROUPS } from './services/store'
-import { api, apiInFlight, getToken, clearToken, decodeJwt, setWorkingBranch, onApiChange } from './services/api'
+import { api, apiInFlight, getToken, decodeJwt, onApiChange, clearSessionData, endSession, TOKEN_STORAGE_KEY } from './services/api'
 import { affectedBy, neededOn, ALL_SHARED, type SharedData } from './services/liveRefresh'
 import { applyInstallBranding } from './services/installBranding'
 import { ensureAppIcons } from './services/appIcon'
@@ -286,11 +287,25 @@ function App() {
             ...(payload.support ? { support: payload.support } : {}),
           }
         }
-        clearToken()
+        clearSessionData()   // expired: the previous person's data goes with the token
       }
     } catch { /* localStorage unavailable */ }
     return null
   })
+
+  // Another tab signed out, or signed in as someone else: this tab follows, so it never keeps
+  // showing the previous person's data
+  const signedInId = loggedInUser ? `${loggedInUser.tenantId}:${loggedInUser.id}` : ''
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== null && e.key !== TOKEN_STORAGE_KEY) return
+      const p = e.newValue ? decodeJwt<{ userId: number; tenantId: number }>(e.newValue) : null
+      const now = p ? `${p.tenantId}:${p.userId}` : ''
+      if (now !== signedInId) window.location.replace('/')
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [signedInId])
 
   // Temporary password from signup, so the Set Password screen doesn't ask for it again (memory only)
   const [tempPassword, setTempPassword] = useState<string | undefined>()
@@ -303,11 +318,12 @@ function App() {
     setLoggedInUser(prev => prev ? { ...prev, ...updated } : prev)
   }
 
+  // Sign-out clears everything of this person and restarts the app (services/api.ts endSession):
+  // POS register / shift, branch, caches and open screens don't carry over to the next person
   const handleLogout = () => {
-    api.post('/auth/logout', {}).catch(() => {})
-    clearToken()
-    setWorkingBranch('')   // the next person signing in starts in their own branch
-    setLoggedInUser(null)
+    const done = () => endSession()
+    // Tell the server first (audit log); don't keep the person waiting if it's slow or offline
+    Promise.race([api.post('/auth/logout', {}), new Promise(r => setTimeout(r, 1500))]).then(done, done)
   }
 
   // Driver's tracking page (Fleet extension) — opened from a private link, no sign-in needed
@@ -401,7 +417,7 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
   const SHELL_ROUTES: ModuleKey[] = ['workspace', 'website', 'plan-upgrade']
   // Where the app opens: phones and tablets on the Workspace (big tiles, fits the screen),
   // computers on the Dashboard. Either can still be opened from the top bar.
-  const homePath = useMemo(() => window.matchMedia('(max-width: 1024px), (pointer: coarse) and (max-width: 1366px)').matches ? '/workspace' : '/dashboard', [])
+  const touchHome = useMemo(() => window.matchMedia('(max-width: 1024px), (pointer: coarse) and (max-width: 1366px)').matches, [])
   const pathKey = location.pathname.replace(/^\//, '') as ModuleKey
   const activeModule: ModuleKey = MODULE_REGISTRY.some(m => m.key === pathKey) || SHELL_ROUTES.includes(pathKey) ? pathKey : 'dashboard'
 
@@ -466,7 +482,8 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
   }
   const [enabledModules, setEnabledModules] = useState<Record<ModuleKey, boolean>>(DEFAULT_ENABLED)
   // Roles & Permissions: the modules a role can be given (on for this organisation), and the custom roles users can get
-  const roleModuleKeys = useMemo(() => (Object.keys(enabledModules) as ModuleKey[]).filter(k => enabledModules[k] && isModuleAvailable(k)), [enabledModules])
+  // Quick Access (topbar) isn't a module of its own but its items are set per role too
+  const roleModuleKeys = useMemo(() => ['quick', ...(Object.keys(enabledModules) as ModuleKey[]).filter(k => enabledModules[k] && isModuleAvailable(k))], [enabledModules])
   const customRoleNames = useMemo(() => roleRecords.filter(r => r.isCustom).map(r => r.name), [roleRecords])
 
   // ── Menus: the few things that decide the sidebar load first, on their own ──────
@@ -1166,7 +1183,9 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
       ? ({} as Partial<Record<ModuleKey, boolean>>)
       : (tenants.find(t => t.id === activeUser.tenantId)?.moduleOverrides ?? {})
     return MODULE_REGISTRY.reduce((acc, m) => {
-      const hasPerm = m.requiredPermission ? userPermissions.includes(m.requiredPermission) : true
+      // Dashboard is a page of its own in Roles & Permissions (General → Dashboard)
+      const hasPerm = m.key === 'dashboard' ? canDo(activeUser.role, userPermissions, 'dashboard.home')
+        : m.requiredPermission ? userPermissions.includes(m.requiredPermission) : true
       const globalEnabled = enabledModules[m.key]
       const tenantEnabled = tenantOverrides[m.key] ?? globalEnabled
       acc[m.key] = tenantEnabled && hasPerm && isModuleAvailable(m.key)
@@ -1217,7 +1236,22 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
     try { localStorage.setItem(menuCacheKey, JSON.stringify({ access: liveModuleAccess, flags: enabledModules, ext: extensionConfigs })) } catch { /* private mode */ }
   }, [menuLoaded, liveModuleAccess, enabledModules, extensionConfigs, menuCacheKey])
 
-  const effectiveModule = SHELL_ROUTES.includes(activeModule) || moduleAccess[activeModule] ? activeModule : 'dashboard'
+  // A role without the Dashboard opens on the Workspace (phones / tablets always do)
+  const homeModule: ModuleKey = moduleAccess.dashboard ? 'dashboard' : 'workspace'
+  const homePath = touchHome ? '/workspace' : `/${homeModule}`
+  const effectiveModule = SHELL_ROUTES.includes(activeModule) || moduleAccess[activeModule] ? activeModule : homeModule
+  // Tabs the role can't open: move to the first one it can
+  useEffect(() => {
+    const first = (map: Record<string, string>, cur: string, set: (t: never) => void) => {
+      if (canDo(activeUser.role, userPermissions, map[cur])) return
+      const ok = Object.keys(map).find(t => canDo(activeUser.role, userPermissions, map[t]))
+      if (ok) set(ok as never)
+    }
+    first(LEDGER_TAB_PAGE, ledgerTab, setLedgerTab)
+    first(GST_TAB_PAGE, gstTab, setGstTab)
+    first(INVENTORY_TAB_PAGE, inventoryTab, setInventoryTab)
+    first(REPORT_TAB_PAGE, reportTab, setReportTab)
+  }, [activeUser.role, userPermissions, ledgerTab, gstTab, inventoryTab, reportTab])
   const effectiveModuleDef = MODULE_REGISTRY.find(m => m.key === effectiveModule) ?? MODULE_REGISTRY[0]
 
   // While POS is open: pick up shifts closed automatically (POS → Config → Shift & cash) or elsewhere

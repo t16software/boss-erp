@@ -24,7 +24,7 @@ const DESCRIPTIONS: Record<string, string> = {
   'Branch Accountant': 'Day-to-day entries for their branch',
   Auditor: 'Reviews records',
 }
-const GROUP_ORDER = ['Sales', 'Purchases', 'Inventory & production', 'Finance', 'People', 'Operations', 'Communication']
+const GROUP_ORDER = ['General', 'Sales', 'Purchases', 'Inventory & production', 'Finance', 'People', 'Operations', 'Support', 'Communication']
 
 type Props = {
   canManage: boolean

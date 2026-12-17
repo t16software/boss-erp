@@ -271,9 +271,16 @@ export default function POSPage({
 
 
   // -- Auto open-cash: when entering register view, require active session -----
-  // This register's shift: the cashier's own, else the one open on the chosen counter (the server books the bill to it)
-  const myShift = cashSessions.find(s => s.tenantId === tenantId && s.status === 'Open' && s.cashierId === cashierId)
-    ?? cashSessions.find(s => s.tenantId === tenantId && s.status === 'Open' && selectedCounterId !== null && s.counterId === selectedCounterId)
+  // This register's shift: the cashier's own, else the one open on the chosen counter (the server books the
+  // bill to it) — but only once this cashier chose to bill on it: another cashier's drawer is never taken
+  // over without asking (e.g. the next person signing in on the same till)
+  const ownShift = cashSessions.find(s => s.tenantId === tenantId && s.status === 'Open' && s.cashierId === cashierId)
+  const counterShift = ownShift ? undefined
+    : cashSessions.find(s => s.tenantId === tenantId && s.status === 'Open' && selectedCounterId !== null && s.counterId === selectedCounterId)
+  const [joinedShiftId, setJoinedShiftId] = useState<number | null>(null)
+  const myShift = ownShift ?? (counterShift && counterShift.id === joinedShiftId ? counterShift : undefined)
+  /** Someone else's shift is open on the chosen counter and this cashier hasn't chosen to bill on it */
+  const othersShift = !myShift && counterShift ? counterShift : undefined
   const hasActiveSession = !!myShift
   /** Bills of a shift: by the shift they were booked to (older bills: the cashier's since it opened) */
   const shiftBills = (shift: PosCashSession) => orders.filter(o => o.tenantId === tenantId && o.status === 'Paid' &&
@@ -285,6 +292,7 @@ export default function POSPage({
     ? 'Opening balance cannot be negative.' : ''
   const shiftFe = useFieldErrors({ openingBalance, selectedCounterId })
   function openShift() {
+    if (othersShift) return   // the counter is in use — the cashier chooses above
     if (!shiftFe.validate({
       selectedCounterId: counters.length > 0 && selectedCounterId === null && 'Choose your counter.',
       openingBalance:    openingBalance.trim() === '' ? 'Enter the cash in the drawer (0 if empty).' : openingError,
@@ -1293,6 +1301,18 @@ export default function POSPage({
                   <FieldError msg={shiftFe.errors.selectedCounterId}/>
                 </div>
               )}
+              {othersShift ? (
+                <div className="pos-open-cash-taken">
+                  <p>
+                    <strong>{othersShift.counterName ?? 'This counter'}</strong> already has a shift open by <strong>{othersShift.cashierName}</strong> since{' '}
+                    {new Date(othersShift.openedAt).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}.
+                  </p>
+                  <p className="pos-open-cash-hint">Bill on that shift (the bills go into the same drawer), {counters.length > 1 ? 'choose another counter, ' : ''}or ask {othersShift.cashierName} to close it first.</p>
+                  <button type="button" className="pos-pay-confirm-btn" style={{ margin: '0.6rem 0 0' }} onClick={() => setJoinedShiftId(othersShift.id)}>
+                    <IndianRupee size={15}/> Bill on {othersShift.cashierName}'s shift
+                  </button>
+                </div>
+              ) : <>
               <label className="pos-cash-label" htmlFor="pos-opening-balance">Opening balance (₹) <span className="pos-req">*</span></label>
               <div className="pos-cash-input-wrap">
                 <span className="pos-cash-input-prefix">₹</span>
@@ -1306,6 +1326,7 @@ export default function POSPage({
               <button type="submit" className="pos-pay-confirm-btn" style={{ margin: '0.6rem 0 0' }}>
                 <IndianRupee size={15}/> Open Shift &amp; Start Billing
               </button>
+              </>}
               {openCashRequired && (
                 <div className="pos-open-cash-links">
                   <button type="button" onClick={() => { setShowOpenCash(false); setView('history') }}>View orders</button>

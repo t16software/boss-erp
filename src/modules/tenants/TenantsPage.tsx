@@ -4,7 +4,7 @@ import type { ModuleKey, Plan, Tenant } from '../../types'
 import * as TenantService from '../../services/tenant.service'
 import TenantConfigPage, { type ModuleItem } from './TenantConfigPage'
 import { loadHostBranding } from '../../services/branding'
-import { api, setToken, setWorkingBranch } from '../../services/api'
+import { api, setToken, clearSessionData } from '../../services/api'
 import { useFieldErrors, FieldError, GST_RE, EMAIL_RE } from '../shared/fieldErrors'
 import { usePageSize, RowsSelect } from '../shared/tableUtils'
 import { ConfigFilePicker, importConfig, summaryText, NewPasswords, type ConfigFile, type NewUserPassword } from './TenantConfigFile'
@@ -127,8 +127,8 @@ export default function TenantsPage({ tenants, onUpdate, onReload, canWrite, onE
     setEntering(t.id)
     try {
       const r = await api.post<{ token: string }>(`/tenants/${t.id}/enter`, {})
+      clearSessionData()   // nothing of the previous identity carries over
       setToken(r.token)
-      setWorkingBranch('')
       window.location.assign('/')
     } catch (err) {
       onError(err instanceof Error ? err.message : `Could not sign in to ${t.name}`)

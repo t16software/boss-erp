@@ -5,6 +5,7 @@
 
 const BASE      = import.meta.env.VITE_API_BASE_URL ?? '/api'
 const TOKEN_KEY = 'freerp_jwt'
+export const TOKEN_STORAGE_KEY = TOKEN_KEY
 
 // ─── API activity ──────────────────────────────────────────────────────────────
 // How many API calls are in flight right now (through `api` or a page's own fetch). The start-up
@@ -56,6 +57,41 @@ export const setWorkingBranch = (code: string) => {
   try { if (code) localStorage.setItem(BRANCH_KEY, code); else localStorage.removeItem(BRANCH_KEY) } catch { /* private mode */ }
 }
 
+/**
+ * What belongs to the person signed in (cleared at sign-out). Kept: this device's settings — POS printer,
+ * "keep me signed in", the organisation's look / branding — and each user's own layout choices, which are
+ * stored under their user id.
+ */
+const SESSION_KEYS = [TOKEN_KEY, BRANCH_KEY, 'freerp_plan_upgrade_ctx']
+const SESSION_PREFIXES = ['boss_menu_']
+/** sessionStorage survives except the stale-build guard (stops a reload loop after a deploy) */
+const KEEP_IN_SESSION = ['boss.staleReloadAt']
+
+/** Removes everything of the signed-in person from this browser (storage only — see endSession) */
+export function clearSessionData() {
+  try {
+    for (const k of SESSION_KEYS) localStorage.removeItem(k)
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i)
+      if (k && SESSION_PREFIXES.some(p => k.startsWith(p))) localStorage.removeItem(k)
+    }
+    for (let i = sessionStorage.length - 1; i >= 0; i--) {
+      const k = sessionStorage.key(i)
+      if (k && !KEEP_IN_SESSION.includes(k)) sessionStorage.removeItem(k)
+    }
+  } catch { /* storage blocked */ }
+}
+
+/**
+ * Sign-out (button, expired session, signed out elsewhere): clear the person's data, then start the app
+ * afresh — so nothing kept in memory (POS register and shift, branch, caches, open forms) reaches the
+ * next person who signs in on this device.
+ */
+export function endSession() {
+  clearSessionData()
+  window.location.replace('/')
+}
+
 /** Decode the JWT payload (no signature verification — server validates). */
 export function decodeJwt<T = Record<string, unknown>>(token: string): T | null {
   try {
@@ -89,8 +125,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       const err = await res.json().catch(() => ({ error: 'Invalid credentials' }))
       throw new Error((err as { error?: string }).error ?? 'Invalid credentials')
     }
-    clearToken()
-    window.location.reload()
+    endSession()
     throw new Error('Session expired. Please log in again.')
   }
 

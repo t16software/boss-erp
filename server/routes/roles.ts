@@ -1,4 +1,5 @@
 import { Router } from 'express'
+import { DEFAULT_OFF_MODULES } from '../lib/permissionCatalog.js'
 import pool from '../db.js'
 import { authenticate, requireRole } from '../middleware/auth.js'
 import { toCamel } from '../lib/transform.js'
@@ -7,9 +8,10 @@ import { forgetAccessCache } from '../middleware/auth.js'
 
 /** Modules a role can be given here: role modules the organisation hasn't switched off */
 async function roleModules(tenantId: number): Promise<Set<string>> {
-  const { rows } = await pool.query(`SELECT key FROM feature_flags WHERE tenant_id = $1 AND enabled = FALSE`, [tenantId])
-  const off = new Set(rows.map((r: { key: string }) => r.key))
-  return new Set(CATALOG.filter(m => !off.has(m.key)).map(m => m.key))
+  // A module's own switch if the organisation set one, else its default (some are off until turned on)
+  const { rows } = await pool.query(`SELECT key, enabled FROM feature_flags WHERE tenant_id = $1`, [tenantId])
+  const flag = new Map(rows.map((r: { key: string; enabled: boolean }) => [r.key, r.enabled]))
+  return new Set(CATALOG.filter(m => flag.get(m.key) ?? !DEFAULT_OFF_MODULES.has(m.key)).map(m => m.key))
 }
 
 /** A role's permissions as saved: module × event grants (organisation's modules only) + other grantable ones */

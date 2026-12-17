@@ -514,3 +514,7 @@
   .pos-shell.pos-dark .pos-nav { border-radius: 12px; }
   .pos-shell.pos-dark .pos-nav .pos-nav-btn { border-radius: 9px; }
 }
+
+/* Counter already in use by another cashier's shift */
+.pos-shell.pos-dark .pos-open-cash-taken { background:#3a2e12; border-color:#6b5317; color:#fde68a; }
+.pos-shell.pos-dark .pos-open-cash-taken .pos-open-cash-hint { color:#f5d58a; }

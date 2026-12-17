@@ -36,6 +36,7 @@ import { useTranslation } from 'react-i18next'
 import { useShell } from '../../contexts/ShellContext'
 import type { can } from '../../services/rbac'
 import { fiscalYearOptions } from '../../services/fiscalYear'
+import { usePageAccess, QUICK_PAGE } from '../../services/rolePermissions'
 
 export function AppTopbar() {
   const {
@@ -75,6 +76,9 @@ export function AppTopbar() {
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false)
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [showQuickAccess, setShowQuickAccess] = useState(false)
+  // Quick Access items are pages in Roles & Permissions (General → Quick access)
+  const canPage = usePageAccess()
+  const quickItems = Object.values(QUICK_PAGE).filter(p => canPage(p)).length
   const [showWebsite, setShowWebsite] = useState(false)
   // Phones: the search box is hidden in the bar; this opens it as a full-width row under the header
   // Remembers the page it was opened on, so moving to another page closes it
@@ -145,7 +149,7 @@ export function AppTopbar() {
           {mobileSearch ? <X size={16}/> : <Search size={16}/>}
         </button>
         <nav className="topbar-nav">
-          <div
+          {quickItems > 0 && <div
             className="topbar-quick-access"
             tabIndex={0}
             onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setShowQuickAccess(false) }}
@@ -156,34 +160,40 @@ export function AppTopbar() {
             </button>
             {showQuickAccess && (
               <div className="topbar-quick-menu">
-                <button
-                  className="topbar-menu-item"
-                  onMouseDown={() => {
-                    window.open('/quick-invoice', '_blank')
-                    setShowQuickAccess(false)
-                  }}
-                >
-                  <FileText size={14}/> Sales Invoice
-                </button>
-                <button
-                  className="topbar-menu-item"
-                  onMouseDown={() => {
-                    window.open('/quick-invoice?type=quotation', '_blank')
-                    setShowQuickAccess(false)
-                  }}
-                >
-                  <FileSignature size={14}/> Quotation
-                </button>
-                <button
-                  className="topbar-menu-item"
-                  onMouseDown={() => {
-                    window.open('/create-letter', '_blank')
-                    setShowQuickAccess(false)
-                  }}
-                >
-                  <Mail size={14}/> Create Letter
-                </button>
-                {userCan('purchase:write') && enabledModules?.purchases !== false && (
+                {canPage(QUICK_PAGE.invoice) && (
+                  <button
+                    className="topbar-menu-item"
+                    onMouseDown={() => {
+                      window.open('/quick-invoice', '_blank')
+                      setShowQuickAccess(false)
+                    }}
+                  >
+                    <FileText size={14}/> Sales Invoice
+                  </button>
+                )}
+                {canPage(QUICK_PAGE.quotation) && (
+                  <button
+                    className="topbar-menu-item"
+                    onMouseDown={() => {
+                      window.open('/quick-invoice?type=quotation', '_blank')
+                      setShowQuickAccess(false)
+                    }}
+                  >
+                    <FileSignature size={14}/> Quotation
+                  </button>
+                )}
+                {canPage(QUICK_PAGE.letter) && (
+                  <button
+                    className="topbar-menu-item"
+                    onMouseDown={() => {
+                      window.open('/create-letter', '_blank')
+                      setShowQuickAccess(false)
+                    }}
+                  >
+                    <Mail size={14}/> Create Letter
+                  </button>
+                )}
+                {canPage(QUICK_PAGE.grn) && userCan('purchase:write') && enabledModules?.purchases !== false && (
                   <button
                     className="topbar-menu-item"
                     title="Receive goods from a vendor into stock — a phone-friendly page"
@@ -197,7 +207,7 @@ export function AppTopbar() {
                 )}
               </div>
             )}
-          </div>
+          </div>}
           <button
             className="topbar-icon-btn"
             onClick={() => onModuleChange(effectiveModule === 'workspace' || workspaceMode ? 'dashboard' : 'workspace')}

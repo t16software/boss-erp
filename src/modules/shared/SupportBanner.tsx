@@ -4,7 +4,7 @@
  */
 import { useState } from 'react'
 import { LifeBuoy, LogOut } from 'lucide-react'
-import { api, setToken, setWorkingBranch } from '../../services/api'
+import { api, setToken, clearSessionData } from '../../services/api'
 import type { AppUser } from '../../types'
 
 export default function SupportBanner({ user }: { user: AppUser }) {
@@ -15,8 +15,8 @@ export default function SupportBanner({ user }: { user: AppUser }) {
     setLeaving(true); setError('')
     try {
       const r = await api.post<{ token: string }>('/auth/support/exit', {})
+      clearSessionData()   // nothing of the previous identity carries over
       setToken(r.token)
-      setWorkingBranch('')
       window.location.assign('/tenants')
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not leave — sign out and sign in again.')

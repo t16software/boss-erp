@@ -44,8 +44,36 @@ export function levelOf(page: CatalogPage, events: Set<string> | undefined): Lev
 
 const PERM_RE = /^([a-z]+\.[a-zA-Z]+)\.([a-z]+)$/
 
+/**
+ * Pages split into several since a role may have been saved (server/lib/permissionCatalog.ts PAGE_SPLITS):
+ * a role saved before holds only the old page, and gets the same events on the new ones. Roles saved
+ * since carry SPLITS_MARK — their pages are exactly what they hold. Dashboard and Quick Access were open
+ * to everyone before they could be set per role, so older roles keep them too.
+ */
+export const SPLITS_MARK = 'meta.splits.done'
+const PAGE_SPLITS: Record<string, string[]> = {
+  'reports.all': ['reports.sales', 'reports.purchases', 'reports.inventory', 'reports.finance', 'reports.customers', 'reports.vendors', 'reports.gst'],
+  'ledgers.journal': ['ledgers.gl', 'ledgers.soa'],
+  'gst.returns': ['gst.ewb', 'gst.setup'],
+  'inventory.stock': ['inventory.valuation'],
+}
+const OPEN_BEFORE = ['dashboard.home.view', 'quick.invoice.view', 'quick.quotation.view', 'quick.letter.view', 'quick.grn.view']
+
+/** A role's permissions with what it had before pages were split / made settable (unchanged for roles saved since) */
+export function withSplits(perms: readonly string[]): string[] {
+  if (perms.includes(SPLITS_MARK) || !perms.some(p => PERM_RE.test(p))) return [...perms]
+  const out = new Set([...perms, ...OPEN_BEFORE])
+  for (const [old, parts] of Object.entries(PAGE_SPLITS)) {
+    const had = perms.filter(p => p.startsWith(`${old}.`)).map(p => p.slice(old.length + 1))
+    if (!had.length || parts.some(part => perms.some(p => p.startsWith(`${part}.`)))) continue
+    for (const part of parts) for (const ev of had) out.add(`${part}.${ev}`)
+  }
+  return [...out]
+}
+
 /** Page → events from stored permissions (module-wide "sales.create" and older read / write understood too) */
-export function grantsOf(perms: string[], catalog: CatalogModule[]): Grants {
+export function grantsOf(permsIn: string[], catalog: CatalogModule[]): Grants {
+  const perms = withSplits(permsIn)
   const pages = new Map(catalog.flatMap(m => m.pages.map(p => [p.key, p] as const)))
   const g: Grants = new Map()
   const add = (p: string, e: string) => { if (!g.has(p)) g.set(p, new Set()); g.get(p)!.add(e) }
@@ -128,7 +156,11 @@ export function templateGrants(key: string, catalog: CatalogModule[]): Grants {
   if (!t) return g
   const pages = catalog.flatMap(m => m.pages.map(p => ({ p, m })))
   if (t.key === 'viewer') { for (const { p } of pages) g.set(p.key, new Set(eventsForLevel(p, 'read'))); return g }
-  for (const [target, what] of t.rules) {
+  // Every team gets the Dashboard and Create letter; quick billing / receiving go with the team's work
+  const quick: Rule[] = [['dashboard', 'read'], ['quick.letter', 'read'],
+    ...(['sales'].includes(t.key) ? [['quick.invoice', 'read'], ['quick.quotation', 'read']] as Rule[] : []),
+    ...(['purchase', 'stores', 'qa'].includes(t.key) ? [['quick.grn', 'read']] as Rule[] : [])]
+  for (const [target, what] of [...quick, ...t.rules]) {
     for (const { p, m } of pages) {
       if (p.key !== target && m.key !== target) continue
       const evs = Array.isArray(what) ? p.events.map(e => e.key).filter(e => what.includes(e)) : eventsForLevel(p, what)
@@ -146,14 +178,18 @@ const PAGE_LEGACY: Record<string, string[]> = {
   purchases: ['purchase', 'pf'], pos: ['pos'], crm: ['crm'], coa: ['coa'], ledgers: ['ledger'], gst: ['gst'], reports: ['reports'],
   documents: ['documents'], hrm: ['hrm'], payroll: ['payroll'], mrp: ['mrp'], assets: ['assets'], fleet: ['vehicle'], travel: ['travel'],
   ecommerce: ['ecommerce'], whatsapp: ['whatsapp'], chatbot: ['chatbot'],
+  projects: ['projects'], maintenance: ['maintenance'], budget: ['budget'], recruitment: ['recruitment'],
+  helpdesk: ['helpdesk'], surveys: ['surveys'],
 }
 
 /** May this user do `event` on `page`? (Admins always; older roles by their module read / write) */
 export function canDo(role: string | undefined, perms: readonly string[] | undefined, page: string, event = 'view'): boolean {
   if (!role || UNLIMITED.includes(role)) return true
-  const list = perms ?? []
+  const list = withSplits(perms ?? [])
   if (list.some(p => PERM_RE.test(p))) return list.includes(`${page}.${event}`)
-  const areas = PAGE_LEGACY[page.split('.')[0]] ?? []
+  // Older roles: pages outside any module area (Dashboard, Quick Access) stay open as before
+  const areas = PAGE_LEGACY[page.split('.')[0]]
+  if (!areas) return true
   const read = areas.some(a => list.includes(`${a}:read`)), write = areas.some(a => list.includes(`${a}:write`))
   return write || (read && READ_EVENTS.includes(event))
 }
@@ -164,6 +200,22 @@ export function usePageAccess() {
   const role = shell?.activeUser?.role, perms = shell?.userPermissions as readonly string[] | undefined
   return (page: string, event = 'view') => canDo(role, perms, page, event)
 }
+
+/** Report / GST / ledger / inventory tabs → page */
+export const REPORT_TAB_PAGE: Record<string, string> = {
+  sales: 'reports.sales', purchases: 'reports.purchases', inventory: 'reports.inventory', finance: 'reports.finance',
+  customers: 'reports.customers', vendors: 'reports.vendors', gst: 'reports.gst',
+}
+export const GST_TAB_PAGE: Record<string, string> = {
+  settings: 'gst.setup', slabs: 'gst.setup', ewb: 'gst.ewb',
+  report: 'gst.returns', gstr1: 'gst.returns', gstr2: 'gst.returns', gstr3b: 'gst.returns', itc: 'gst.returns', hsn: 'gst.returns',
+}
+export const LEDGER_TAB_PAGE: Record<string, string> = { journal: 'ledgers.journal', gl: 'ledgers.gl', soa: 'ledgers.soa' }
+export const INVENTORY_TAB_PAGE: Record<string, string> = {
+  stocks: 'inventory.stock', movements: 'inventory.stock', adjustments: 'inventory.adjustment', valuation: 'inventory.valuation',
+}
+/** Quick Access item → page */
+export const QUICK_PAGE = { invoice: 'quick.invoice', quotation: 'quick.quotation', letter: 'quick.letter', grn: 'quick.grn' } as const
 
 /** Sales / purchase tabs → page */
 export const SALES_TAB_PAGE: Record<string, string> = {
