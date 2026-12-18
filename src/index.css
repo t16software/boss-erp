@@ -58,3 +58,19 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 @media (prefers-color-scheme: dark) {
   .ptr-indicator { background: #1e293b; color: #64748b; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5); }
 }
+
+/* "A new version is available" bar (services/appUpdate.ts) */
+.app-update-bar {
+  position: fixed; left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom, 0px) + 16px); z-index: 10001;
+  margin: 0 auto; max-width: 460px; box-sizing: border-box;
+  display: flex; align-items: center; gap: 0.5rem;
+  background: #0f172a; color: #e2e8f0; border-radius: 12px; padding: 0.5rem 0.5rem 0.5rem 0.9rem;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.35); font-size: 0.86rem; line-height: 1.35; animation: app-update-in 0.25s ease-out;
+}
+.app-update-bar span { flex: 1 1 auto; min-width: 0; }
+.app-update-bar button { flex-shrink: 0; border: 0; border-radius: 8px; padding: 0 0.85rem; min-height: 36px; font-weight: 700; font-size: 0.84rem; cursor: pointer; white-space: nowrap; }
+.app-update-later { background: transparent; color: #94a3b8; }
+.app-update-later:hover { color: #fff; background: transparent; }
+.app-update-now { background: var(--bp, #2563eb); color: #fff; }
+.app-update-now:hover { filter: brightness(1.1); }
+@keyframes app-update-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }

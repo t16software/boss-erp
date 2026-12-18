@@ -3,6 +3,8 @@
  * AssistantPanel-BU2WIS6K.js) that the new build no longer has. Instead of an error, reload once to
  * pick up the new version. A short guard stops a reload loop if the file is missing for another reason.
  */
+import { hardReload } from './appUpdate'
+
 const KEY = 'boss.staleReloadAt'
 const GUARD_MS = 30_000
 
@@ -19,7 +21,7 @@ export function reloadForNewVersion(): boolean {
     if (Date.now() - last < GUARD_MS) return false
     sessionStorage.setItem(KEY, String(Date.now()))
   } catch { /* storage unavailable — still reload once */ }
-  window.location.reload()
+  hardReload()   // from a fresh address, so a cached copy of the old page can't come back
   return true
 }
 

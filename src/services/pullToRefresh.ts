@@ -6,6 +6,8 @@
  * (the sign-in is kept). Not started where a reload would lose work: an open popup or form, a field being
  * typed in, a list that is scrolled down, or the POS register (the bill in progress).
  */
+import { hardReload } from './appUpdate'
+
 let installed = false
 
 const THRESHOLD = 72     // pull (px, after resistance) that refreshes on release
@@ -108,7 +110,7 @@ export function installPullToRefresh() {
       indicator.style.transition = 'transform .2s ease'
       indicator.style.transform = `translate(-50%, ${THRESHOLD - 48}px)`
       indicator.classList.add('ptr-spinning')
-      window.setTimeout(() => window.location.reload(), 250)
+      window.setTimeout(() => hardReload(), 250)   // fresh page — a cached copy can't come back
     } else hide()
     pull = 0
   }

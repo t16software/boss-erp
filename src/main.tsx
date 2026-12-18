@@ -10,9 +10,13 @@ import { installErrorReporting } from './services/errorReporter'
 import { installStaleBuildRecovery } from './services/staleBuild'
 import { installViewportFit } from './services/viewportFit'
 import { installPullToRefresh } from './services/pullToRefresh'
+import { installAppUpdate } from './services/appUpdate'
 
 // After a deploy, a page still on the old version reloads itself instead of failing to load code
 installStaleBuildRecovery()
+
+// Stay on the latest deploy — also the installed app, where a cached page would keep the old version
+installAppUpdate()
 
 // Browser errors go to the platform error log (Super Admin → Error Log)
 installErrorReporting()
