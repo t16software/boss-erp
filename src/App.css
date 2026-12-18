@@ -11998,3 +11998,19 @@ button.prod-bulk-all:hover { background: #fef2f2; border-color: #fca5a5; color: 
 .prod-cat-link { font-weight: 700; color: var(--bp, #2563eb); }
 .coa-table tr.prod-catlist-row:hover .prod-cat-link { text-decoration: underline; text-underline-offset: 2px; }
 .prod-cat-zero { color: #cbd5e1; }
+
+/* POS register: "Hide out of stock" switch at the end of the category row */
+.pos-oos-toggle {
+  margin-left: auto; display: inline-flex; align-items: center; gap: 0.45rem; flex-shrink: 0;
+  padding: 0.28rem 0.7rem 0.28rem 0.4rem; border-radius: 20px; border: 1.5px solid #e2e8f0; background: #fff;
+  font-size: 0.76rem; font-weight: 600; color: #475569; cursor: pointer; min-height: unset; white-space: nowrap;
+}
+.pos-oos-toggle:hover { border-color: var(--bp); color: var(--bp); background: #fff; }
+.pos-oos-toggle em { font-style: normal; font-size: 0.68rem; font-weight: 700; color: #b45309; background: #fef3c7; border-radius: 999px; padding: 0 0.4rem; }
+.pos-oos-switch { position: relative; width: 28px; height: 16px; border-radius: 999px; background: #cbd5e1; transition: background 0.15s; flex-shrink: 0; }
+.pos-oos-switch span { position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,0.25); transition: transform 0.15s; }
+.pos-oos-toggle.on { border-color: var(--bp); color: var(--bp); background: var(--bp-tint); }
+.pos-oos-toggle.on .pos-oos-switch { background: var(--bp); }
+.pos-oos-toggle.on .pos-oos-switch span { transform: translateX(12px); }
+.pos-oos-show { background: none; border: 0; padding: 0; min-height: 0; color: var(--bp); font-weight: 700; cursor: pointer; text-decoration: underline; }
+.pos-oos-show:hover { background: none; color: var(--bp); }

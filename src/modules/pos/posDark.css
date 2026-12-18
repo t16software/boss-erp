@@ -295,6 +295,8 @@
 .pos-shell.pos-dark .pos-open-cash-welcome-text strong { color: #e2e8f0; }
 .pos-shell.pos-dark .pos-open-cash-welcome-text p { color: #7d899e; }
 .pos-shell.pos-dark .pos-open-cash-hint { color: #b6bfce; }
+.pos-shell.pos-dark .pos-open-cash-taken { background: #33290f; border: 1px solid #6b5114; border-radius: 10px; color: #fbbf24; }
+.pos-shell.pos-dark .pos-open-cash-taken .pos-open-cash-hint { color: #fbbf24; }
 .pos-shell.pos-dark .pos-counter-chip { background: #1e293b; border: 1px solid #334155; border-radius: 6px; color: #7d899e; }
 .pos-shell.pos-dark .pos-counter-chip:hover { background: #283449; color: #e2e8f0; }
 .pos-shell.pos-dark .pos-counter-chip.active { background: #1d4ed8; border-color: #3b82f6; color: #fff; }
@@ -514,7 +516,12 @@
   .pos-shell.pos-dark .pos-nav { border-radius: 12px; }
   .pos-shell.pos-dark .pos-nav .pos-nav-btn { border-radius: 9px; }
 }
-
-/* Counter already in use by another cashier's shift */
-.pos-shell.pos-dark .pos-open-cash-taken { background:#3a2e12; border-color:#6b5317; color:#fde68a; }
-.pos-shell.pos-dark .pos-open-cash-taken .pos-open-cash-hint { color:#f5d58a; }
+.pos-shell.pos-dark .pos-oos-toggle { border-radius: 20px; border: 1.5px solid #2a3549; background: #151e30; color: #b6bfce; }
+.pos-shell.pos-dark .pos-oos-toggle:hover { border-color: var(--bp); color: color-mix(in srgb, var(--bp) 55%, #ffffff); background: #151e30; }
+.pos-shell.pos-dark .pos-oos-toggle em { color: #fbbf24; background: #33290f; border-radius: 999px; }
+.pos-shell.pos-dark .pos-oos-switch { border-radius: 999px; background: #2f3b52; }
+.pos-shell.pos-dark .pos-oos-switch span { border-radius: 50%; background: #151e30; box-shadow: 0 1px 2px rgba(0,0,0,0.25); }
+.pos-shell.pos-dark .pos-oos-toggle.on { border-color: var(--bp); color: color-mix(in srgb, var(--bp) 55%, #ffffff); background: var(--bp-tint); }
+.pos-shell.pos-dark .pos-oos-toggle.on .pos-oos-switch { background: var(--bp); }
+.pos-shell.pos-dark .pos-oos-show { background: none; border: 0; color: color-mix(in srgb, var(--bp) 55%, #ffffff); }
+.pos-shell.pos-dark .pos-oos-show:hover { background: none; color: color-mix(in srgb, var(--bp) 55%, #ffffff); }

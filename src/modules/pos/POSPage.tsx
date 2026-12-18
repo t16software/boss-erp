@@ -139,6 +139,11 @@ function ReceiptModal({ order, storeName, cashierName, receiptFooter, settings, 
   )
 }
 
+/** Goods with no stock (services never run out) */
+const isOutOfStock = (p: Product) => p.type !== 'Service' && p.stockQty <= 0
+/** This device's choice of hiding out-of-stock items on the register */
+const HIDE_OOS_KEY = 'boss.pos.hideOos'
+
 export default function POSPage({
   products, categories, customers, orders,
   canWrite, tenantId, cashierId, cashierName,
@@ -330,17 +335,28 @@ export default function POSPage({
   }, [tenantCustomers, custSearch])
   const selectedCustName = tenantCustomers.find(c => c.id === selectedCustomerId)?.name ?? ''
 
-  const filteredProducts = useMemo(() => {
+  // "Hide out of stock" on the register: starts from POS → Config, the cashier can switch it here
+  // (remembered on this device)
+  const [hideOos, setHideOosState] = useState<boolean>(() => {
+    try { const v = localStorage.getItem(HIDE_OOS_KEY); if (v === '1' || v === '0') return v === '1' } catch { /* private mode */ }
+    return settings.hideOutOfStock
+  })
+  const setHideOos = (v: boolean) => { setHideOosState(v); try { localStorage.setItem(HIDE_OOS_KEY, v ? '1' : '0') } catch { /* private mode */ } }
+  const outOfStock = useMemo(() => tenantProducts.filter(isOutOfStock).length, [tenantProducts])
+
+  const { filteredProducts, hiddenMatches } = useMemo(() => {
     // Code, name and description; every word typed must appear (in any order), e.g. "tyre 155"
     const words = searchQ.toLowerCase().split(/\s+/).filter(Boolean)
-    return tenantProducts.filter(p => {
+    const matching = tenantProducts.filter(p => {
       const text     = `${p.code} ${p.name} ${p.description ?? ''}`.toLowerCase()
       const matchQ   = words.every(w => text.includes(w))
       const matchCat = activeCat === null || p.categoryId === activeCat
-      const shown    = !settings.hideOutOfStock || p.type === 'Service' || p.stockQty > 0
-      return matchQ && matchCat && shown
+      return matchQ && matchCat
     })
-  }, [tenantProducts, searchQ, activeCat, settings.hideOutOfStock])
+    const shown = hideOos ? matching.filter(p => !isOutOfStock(p)) : matching
+    // how many the search / category found that are left out only for being out of stock
+    return { filteredProducts: shown, hiddenMatches: matching.length - shown.length }
+  }, [tenantProducts, searchQ, activeCat, hideOos])
 
   // ── totals ────────────────────────────────────────────────────────────────
   const cartTotals   = useMemo(() => calcTotals(cartItems), [cartItems])
@@ -696,9 +712,20 @@ export default function POSPage({
                   <span className="pos-cat-dot" style={{ background: c.color }}/>{c.name}
                 </button>
               ))}
+              <button type="button" role="switch" aria-checked={hideOos} className={`pos-oos-toggle${hideOos ? ' on' : ''}`}
+                onClick={() => setHideOos(!hideOos)} title={hideOos ? 'Out-of-stock items are hidden — click to show them' : 'Hide items with no stock'}>
+                <span className="pos-oos-switch" aria-hidden><span/></span>
+                Hide out of stock{outOfStock > 0 && <em>{outOfStock}</em>}
+              </button>
             </div>
             <div className={`pos-product-grid pos-grid--${settings.gridDensity}`}>
-              {filteredProducts.length === 0 && <div className="pos-empty-products">No products found</div>}
+              {filteredProducts.length === 0 && (
+                <div className="pos-empty-products">
+                  {hiddenMatches > 0
+                    ? <>{hiddenMatches} matching item{hiddenMatches === 1 ? ' is' : 's are'} out of stock and hidden. <button type="button" className="pos-oos-show" onClick={() => setHideOos(false)}>Show them</button></>
+                    : 'No products found'}
+                </div>
+              )}
               {filteredProducts.map(p => {
                 const cat     = tenantCategories.find(c => c.id === p.categoryId)
                 const inCart  = cartItems.find(i => i.productId === p.id)
