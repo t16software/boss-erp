@@ -165,6 +165,8 @@ export const CATALOG: ModuleDef[] = [
     { key: 'reports.customers', label: 'Customer report', api: ['/api/reports/customers'], events: ['view', 'export', 'print'] },
     { key: 'reports.vendors', label: 'Vendor report', api: ['/api/reports/vendors'], events: ['view', 'export', 'print'] },
     { key: 'reports.gst', label: 'GST report', api: ['/api/reports/gst'], events: ['view', 'export', 'print'] },
+    // Products / customers sheet with column filters — reads the Products / Customers lists (their own permissions apply)
+    { key: 'reports.explorer', label: 'Data explorer (products, customers)', api: [], events: ['view', 'export'] },
   ] },
   { key: 'documents', label: 'Documents', group: 'Finance', legacy: ['documents'], pages: [
     { key: 'documents.files', label: 'Document storage', api: ['/api/documents'], events: ['view', 'create', 'delete'] },
@@ -253,7 +255,7 @@ export const ALL_PAGES = CATALOG.flatMap(m => m.pages.map(p => ({ ...p, module: 
  */
 /** Stored with every role saved since the split pages exist: its pages are exactly what it holds (no carry-over) */
 export const PAGE_SPLITS: Record<string, string[]> = {
-  'reports.all': ['reports.sales', 'reports.purchases', 'reports.inventory', 'reports.finance', 'reports.customers', 'reports.vendors', 'reports.gst'],
+  'reports.all': ['reports.sales', 'reports.purchases', 'reports.inventory', 'reports.finance', 'reports.customers', 'reports.vendors', 'reports.gst', 'reports.explorer'],
   'ledgers.journal': ['ledgers.gl', 'ledgers.soa'],
   'gst.returns': ['gst.ewb', 'gst.setup'],
   'inventory.stock': ['inventory.valuation'],

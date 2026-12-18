@@ -19,7 +19,7 @@ import {
   ListTree, NotebookPen, FileText, Users, Layers, ClipboardList, FileQuestion, PackageCheck, FileMinus,
   FileSignature, PackageOpen, Truck, Tags, ArrowRightLeft, SlidersHorizontal, Calculator, TrendingUp,
   Landmark, Percent, Settings2, FileCheck, ArrowDownCircle, Wallet, Hash, Monitor,
-  Warehouse, Map as MapIcon, LayoutPanelTop, Box, Handshake, Target, UserPlus, CalendarCheck, Radio, BarChart3, Car, Route, Plane, CarTaxiFront, TreePalm, BusFront, Wrench, Fuel, BellRing, CalendarRange, TicketPercent, Store, ScrollText, Link2, Bot, MessagesSquare, Megaphone, BellRing as BellIcon, MessageCircle as WaIcon, UsersRound, Banknote, UserCog, Factory, CalendarClock, Cog,
+  Warehouse, Map as MapIcon, LayoutPanelTop, Box, Handshake, Target, UserPlus, CalendarCheck, Radio, BarChart3, Car, Route, Plane, CarTaxiFront, TreePalm, BusFront, Wrench, Fuel, BellRing, CalendarRange, TicketPercent, Store, ScrollText, Link2, Bot, MessagesSquare, Megaphone, BellRing as BellIcon, MessageCircle as WaIcon, UsersRound, Banknote, UserCog, Factory, CalendarClock, Cog, Table2,
 } from 'lucide-react'
 
 import { MODULE_ACCENTS, SCENE_CAPTIONS } from '../workspace/workspaceTheme'
@@ -419,9 +419,9 @@ export function AppSidebar() {
         .filter((_, i) => canPage(INVENTORY_TAB_PAGE[tabs[i]]))
     }
     if (effectiveModule === 'reports') {
-      const labels = [t('nav.sales'), t('nav.purchases'), t('nav.inventory'), t('subNav.finance'), t('nav.customers'), t('nav.vendors'), t('nav.gst')]
-      const tabs: ReportTab[] = ['sales', 'purchases', 'inventory', 'finance', 'customers', 'vendors', 'gst']
-      const icons = [<TrendingUp size={15}/>, <ShoppingCart size={15}/>, <Boxes size={15}/>, <Landmark size={15}/>, <Users size={15}/>, <Truck size={15}/>, <Percent size={15}/>]
+      const labels = [t('nav.sales'), t('nav.purchases'), t('nav.inventory'), t('subNav.finance'), t('nav.customers'), t('nav.vendors'), t('nav.gst'), 'Data explorer']
+      const tabs: ReportTab[] = ['sales', 'purchases', 'inventory', 'finance', 'customers', 'vendors', 'gst', 'explorer']
+      const icons = [<TrendingUp size={15}/>, <ShoppingCart size={15}/>, <Boxes size={15}/>, <Landmark size={15}/>, <Users size={15}/>, <Truck size={15}/>, <Percent size={15}/>, <Table2 size={15}/>]
       return labels.map((label, i) => ({ icon: icons[i], label, isActive: reportTab === tabs[i], enabled: moduleAccess['reports'] ?? false, action: () => { onModuleChange('reports'); onReportTabChange(tabs[i]) } }))
         .filter((_, i) => canPage(REPORT_TAB_PAGE[tabs[i]]))
     }
@@ -723,6 +723,7 @@ export function AppSidebar() {
                   { label: t('subNav.finance'), tab: 'finance'   },
                   { label: t('nav.customers'),  tab: 'customers' },
                   { label: t('nav.vendors'),    tab: 'vendors'   },
+                  { label: 'Data explorer',     tab: 'explorer'  },
                 ]
                 return renderSubmenu('reports', <BarChart2 size={18}/>, t('nav.reports'), rActive, rEnabled,
                   tabs.filter(fi => canPage(REPORT_TAB_PAGE[fi.tab])).map(fi => ({ label: fi.label, enabled: rEnabled, isActive: rActive && reportTab === fi.tab, action: () => { onModuleChange('reports'); onReportTabChange(fi.tab) } })))

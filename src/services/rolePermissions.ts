@@ -51,7 +51,7 @@ const PERM_RE = /^([a-z]+\.[a-zA-Z]+)\.([a-z]+)$/
  * to everyone before they could be set per role, so older roles keep them too.
  */
 const PAGE_SPLITS: Record<string, string[]> = {
-  'reports.all': ['reports.sales', 'reports.purchases', 'reports.inventory', 'reports.finance', 'reports.customers', 'reports.vendors', 'reports.gst'],
+  'reports.all': ['reports.sales', 'reports.purchases', 'reports.inventory', 'reports.finance', 'reports.customers', 'reports.vendors', 'reports.gst', 'reports.explorer'],
   'ledgers.journal': ['ledgers.gl', 'ledgers.soa'],
   'gst.returns': ['gst.ewb', 'gst.setup'],
   'inventory.stock': ['inventory.valuation'],
@@ -218,7 +218,7 @@ export function usePageAccess() {
 /** Report / GST / ledger / inventory tabs → page */
 export const REPORT_TAB_PAGE: Record<string, string> = {
   sales: 'reports.sales', purchases: 'reports.purchases', inventory: 'reports.inventory', finance: 'reports.finance',
-  customers: 'reports.customers', vendors: 'reports.vendors', gst: 'reports.gst',
+  customers: 'reports.customers', vendors: 'reports.vendors', gst: 'reports.gst', explorer: 'reports.explorer',
 }
 export const GST_TAB_PAGE: Record<string, string> = {
   settings: 'gst.setup', slabs: 'gst.setup', ewb: 'gst.ewb',

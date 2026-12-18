@@ -267,6 +267,24 @@ export async function saveDataFile(data: Record<string, unknown>, base: string, 
   }
 }
 
+/** Saves a plain table (header row first) as one Excel sheet or a CSV file — e.g. a filtered list */
+export async function saveTable(table: Cell[][], base: string, format: 'xlsx' | 'csv', sheet = 'Data') {
+  if (format === 'csv') { download(new Blob([toCsv(table)], { type: 'text/csv;charset=utf-8' }), `${base}.csv`); return }
+  const Excel = await loadExcel()
+  const wb = new Excel.Workbook()
+  wb.creator = 'BOSS ERP'
+  const ws = wb.addWorksheet(sheet.slice(0, 31), { views: [{ state: 'frozen', ySplit: 1 }] })
+  for (const r of table) ws.addRow(r)
+  ws.getRow(1).font = { bold: true }
+  if (table[0]) ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: table[0].length } }
+  table[0]?.forEach((_, i) => {
+    const width = Math.max(...table.slice(0, 500).map(r => String(r[i] ?? '').length))
+    ws.getColumn(i + 1).width = Math.min(Math.max(width + 2, 10), 60)
+  })
+  const buf = await wb.xlsx.writeBuffer()
+  download(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `${base}.xlsx`)
+}
+
 export type ReadResult = {
   data: Record<string, unknown>
   /** A CSV: its rows, the section it was read as, and the sections it could be */

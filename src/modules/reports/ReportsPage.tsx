@@ -21,12 +21,14 @@ import { csvCell } from '../../services/csv'
 import { localToday, fromMax, clampFrom, clampTo } from '../../services/dates'
 import { multiBranch } from '../../services/branchScope'
 import { usePageAccess, REPORT_TAB_PAGE } from '../../services/rolePermissions'
+import DataExplorer from './DataExplorer'
 
 interface Props { activeUser: AppUser; gstEnabled?: boolean }
-type ReportTab = 'sales' | 'purchases' | 'inventory' | 'finance' | 'customers' | 'vendors' | 'gst'
+type ReportTab = 'sales' | 'purchases' | 'inventory' | 'finance' | 'customers' | 'vendors' | 'gst' | 'explorer'
 const TABS: { key: ReportTab; label: string }[] = [
   { key: 'sales', label: 'Sales' }, { key: 'purchases', label: 'Purchases' }, { key: 'inventory', label: 'Inventory' },
   { key: 'finance', label: 'Finance' }, { key: 'customers', label: 'Customers' }, { key: 'vendors', label: 'Vendors' }, { key: 'gst', label: 'GST Report' },
+  { key: 'explorer', label: 'Data explorer' },
 ]
 
 /* ─── Formatting ─────────────────────────────────────────────────────────── */
@@ -98,6 +100,7 @@ function useReport(tab: ReportTab, f: Filters, reload: number) {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   useEffect(() => {
+    if (tab === 'explorer') return   // the explorer loads its own lists
     let live = true
     setLoading(true); setError('')
     const qs = new URLSearchParams({ from: f.from, to: f.to, branch: f.branch })
@@ -128,13 +131,19 @@ export default function ReportsPage({ gstEnabled = true }: Props) {
   const exportCsv = () => { if (data) downloadCsv(tab, data) }
   const print = () => { document.body.classList.add('rpt-printing'); window.print(); document.body.classList.remove('rpt-printing') }
 
+  const tabBar = (
+    <div className="rpt-tabs">
+      {tabs.map(t => (
+        <button key={t.key} className={`rpt-tab${tab === t.key ? ' active' : ''}`} onClick={() => onReportTabChange(t.key)}>{t.label}</button>
+      ))}
+    </div>
+  )
+  // Data explorer: products / customers as a sheet with a filter on every column (no period filter)
+  if (tab === 'explorer') return <div className="reports-page rpt2">{tabBar}<DataExplorer canExport={canPage(page, 'export')}/></div>
+
   return (
     <div className="reports-page rpt2">
-      <div className="rpt-tabs">
-        {tabs.map(t => (
-          <button key={t.key} className={`rpt-tab${tab === t.key ? ' active' : ''}`} onClick={() => onReportTabChange(t.key)}>{t.label}</button>
-        ))}
-      </div>
+      {tabBar}
 
       {/* Filters */}
       <div className="rpt-toolbar">
