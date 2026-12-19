@@ -1,11 +1,11 @@
 // ─── Customer Service ─────────────────────────────────────────────────────────
 import type { Customer, CustomerContact, CustomerGroupDef, ServiceResult } from '../types'
 import { isPhone } from './phone'
+import { gstinProblem, stateOfGstin } from './gstin'
 
 const PAYMENT_TERMS = ['Immediate', '7 days', '15 days', '30 days', '45 days', '60 days', '90 days']
 export { PAYMENT_TERMS }
 
-const GST_RE   = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 export type CustomerFormErrors = {
@@ -53,8 +53,7 @@ export function validateCustomer(data: Omit<Customer, 'id'>, requireCode = true)
   else if (!isPhone(data.phone)) errs.phone = 'Enter a 10-digit phone number.'
   if (data.email.trim() && !EMAIL_RE.test(data.email.trim()))
     errs.email = 'Enter a valid email address.'
-  if (data.gstNo.trim() && !GST_RE.test(data.gstNo.trim().toUpperCase()))
-    errs.gstNo = 'GST must be 15-char format (e.g. 33AABCS0001N1Z2).'
+  if (data.gstNo.trim() && gstinProblem(data.gstNo)) errs.gstNo = gstinProblem(data.gstNo)
   const contactErrs: NonNullable<CustomerFormErrors['contacts']> = {}
   ;(data.contacts ?? []).forEach((k, i) => {
     const blank = !k.name.trim() && !k.phone.trim() && !k.email.trim() && !k.designation.trim()
@@ -92,7 +91,7 @@ export function addCustomer(
   if (Object.keys(errs).length > 0) return { ok: false, error: firstError(errs) }
   if (all.some(c => c.code.toUpperCase() === code && c.tenantId === data.tenantId))
     return { ok: false, error: `Customer code "${code}" already exists.` }
-  const entry: Customer = normalizeContacts({ id: Date.now(), ...data, code, name: data.name.trim(), gstNo: data.gstNo.trim().toUpperCase() })
+  const entry: Customer = normalizeContacts({ id: Date.now(), ...data, code, name: data.name.trim(), gstNo: data.gstNo.trim().toUpperCase(), stateCode: stateOfGstin(data.gstNo) || data.stateCode || null })
   return { ok: true, data: [...all, entry] }
 }
 
@@ -106,7 +105,7 @@ export function updateCustomer(
   const code = data.code.trim().toUpperCase()
   if (all.some(c => c.id !== id && c.code.toUpperCase() === code && c.tenantId === data.tenantId))
     return { ok: false, error: `Customer code "${code}" already exists.` }
-  return { ok: true, data: all.map(c => c.id === id ? normalizeContacts({ ...c, ...data, code, name: data.name.trim(), gstNo: data.gstNo.trim().toUpperCase() }) : c) }
+  return { ok: true, data: all.map(c => c.id === id ? normalizeContacts({ ...c, ...data, code, name: data.name.trim(), gstNo: data.gstNo.trim().toUpperCase(), stateCode: stateOfGstin(data.gstNo) || data.stateCode || null }) : c) }
 }
 
 export function deleteCustomer(all: Customer[], id: number): Customer[] {

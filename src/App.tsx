@@ -2,52 +2,7 @@
 import { Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom'
 import './App.css'
 import {
-  LayoutDashboard,
-  BookOpen,
-  BookText,
-  ReceiptText,
-  GitBranch,
-  Settings,
-  TrendingUp, AlertOctagon,
-  Users,
-  ShieldCheck,
-  FolderOpen,
-  MessageSquare,
-  SlidersHorizontal,
-  ShoppingCart,
-  Receipt,
-  Workflow,
-  GitMerge,
-  UserCheck,
-  Truck,
-  Package,
-  Boxes,
-  LayoutGrid,
-  BarChart2,
-  ShoppingBag,
-  Network,
-  CreditCard,
-  Handshake,
-  UserCog,
-  Car,
-  Plane,
-  Bot,
-  Landmark,
-  KanbanSquare,
-  Wallet,
-  Headphones,
-  MessageCircle,
-  PieChart,
-  Briefcase,
-  Wrench,
-  ClipboardCheck,
-  Store,
-  Building2,
-  Globe,
-  Mail,
-  BadgePercent,
-  FileText,
-  Factory,
+  LayoutDashboard, BookOpen, BookText, ReceiptText, GitBranch, Settings, TrendingUp, AlertOctagon, Users, ShieldCheck, FolderOpen, MessageSquare, SlidersHorizontal, ShoppingCart, Receipt, Workflow, GitMerge, UserCheck, Truck, Package, Boxes, LayoutGrid, BarChart2, ShoppingBag, Network, CreditCard, Handshake, UserCog, Car, Plane, Bot, Landmark, KanbanSquare, Wallet, Headphones, MessageCircle, PieChart, Briefcase, Wrench, ClipboardCheck, Store, Building2, Globe, Mail, BadgePercent, FileText, Factory, History,
 } from 'lucide-react'
 
 
@@ -80,6 +35,7 @@ const SalesPage        = React.lazy(() => import('./modules/sales/SalesPage'))
 const PurchaseFlowPage = React.lazy(() => import('./modules/purchase-flow/PurchaseFlowPage'))
 const SalesFlowPage    = React.lazy(() => import('./modules/sales-flow/SalesFlowPage'))
 const UsersPage        = React.lazy(() => import('./modules/users/UsersPage'))
+const ActivityLogPage  = React.lazy(() => import('./modules/users/ActivityLogPage'))
 const RolesPage        = React.lazy(() => import('./modules/users/RolesPage'))
 const ProfileModal     = React.lazy(() => import('./modules/users/ProfileModal'))
 const TenantsPage      = React.lazy(() => import('./modules/tenants/TenantsPage'))
@@ -210,6 +166,7 @@ const MODULE_REGISTRY: ModuleManifest[] = [
   { key:'departments',  label:'Departments',   title:'Department Management',   icon:<Building2 size={18}/>,       category:'Administration',requiredPermission:'departments:read' },
   { key:'users',        label:'Users',         title:'User Management',         icon:<Users size={18}/>,           category:'Administration',requiredPermission:'users:read' },
   { key:'roles',        label:'Roles',         title:'Roles & Permissions',     icon:<ShieldCheck size={18}/>,     category:'Administration',requiredPermission:'roles:manage' },
+  { key:'activity-log', label:'Activity Log',  title:'Activity Log',            icon:<History size={18}/>,         category:'Administration',requiredPermission:'roles:manage' },
   { key:'localization', label:'Localization',  title:'Localization',            icon:<Globe size={18}/>,           category:'Administration',requiredPermission:'localization:manage' },
   { key:'email',        label:'Email',         title:'Email Settings',          icon:<Mail size={18}/>,            category:'Administration',requiredPermission:'email:manage' },
   { key:'templates',    label:'Templates',     title:'Document Templates',      icon:<FileText size={18}/>,        category:'Administration',requiredPermission:'templates:manage' },
@@ -239,9 +196,20 @@ const SIDEBAR_TAB_MODULES: readonly ModuleKey[] = [
 
 const ENABLED_MODULES_KEY = 'freerp_enabled_modules'
 
+/** The settings PUT /config saves — GST rate slabs, GST settings and the GSTIN are saved by their own routes,
+ *  so a change to them alone sends nothing here */
+const configPayload = ({ gstRates: _r, gstSettings: _s, gstin: _g, ...rest }: SystemConfig) => rest
+
+/** The POS setup as saved on the server (PUT /pos/config) */
+const posPayload = (c: PosConfig) => ({
+  upiVpa: c.upi?.vpa ?? '', upiName: c.upi?.name ?? '', upiDescription: c.upi?.description ?? '',
+  receiptFooter: c.receiptFooter, allowCashDiscount: c.allowCashDiscount, requireCustomer: c.requireCustomer,
+  counters: c.counters ?? [], settings: c.settings,
+})
+
 const DEFAULT_ENABLED: Record<ModuleKey, boolean> = {
   dashboard:true, coa:true, ledgers:true, purchases:true, sales:true, branch:true, settings:true,
-  users:true, roles:true, tenants:true, documents:true, notifications:true, config:true,
+  users:true, 'activity-log':true, roles:true, tenants:true, documents:true, notifications:true, config:true,
   'purchase-flow':true, 'sales-flow':true,
   customers:true, vendors:true, products:true, inventory:true, warehouse:true, extensions:true, reports:true,
   pos:false, plans:true, crm:false,
@@ -454,7 +422,7 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
   /** Product whose stock detail the Inventory page opens with (from the product view) */
   const [inventoryFocus, setInventoryFocus] = useState<number | null>(null)
   const [reportTab, setReportTab] = useState<ReportTab>('sales')
-  const [gstTab, setGstTab] = useState<GstTab>('settings')
+  const [gstTab, setGstTab] = useState<GstTab>('overview')
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('company')
   const [openFlyoutKey, setOpenFlyoutKey] = useState<string | null>(null)
   const [flyoutTop, setFlyoutTop] = useState(0)
@@ -687,9 +655,10 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
         if (apiNotifications.status === 'fulfilled')     setNotifications(apiNotifications.value)
         if (apiTenants.status === 'fulfilled')           setTenants(apiTenants.value)
         if (apiConfig.status === 'fulfilled' && apiConfig.value) {
-          _configLoadRef.current = true      // loaded from the server — don't write it straight back
           // A new organisation has no saved theme (null) — keep the default theme instead
-          setSysConfig({ ...apiConfig.value, theme: { ...DEFAULT_CONFIG.theme, ...apiConfig.value.theme } })
+          const loaded = { ...apiConfig.value, theme: { ...DEFAULT_CONFIG.theme, ...apiConfig.value.theme } }
+          savedConfigRef.current = JSON.stringify(configPayload(loaded))   // what the server has — not written straight back
+          setSysConfig(loaded)
           // The organisation's language (and right-to-left for Arabic) — remembered for the next load
           api.get<{ localeLanguage: string }>('/config/localization')
             .then(loc => { if (loc?.localeLanguage) { applyLanguage(loc.localeLanguage); saveLook(activeUser.tenantId, { language: loc.localeLanguage }) } })
@@ -752,7 +721,7 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
           const counters: PosCounter[] = loadedCounters.length > 0
             ? loadedCounters
             : [{ id: 1, name: 'Main Counter', tenantId: r.tenantId as number ?? activeUser.tenantId }]
-          setPosConfig({
+          const loadedPos: PosConfig = {
             tenantId:          r.tenantId as number,
             upi:               { vpa: (r.upiVpa ?? '') as string, name: (r.upiName ?? '') as string, description: (r.upiDescription ?? '') as string },
             receiptFooter:     (r.receiptFooter ?? '') as string,
@@ -760,7 +729,9 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
             requireCustomer:   (r.requireCustomer ?? false) as boolean,
             counters,
             settings:          (r.settings ?? undefined) as PosConfig['settings'],
-          })
+          }
+          savedPosRef.current = JSON.stringify(posPayload(loadedPos))   // what the server has
+          setPosConfig(loadedPos)
         }
         if (apiPosSessions.status === 'fulfilled') setPosCashSessions(coerceSessions(apiPosSessions.value))
 
@@ -1142,31 +1113,30 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
     saveLook(activeUser.tenantId, { config: sysConfig, ...(t ? { tenant: { id: t.id, name: t.name, theme: t.theme, gstNo: t.gstNo, moduleOverrides: t.moduleOverrides } } : {}) })
   }, [dataLoading, sysConfig, tenants, activeUser.tenantId])
 
-  // Save organisation settings when they change — but not the value just loaded from the server,
-  // and only for roles allowed to change them (others, e.g. switching the FY, only affect their own view)
-  const _configLoadRef = useRef(true)
+  // Save organisation settings when they really change — never the built-in defaults before the
+  // organisation's own have loaded, nor the value just loaded (React runs effects twice in development,
+  // so "skip the first run" is not enough) — and only for roles allowed to change them (others, e.g.
+  // switching the FY, only affect their own view)
+  const savedConfigRef = useRef(JSON.stringify(configPayload(sysConfig)))
   const canSaveConfig = ['Super Admin', 'Admin', 'Finance Manager'].includes(activeUser.role)
   useEffect(() => {
-    if (_configLoadRef.current) { _configLoadRef.current = false; return }
-    if (!canSaveConfig) return
-    api.put('/config', sysConfig).catch(err => addToast('error', err instanceof Error ? err.message : 'Could not save settings'))
+    const json = JSON.stringify(configPayload(sysConfig))
+    if (json === savedConfigRef.current || !canSaveConfig) return
+    savedConfigRef.current = json
+    api.put('/config', sysConfig).catch(err => {
+      savedConfigRef.current = ''   // not saved: the next change tries again
+      addToast('error', err instanceof Error ? err.message : 'Could not save settings')
+    })
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sysConfig])
 
-  // Sync posConfig changes to API (skip on first render / initial load)
-  const _posConfigLoadRef = useRef(false)
+  // POS setup: saved when it really changes (same rule as the settings above)
+  const savedPosRef = useRef(JSON.stringify(posPayload(posConfig)))
   useEffect(() => {
-    if (!_posConfigLoadRef.current) { _posConfigLoadRef.current = true; return }
-    api.put('/pos/config', {
-      upiVpa: posConfig.upi?.vpa ?? '',
-      upiName: posConfig.upi?.name ?? '',
-      upiDescription: posConfig.upi?.description ?? '',
-      receiptFooter: posConfig.receiptFooter,
-      allowCashDiscount: posConfig.allowCashDiscount,
-      requireCustomer: posConfig.requireCustomer,
-      counters: posConfig.counters ?? [],
-      settings: posConfig.settings,
-    }).catch(console.error)
+    const json = JSON.stringify(posPayload(posConfig))
+    if (json === savedPosRef.current) return
+    savedPosRef.current = json
+    api.put('/pos/config', posPayload(posConfig)).catch(err => { savedPosRef.current = ''; console.error(err) })
   }, [posConfig])
 
   const toastCounter = useRef(0)
@@ -1788,6 +1758,8 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
             />
           )}/>
 
+          <Route path="/activity-log" element={<ActivityLogPage/>}/>
+
           <Route path="/roles" element={(
             <RolesPage
               canManage={userCan('roles:manage')}
@@ -1948,7 +1920,7 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
                   activeTab={gstTab}
                   onTabChange={tab => setGstTab(tab)}
                   sysConfig={gstConfig}
-                  onConfigChange={setSysConfig}
+                  onConfigChange={({ gstin: _gstin, ...c }) => setSysConfig(c)}
                   canWrite={userCan('gst:write')}
                   products={products}
                   onProductsUpdate={newArr => apiSync.sync('/products', products, newArr, setProducts)}

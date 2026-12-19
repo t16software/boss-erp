@@ -7,13 +7,15 @@ import { toCamel } from '../lib/transform.js'
 const router = Router()
 router.use(authenticate)
 
-/** GET /api/plans/available — Active plans for the upgrade page. A tenant sees only the ones shown on
- *  sign-up; private plans (e.g. Angel) are never shown to tenants — only the Super Admin sees them. */
+/** GET /api/plans/available — Active plans for the upgrade page. A tenant sees the ones shown on sign-up and
+ *  its own plan; other private plans (e.g. Angel) are shown only to the Super Admin. */
 router.get('/available', async (req, res, next) => {
   try {
-    const { rows } = req.user!.role === 'Super Admin'
+    // Platform support inside an organisation is the Super Admin too
+    const { rows } = req.user!.role === 'Super Admin' || req.user!.support
       ? await pool.query(`SELECT * FROM plans WHERE status = 'Active' ORDER BY monthly_price`)
-      : await pool.query(`SELECT * FROM plans WHERE status = 'Active' AND is_platform ORDER BY monthly_price`)
+      // …plus the organisation's own plan, even a private one — so Billing & Plan can show it
+      : await pool.query(`SELECT * FROM plans WHERE status = 'Active' AND (is_platform OR id = (SELECT plan_id FROM tenants WHERE id = $1)) ORDER BY monthly_price`, [req.user!.tenantId])
     res.json(rows.map(toCamel))
   } catch (err) { next(err) }
 })

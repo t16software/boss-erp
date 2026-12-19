@@ -40,6 +40,8 @@ import { startEcomJobs }  from './lib/ecom/jobs.js'
 import { startPosAutoClose } from './lib/posAutoClose.js'
 import mailRouter         from './routes/mail.js'
 import reportsRouter      from './routes/reports.js'
+import gstRouter          from './routes/gst.js'
+import { startBilling }   from './lib/billing.js'
 import crmRouter          from './routes/crm.js'
 import usersRouter        from './routes/users.js'
 import branchesRouter     from './routes/branches.js'
@@ -129,7 +131,7 @@ app.use((req, res, next) => {
   if (req.path.startsWith(PUBLIC_LEADS)) return jsonLeads(req, res, err => (err ? next(err) : formLeads(req, res, next)))
   if (req.path.startsWith(PUBLIC_ECOM) || req.path.startsWith(PUBLIC_AI) || req.path.startsWith(PUBLIC_WA)) return jsonEcom(req, res, err => (err ? next(err) : formLeads(req, res, next)))
   // Printed documents and files sent by email or WhatsApp are larger than ordinary requests
-  return (req.path === '/api/mail/send' || req.path === '/api/whatsapp/send-document' || /^\/api\/whatsapp\/contacts\/\d+\/file$/.test(req.path) || /^\/api\/hrm\/employees\/\d+\/documents$/.test(req.path) || req.path === '/api/documents' || /^\/api\/tenants\/\d+\/config$/.test(req.path) || req.path === '/api/data-file' ? jsonMail : jsonSmall)(req, res, next)
+  return (req.path === '/api/mail/send' || req.path === '/api/whatsapp/send-document' || /^\/api\/whatsapp\/contacts\/\d+\/file$/.test(req.path) || /^\/api\/hrm\/employees\/\d+\/documents$/.test(req.path) || req.path === '/api/documents' || /^\/api\/tenants\/\d+\/config$/.test(req.path) || req.path === '/api/data-file' || req.path === '/api/gst/2b' ? jsonMail : jsonSmall)(req, res, next)
 })
 // API bodies are JSON objects; a bare list / value would break the handlers' field reads (500).
 // The public lead webhook is the one caller allowed to post a list of leads.
@@ -180,6 +182,7 @@ app.use('/api/ai',            aiRouter)
 app.use('/api/whatsapp',      whatsappRouter)
 app.use('/api/mail',          mailRouter)
 app.use('/api/reports',       reportsRouter)
+app.use('/api/gst',           gstRouter)
 app.use('/api/crm',           crmRouter)
 app.use('/api/users',         usersRouter)
 app.use('/api/branches',      branchesRouter)
@@ -263,6 +266,7 @@ app.listen(PORT, () => {
   startEcomJobs()
   startWhatsAppJobs()
   startPosAutoClose()
+  startBilling()
 })
 
 // ── Prevent unhandled errors from crashing the process ─────────────────────────

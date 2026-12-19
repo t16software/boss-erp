@@ -47,6 +47,9 @@ const PERIODS: { key: Period; label: string }[] = [
   { key: 'all',     label: 'All time' },
 ]
 type Range = { from: string; to: string } | null
+/** Statuses that are in the books (sales-rules.ts / purchase-flow.ts) */
+const SINV_BOOKED = new Set(['Posted', 'Paid', 'Overdue'])
+const NOTE_BOOKED = new Set(['Issued', 'Settled'])
 
 /** Current and previous date ranges (inclusive ISO dates) for a period; null = unbounded */
 function periodRanges(p: Period, now = new Date()): { cur: Range; prev: Range; prevLabel: string } {
@@ -115,22 +118,39 @@ export default function DashboardPage({
   const vendorName   = useMemo(() => new Map(vendors.map(v => [v.id, v.name])), [vendors])
 
   // ─── Period totals ──────────────────────────────────────────────────────────
-  const totals = (r: Range) => {
-    const si = sInv.filter(i => inRange(i.date, r))
-    const po = posPaid.filter(o => inRange(o.date, r))
-    const pi = pInv.filter(i => inRange(i.date, r))
+  // Only what is in the books, the same as the ledger and the GST returns: posted invoices (not drafts) less
+  // issued credit notes; purchases less issued debit notes. Revenue and purchases are without GST (GST is
+  // shown on its own). Every POS checkout also books a sales invoice — POS bills are counted through that
+  // invoice, and only older POS orders without one are added.
+  const booked = useMemo(() => {
+    const posInvoiced = new Set(sfData.invoices.map(i => (i as { posOrderId?: number | null }).posOrderId).filter((x): x is number => !!x))
+    const value = (d: { grandTotal?: number; amount?: number; totalTax?: number }) => ({ net: num(d.grandTotal ?? d.amount) - num(d.totalTax), tax: num(d.totalTax) })
     return {
-      revenue:     si.reduce((s, i) => s + num(i.grandTotal), 0) + po.reduce((s, o) => s + num(o.grandTotal), 0),
-      spend:       pi.reduce((s, i) => s + num(i.grandTotal), 0),
-      gstOut:      si.reduce((s, i) => s + num(i.totalTax), 0)   + po.reduce((s, o) => s + num(o.totalTax), 0),
-      gstIn:       pi.reduce((s, i) => s + num(i.totalTax), 0),
-      salesCount:  si.length + po.length,
+      sales:     sfData.invoices.filter(i => SINV_BOOKED.has(i.status)).map(i => ({ date: i.date, pos: !!(i as { posOrderId?: number | null }).posOrderId, ...value(i) })),
+      posOnly:   posPaid.filter(o => !posInvoiced.has(o.id)).map(o => ({ date: o.date, pos: true, ...value(o) })),
+      credits:   sfData.creditNotes.filter(c => NOTE_BOOKED.has(c.status)).map(c => ({ date: c.date, ...value(c as { amount: number; totalTax?: number }) })),
+      purchases: pfData.invoices.filter(i => SINV_BOOKED.has(i.status)).map(i => ({ date: i.date, ...value(i) })),
+      debits:    pfData.debitNotes.filter(d => NOTE_BOOKED.has(d.status)).map(d => ({ date: d.date, ...value(d as { amount: number; grandTotal?: number; totalTax?: number }) })),
+    }
+  }, [sfData.invoices, sfData.creditNotes, pfData.invoices, pfData.debitNotes, posPaid])
+  const totals = (r: Range) => {
+    const pick = <T extends { date: string }>(xs: T[]) => xs.filter(x => inRange(x.date, r))
+    const sum = (xs: { net: number; tax: number }[], k: 'net' | 'tax') => xs.reduce((t, x) => t + x[k], 0)
+    const sales = [...pick(booked.sales), ...pick(booked.posOnly)], cn = pick(booked.credits)
+    const pi = pick(booked.purchases), dn = pick(booked.debits)
+    return {
+      revenue:     sum(sales, 'net') - sum(cn, 'net'),
+      spend:       sum(pi, 'net') - sum(dn, 'net'),
+      gstOut:      sum(sales, 'tax') - sum(cn, 'tax'),
+      gstIn:       sum(pi, 'tax') - sum(dn, 'tax'),
+      salesCount:  sales.length,
       buyCount:    pi.length,
-      posRevenue:  po.reduce((s, o) => s + num(o.grandTotal), 0),
+      posRevenue:  sum(sales.filter(x => x.pos), 'net'),
+      returns:     sum(cn, 'net'),
     }
   }
-  const now  = useMemo(() => totals(cur),  [cur,  sInv, pInv, posPaid]) // eslint-disable-line react-hooks/exhaustive-deps
-  const then = useMemo(() => totals(prev), [prev, sInv, pInv, posPaid]) // eslint-disable-line react-hooks/exhaustive-deps
+  const now  = useMemo(() => totals(cur),  [cur,  booked]) // eslint-disable-line react-hooks/exhaustive-deps
+  const then = useMemo(() => totals(prev), [prev, booked]) // eslint-disable-line react-hooks/exhaustive-deps
   const netGst = now.gstOut - now.gstIn
 
   // ─── Outstanding (point-in-time, not period-bound) ──────────────────────────
@@ -170,20 +190,16 @@ export default function DashboardPage({
     const d0 = new Date()
     return Array.from({ length: 12 }, (_, i) => {
       const d = new Date(d0.getFullYear(), d0.getMonth() - 11 + i, 1)
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
-      const sales = sInv.filter(x => x.date.startsWith(key)).reduce((s, x) => s + num(x.grandTotal), 0)
-                  + posPaid.filter(x => x.date.startsWith(key)).reduce((s, x) => s + num(x.grandTotal), 0)
-      const purchase = pInv.filter(x => x.date.startsWith(key)).reduce((s, x) => s + num(x.grandTotal), 0)
-      const gstOut = sInv.filter(x => x.date.startsWith(key)).reduce((s, x) => s + num(x.totalTax), 0)
-                   + posPaid.filter(x => x.date.startsWith(key)).reduce((s, x) => s + num(x.totalTax), 0)
-      const gstIn = pInv.filter(x => x.date.startsWith(key)).reduce((s, x) => s + num(x.totalTax), 0)
+      const t = totals({ from: isoDate(d), to: isoDate(new Date(d.getFullYear(), d.getMonth() + 1, 0)) })
+      const sales = t.revenue, purchase = t.spend, gstOut = t.gstOut, gstIn = t.gstIn
       return {
         month: `${MONTHS_SHORT[d.getMonth()]}${d.getMonth() === 0 ? ` '${String(d.getFullYear()).slice(2)}` : ''}`,
         sales: Math.round(sales), purchase: Math.round(purchase),
         gstOut: Math.round(gstOut), gstIn: Math.round(gstIn),
       }
     })
-  }, [sInv, pInv, posPaid])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [booked])
 
   // ─── Sales pipeline ─────────────────────────────────────────────────────────
   const pipeline = useMemo(() => {
@@ -272,14 +288,14 @@ export default function DashboardPage({
       {/* ═══ Headline numbers ═══ */}
       <div className="db-stats">
         <StatCard
-          tone="indigo" icon={<ArrowDownLeft size={16}/>} label="Revenue"
+          tone="indigo" icon={<ArrowDownLeft size={16}/>} label="Revenue (excl. GST)"
           value={fmtShort(now.revenue)}
           delta={prev && <Delta value={pctChange(now.revenue, then.revenue)} label={prevLabel}/>}
-          sub={`${fmtN(now.salesCount)} sales · ${fmtShort(now.posRevenue)} POS`}
+          sub={`${fmtN(now.salesCount)} sales · ${fmtShort(now.posRevenue)} POS${now.returns ? ` · ${fmtShort(now.returns)} returned` : ''}`}
           spark={<Sparkline id="sp-rev" color="#ffffff" data={monthly.map(m => m.sales)}/>}
         />
         <StatCard
-          tone="amber" icon={<ArrowUpRight size={16}/>} label="Purchases"
+          tone="amber" icon={<ArrowUpRight size={16}/>} label="Purchases (excl. GST)"
           value={fmtShort(now.spend)}
           delta={prev && <Delta value={pctChange(now.spend, then.spend)} label={prevLabel} invert/>}
           sub={`${fmtN(now.buyCount)} purchase invoices`}

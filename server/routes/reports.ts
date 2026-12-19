@@ -95,6 +95,8 @@ const PURCH_OK = `deleted_at IS NULL AND status NOT IN ('Cancelled', 'Draft')`
 const BR = (n: number, col = 'branch_code') => `($${n} = '' OR ${col} = $${n})`
 const ITEM_NAME = `COALESCE(NULLIF(it->>'productName', ''), NULLIF(it->>'description', ''), 'Item')`
 const ITEM_NET = `(COALESCE((it->>'amount')::numeric, 0) - COALESCE((it->>'discountAmount')::numeric, 0))`
+/** A line's taxable value: its total less its tax — right for tax-exclusive, tax-inclusive and exempt prices alike */
+const ITEM_TAXABLE = `(CASE WHEN it ? 'total' THEN COALESCE((it->>'total')::numeric, 0) - COALESCE((it->>'taxAmount')::numeric, 0) ELSE ${ITEM_NET} END)`
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const AGING = [
   { label: 'Not yet due', min: -100000, max: 0 },
@@ -414,13 +416,13 @@ async function parties(p: Period, kind: 'customers' | 'vendors') {
 async function gst(p: Period) {
   const args = [p.tenant, p.from, p.to, p.branch]
   const side = (table: string, from: string, to: string) => one(`
-    SELECT COALESCE(SUM(subtotal), 0) taxable, COALESCE(SUM(total_tax), 0) tax,
+    SELECT COALESCE(SUM(grand_total - total_tax), 0) taxable, COALESCE(SUM(total_tax), 0) tax,
            COALESCE(SUM(total_tax) FILTER (WHERE gst_type = 'igst'), 0) igst,
            COALESCE(SUM(total_tax) FILTER (WHERE COALESCE(gst_type, '') <> 'igst'), 0) cgst_sgst,
-           COALESCE(SUM(subtotal) FILTER (WHERE tax_mode = 'exempt' OR total_tax = 0), 0) exempt, COUNT(*) docs
+           COALESCE(SUM(grand_total - total_tax) FILTER (WHERE tax_mode = 'exempt' OR total_tax = 0), 0) exempt, COUNT(*) docs
       FROM ${table} WHERE tenant_id = $1 AND date BETWEEN $2 AND $3 AND ${BR(4)} AND deleted_at IS NULL AND status NOT IN ('Cancelled', 'Draft')`, [p.tenant, from, to, p.branch])
   const notes = (table: string, from: string, to: string) => one(`
-    SELECT COALESCE(SUM(total_tax), 0) tax FROM ${table} WHERE tenant_id = $1 AND date BETWEEN $2 AND $3 AND ${BR(4)} AND deleted_at IS NULL AND status <> 'Cancelled'`, [p.tenant, from, to, p.branch])
+    SELECT COALESCE(SUM(total_tax), 0) tax FROM ${table} WHERE tenant_id = $1 AND date BETWEEN $2 AND $3 AND ${BR(4)} AND deleted_at IS NULL AND status NOT IN ('Cancelled', 'Draft')`, [p.tenant, from, to, p.branch])
   const trend = (from: string, to: string) => q(`
     SELECT k, SUM(out_tax) output, SUM(in_tax) input FROM (
       SELECT ${bucketSql(p)} k, total_tax out_tax, 0 in_tax FROM sales_invoices WHERE tenant_id = $1 AND date BETWEEN $2 AND $3 AND ${BR(4)} AND deleted_at IS NULL AND status NOT IN ('Cancelled', 'Draft')
@@ -428,7 +430,7 @@ async function gst(p: Period) {
       SELECT ${bucketSql(p)} k, 0, total_tax FROM purchase_invoices WHERE tenant_id = $1 AND date BETWEEN $2 AND $3 AND ${BR(4)} AND deleted_at IS NULL AND status NOT IN ('Cancelled', 'Draft')
     ) t GROUP BY k`, [p.tenant, from, to, p.branch])
   const byRate = (table: string) => q(`
-    SELECT COALESCE((it->>'taxPct')::numeric, 0) rate, SUM(${ITEM_NET}) taxable, SUM(COALESCE((it->>'taxAmount')::numeric, 0)) tax
+    SELECT COALESCE((it->>'taxPct')::numeric, 0) rate, SUM(${ITEM_TAXABLE}) taxable, SUM(COALESCE((it->>'taxAmount')::numeric, 0)) tax
       FROM ${table} d, jsonb_array_elements(COALESCE(d.items, '[]'::jsonb)) it
      WHERE d.tenant_id = $1 AND d.date BETWEEN $2 AND $3 AND ${BR(4, 'd.branch_code')} AND d.deleted_at IS NULL AND d.status NOT IN ('Cancelled', 'Draft')
      GROUP BY 1 ORDER BY 1`, args, ['rate', 'taxable', 'tax'])
@@ -439,7 +441,7 @@ async function gst(p: Period) {
     notes('debit_notes', p.from, p.to), notes('debit_notes', p.prevFrom, p.prevTo),
     trend(p.from, p.to), trend(p.prevFrom, p.prevTo), byRate('sales_invoices'), byRate('purchase_invoices'),
     q(`SELECT CASE WHEN COALESCE(c.gst_no, '') <> '' THEN 'B2B (registered)' ELSE 'B2C (unregistered)' END kind,
-              COUNT(*) docs, SUM(s.subtotal) taxable, SUM(s.total_tax) tax
+              COUNT(*) docs, SUM(s.grand_total - s.total_tax) taxable, SUM(s.total_tax) tax
          FROM sales_invoices s LEFT JOIN customers c ON c.id = s.customer_id
         WHERE s.tenant_id = $1 AND s.date BETWEEN $2 AND $3 AND ${BR(4, 's.branch_code')} AND s.deleted_at IS NULL AND s.status NOT IN ('Cancelled', 'Draft') GROUP BY 1`, args, ['docs', 'taxable', 'tax']),
   ])

@@ -45,7 +45,7 @@ function Section({ title, icon, children, defaultOpen = true }: {
 const SAMPLE_INVOICE: InvoiceSheetData = {
   title: 'Tax Invoice', noun: 'invoice', copyLabel: 'Original for Recipient', offline: true,
   partyKind: 'customer', partyLabel: 'Billed To', partyName: 'Sample Customer Pvt Ltd',
-  partyAddress: '45, MG Road, Bengaluru, Karnataka 560001', partyGstin: '29AABCS1234K1Z5', partyPhone: '+91 98450 12345',
+  partyAddress: '45, MG Road, Bengaluru, Karnataka 560001', partyGstin: '29AABCS1234K1ZC', partyPhone: '+91 98450 12345',
   details: [['Invoice No', 'INV-0001'], ['Invoice Date', '08-12-2026'], ['Due Date', '07-01-2027'], ['PO No', 'PO/2026/118']],
   lines: [
     { name: 'Product Name Alpha', hsn: '9403', unit: 'Nos', qty: 5, rate: 1200, taxPct: 18 },
@@ -58,7 +58,7 @@ const SAMPLE_INVOICE: InvoiceSheetData = {
 const SAMPLE_PO: InvoiceSheetData = {
   title: 'Purchase Order', noun: 'purchase order', offline: true, wordsLabel: 'Order Value (in words)',
   partyKind: 'vendor', partyLabel: 'Order To (Supplier)', partyName: 'Sample Supplier & Co',
-  partyAddress: 'SIDCO Industrial Estate, Ambattur, Chennai, Tamil Nadu 600098', partyGstin: '33AABFS6601L1Z8', partyPhone: '+91 94440 66601',
+  partyAddress: 'SIDCO Industrial Estate, Ambattur, Chennai, Tamil Nadu 600098', partyGstin: '33AABFS6601L1ZA', partyPhone: '+91 94440 66601',
   details: [['PO No', 'PO-0001'], ['PO Date', '08-12-2026'], ['Delivery By', '18-12-2026'], ['Requested By', 'Stores']],
   lines: [
     { name: 'Raw Material Alpha', hsn: '7208', unit: 'Kg', qty: 250, rate: 68, taxPct: 18 },

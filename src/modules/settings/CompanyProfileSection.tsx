@@ -5,7 +5,8 @@
 import { useEffect, useState } from 'react'
 import { Building2, Save, RotateCcw } from 'lucide-react'
 import { api } from '../../services/api'
-import { useFieldErrors, FieldError, EMAIL_RE, isPhone, GST_RE } from '../shared/fieldErrors'
+import { useFieldErrors, FieldError, EMAIL_RE, isPhone } from '../shared/fieldErrors'
+import { gstinProblem } from '../../services/gstin'
 import { clearTemplateCache } from '../../services/docTemplates'
 import PhoneInput from '../shared/PhoneInput'
 import { clearInvoiceBranding } from '../print/InvoiceSheet'
@@ -38,7 +39,7 @@ export default function CompanyProfileSection({ tenant, canEdit, onSaved, onSucc
   const save = async () => {
     if (!fe.validate({
       name:  !draft.name.trim() && 'Company name is required.',
-      gstNo: !!draft.gstNo.trim() && !GST_RE.test(draft.gstNo.trim().toUpperCase()) && 'GST must be 15-char format (e.g. 33AABCS0001N1Z2).',
+      gstNo: !!draft.gstNo.trim() && gstinProblem(draft.gstNo),
       phone: !!draft.phone.trim() && !isPhone(draft.phone.trim()) && 'Enter a 10-digit phone number.',
       email: !!draft.email.trim() && !EMAIL_RE.test(draft.email.trim()) && 'Enter a valid email address.',
     })) return
@@ -78,7 +79,7 @@ export default function CompanyProfileSection({ tenant, canEdit, onSaved, onSucc
           <textarea rows={2} value={draft.address} maxLength={300} disabled={!canEdit} onChange={e => set('address', e.target.value)}
             placeholder="Street, City, State – PIN"/>
         </label>
-        {field('gstNo', 'GSTIN', { placeholder: '33AAACD1234F1Z5', max: 15, upper: true })}
+        {field('gstNo', 'GSTIN', { placeholder: '33AAACD1234F1ZE', max: 15, upper: true })}
         <label className="settings-field">
           <span>Phone</span>
           <PhoneInput className={fe.cls('phone')} value={draft.phone} disabled={!canEdit} onChange={e => set('phone', e.target.value)}/>

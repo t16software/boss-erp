@@ -256,7 +256,7 @@ export default function PosConfigPanel({ posConfig, tenantId, brandName, cashier
                 <Card title="What the receipt shows">
                   <Row label="Store name"><Switch checked={s.showStoreName} disabled={ro} onChange={v => set('showStoreName', v)}/></Row>
                   <label className="pcf-field"><span>Header line</span>
-                    <input className="pcf-input" value={s.headerText} disabled={ro} maxLength={200} placeholder="e.g. GSTIN 33ABCDE1234F1Z5 · 044-2345 6789"
+                    <input className="pcf-input" value={s.headerText} disabled={ro} maxLength={200} placeholder="e.g. GSTIN 33ABCDE1234F1Z7 · 044-2345 6789"
                       onChange={e => set('headerText', e.target.value)}/></label>
                   <Row label="Cashier name"><Switch checked={s.showCashier} disabled={ro} onChange={v => set('showCashier', v)}/></Row>
                   <Row label="Customer name"><Switch checked={s.showCustomer} disabled={ro} onChange={v => set('showCustomer', v)}/></Row>

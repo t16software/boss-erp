@@ -1,7 +1,8 @@
 import { Router } from 'express'
 import bcrypt from 'bcryptjs'
 import { masterPool, poolForTenant, PLATFORM_TENANT_ID } from '../db.js'
-import { signToken, authenticate } from '../middleware/auth.js'
+import { signToken, authenticate, readToken } from '../middleware/auth.js'
+import { recordLogin } from '../lib/audit.js'
 import { tenantForHost } from '../lib/subdomain.js'
 import { startSupportSession } from '../lib/supportSession.js'
 
@@ -70,13 +71,17 @@ router.post('/login', async (req, res) => {
   ).catch(() => ({ rows: [] as Record<string, unknown>[] }))
 
   const user = rows[0]
+  // Activity log: a failed attempt on a known account is recorded (an unknown email has no organisation)
+  const failed = (why: string) => { if (user) recordLogin(user.tenant_id as number, { id: user.id as number, email: user.email as string, name: user.name as string }, 'failed', req, why) }
   if (!user || user.status !== 'Active') {
+    failed('Account not active')
     res.status(401).json({ error: 'Invalid credentials' })
     return
   }
 
   const valid = await bcrypt.compare(password, user.password_hash as string)
   if (!valid) {
+    failed('Wrong password')
     res.status(401).json({ error: 'Invalid credentials' })
     return
   }
@@ -117,6 +122,8 @@ router.post('/login', async (req, res) => {
 
   // update last_login
   await db.query('UPDATE app_users SET last_login = NOW() WHERE id = $1', [user.id])
+  recordLogin(user.tenant_id as number, { id: user.id as number, email: user.email as string, name: user.name as string }, 'sign_in', req,
+    (req.body as { remember?: unknown })?.remember === true ? 'Kept signed in (7 days)' : '')
 
   const sessionUser = {
     id: user.id as number, tenantId: user.tenant_id as number, name: user.name as string,
@@ -140,8 +147,10 @@ router.post('/support/exit', authenticate, async (req, res) => {
   res.json({ token: signToken(sessionUser), user: sessionUser })
 })
 
-/** POST /api/auth/logout  (client just discards the token — here for audit log hook) */
-router.post('/logout', (_req, res) => {
+/** POST /api/auth/logout — the app discards the token; the sign-out goes in the activity log */
+router.post('/logout', (req, res) => {
+  const u = readToken(req.headers.authorization)   // expired / invalid: nothing to record
+  if (u && !u.support) recordLogin(u.tenantId, { id: u.userId, email: u.email, name: u.name }, 'sign_out', req)
   res.json({ ok: true })
 })
 

@@ -549,7 +549,7 @@ export function WonDialog({ deal, contacts, customers, onClose, onDone, onError 
       name:  !f.name.trim() && 'Customer name is required.',
       phone: !!f.phone.trim() && !isPhone(f.phone.trim()) && 'Enter a 10-digit phone number.',
       email: !!f.email.trim() && !EMAIL_RE.test(f.email.trim()) && 'Enter a valid email address.',
-      gstNo: !!f.gstNo.trim() && !GST_RE.test(f.gstNo.trim()) && 'GST must be 15-char format (e.g. 33AABCS0001N1Z2).',
+      gstNo: !!f.gstNo.trim() && !GST_RE.test(f.gstNo.trim()) && 'GST must be 15-char format (e.g. 33AABCS0001N1ZU).',
     })) return
     setSaving(true)
     try {

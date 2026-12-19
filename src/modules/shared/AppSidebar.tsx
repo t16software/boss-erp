@@ -427,15 +427,15 @@ export function AppSidebar() {
     }
     if (effectiveModule === 'gst') {
       const items: { label: string; tab: GstTab; icon: ReactNode }[] = [
-        { label: t('subNav.gstSettings'), tab: 'settings', icon: <Settings2 size={15}/> },
-        { label: 'Rate Slabs',            tab: 'slabs',    icon: <Tags size={15}/> },
-        { label: t('subNav.gstReport'),   tab: 'report',   icon: <BarChart2 size={15}/> },
+        { label: 'Overview',              tab: 'overview', icon: <BarChart2 size={15}/> },
         { label: 'GSTR-1',                tab: 'gstr1',    icon: <FileText size={15}/> },
         { label: 'GSTR-3B',               tab: 'gstr3b',   icon: <FileCheck size={15}/> },
-        { label: 'GSTR-2 / ITC',          tab: 'gstr2',    icon: <ArrowDownCircle size={15}/> },
-        { label: 'ITC Tracker',           tab: 'itc',      icon: <Wallet size={15}/> },
+        { label: 'Purchases & 2B',        tab: 'gstr2',    icon: <ArrowDownCircle size={15}/> },
+        { label: 'ITC Ledger',            tab: 'itc',      icon: <Wallet size={15}/> },
         { label: 'HSN / Rates',           tab: 'hsn',      icon: <Hash size={15}/> },
         { label: 'E-way Bill',            tab: 'ewb',      icon: <Truck size={15}/> },
+        { label: 'Rate Slabs',            tab: 'slabs',    icon: <Tags size={15}/> },
+        { label: t('subNav.gstSettings'), tab: 'settings', icon: <Settings2 size={15}/> },
       ]
       return items.filter(({ tab }) => canPage(GST_TAB_PAGE[tab])).map(({ label, tab, icon }) => ({ icon, label, isActive: gstTab === tab, enabled: moduleAccess['gst'] ?? false, action: () => { onModuleChange('gst'); onGstTabChange(tab) } }))
     }
@@ -633,7 +633,7 @@ export function AppSidebar() {
                 return renderSubmenu('business', <Building2 size={18}/>, t('nav.businessControl'), BUSINESS_KEYS.includes(effectiveModule),
                   bcItems.some(i => i.enabled), bcItems)
               }
-              if (item.key === 'users' || item.key === 'roles' || item.key === 'departments' || item.key === 'localization' || item.key === 'email' || item.key === 'templates') return null
+              if (item.key === 'users' || item.key === 'roles' || item.key === 'activity-log' || item.key === 'departments' || item.key === 'localization' || item.key === 'email' || item.key === 'templates') return null
               // -- Purchases submenu ---------------------------------------
               if (item.key === 'purchases') {
                 const pActive  = effectiveModule === 'purchases'
@@ -704,10 +704,9 @@ export function AppSidebar() {
                 const gActive  = effectiveModule === 'gst'
                 const gEnabled = moduleAccess['gst']
                 const tabs: { label: string; tab: GstTab }[] = [
-                  { label: t('subNav.gstSettings'), tab: 'settings' }, { label: 'Rate Slabs', tab: 'slabs' },
-                  { label: t('subNav.gstReport'), tab: 'report' }, { label: 'GSTR-1', tab: 'gstr1' }, { label: 'GSTR-3B', tab: 'gstr3b' },
-                  { label: 'GSTR-2 / ITC', tab: 'gstr2' }, { label: 'ITC Tracker', tab: 'itc' }, { label: 'HSN / Rates', tab: 'hsn' },
-                  { label: 'E-way Bill', tab: 'ewb' },
+                  { label: 'Overview', tab: 'overview' }, { label: 'GSTR-1', tab: 'gstr1' }, { label: 'GSTR-3B', tab: 'gstr3b' },
+                  { label: 'Purchases & 2B', tab: 'gstr2' }, { label: 'ITC Ledger', tab: 'itc' }, { label: 'HSN / Rates', tab: 'hsn' },
+                  { label: 'E-way Bill', tab: 'ewb' }, { label: 'Rate Slabs', tab: 'slabs' }, { label: t('subNav.gstSettings'), tab: 'settings' },
                 ]
                 return renderSubmenu('gst', item.icon, t('nav.gst', item.label), gActive, gEnabled,
                   tabs.filter(fi => canPage(GST_TAB_PAGE[fi.tab])).map(fi => ({ label: fi.label, enabled: gEnabled, isActive: gActive && gstTab === fi.tab, action: () => { onModuleChange('gst'); onGstTabChange(fi.tab) } })))

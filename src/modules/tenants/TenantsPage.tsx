@@ -65,12 +65,11 @@ export default function TenantsPage({ tenants, onUpdate, onReload, canWrite, onE
   }
 
   useEffect(() => { setPage(1) }, [search, statusFilter])
-  // Plans for the new organisation — every Active plan, private ones (e.g. Angel) included
+  // Plans — every Active plan, private ones (e.g. Angel) included: the list's Plan column and a new organisation's plan
   const [plans, setPlans] = useState<Plan[]>([])
   useEffect(() => {
-    if (!showForm) return
     api.get<Plan[]>('/plans/available').then(p => setPlans(Array.isArray(p) ? p : [])).catch(() => setPlans([]))
-  }, [showForm])
+  }, [])
   // Base domain for showing sign-in addresses (acme.<base>); localhost until APP_BASE_DOMAIN is set
   const [baseDomain, setBaseDomain] = useState('localhost')
   useEffect(() => { loadHostBranding().then(b => setBaseDomain(b.baseDomain ?? 'localhost')) }, [])
@@ -144,7 +143,7 @@ export default function TenantsPage({ tenants, onUpdate, onReload, canWrite, onE
       name:      !form.name.trim() && 'Company name is required.',
       subdomain: !!sub && (!SUB_RE.test(sub) ? 'Subdomain must be 3–40 letters, numbers or hyphens, and cannot start or end with a hyphen.'
         : tenants.some(t => (t.subdomain ?? '').toLowerCase() === sub) && `Subdomain "${sub}" is already used by another organisation.`),
-      gstNo:     !!form.gstNo.trim() && !GST_RE.test(form.gstNo.trim().toUpperCase()) && 'GST must be 15-char format (e.g. 33AABCS0001N1Z2).',
+      gstNo:     !!form.gstNo.trim() && !GST_RE.test(form.gstNo.trim().toUpperCase()) && 'GST must be 15-char format (e.g. 33AABCS0001N1ZU).',
       adminName:  !admin.name.trim() && 'Admin name is required.',
       adminEmail: !admin.email.trim() ? 'Admin email is required — they sign in with it.' : !EMAIL_RE.test(admin.email.trim()) && 'Enter a valid email address.',
     })) return
@@ -273,6 +272,7 @@ export default function TenantsPage({ tenants, onUpdate, onReload, canWrite, onE
               <th>Timezone</th>
               <th>Sign-in address</th>
               <th>GST No.</th>
+              <th>Plan</th>
               <th>Status</th>
               <th>Created</th>
               <th style={{ width: 80 }}>Actions</th>
@@ -281,7 +281,7 @@ export default function TenantsPage({ tenants, onUpdate, onReload, canWrite, onE
           <tbody>
             {paged.length === 0 ? (
               <tr>
-                <td colSpan={9} className="coa-empty-row">
+                <td colSpan={10} className="coa-empty-row">
                   <Building2 size={28} style={{ opacity: 0.3, marginBottom: 6 }} /><br />No tenants found.
                 </td>
               </tr>
@@ -320,6 +320,7 @@ export default function TenantsPage({ tenants, onUpdate, onReload, canWrite, onE
                   )}
                 </td>
                 <td style={{ fontFamily: 'monospace', fontSize: '0.78rem' }}>{t.gstNo || '—'}</td>
+                <td style={{ fontSize: '0.8rem' }}>{t.id === 1 ? <span style={{ color: '#94a3b8' }}>Platform</span> : plans.find(p => p.id === t.planId)?.name ?? <span style={{ color: '#b45309', fontWeight: 600 }}>No plan</span>}</td>
                 <td>
                   <span className={`badge ${t.status === 'Active' ? 'badge-ok' : 'badge-off'}`}>{t.status}</span>
                 </td>

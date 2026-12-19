@@ -1,0 +1,113 @@
+/* Business Control → Activity log (ActivityLogPage.tsx) */
+.alog { display: flex; flex-direction: column; gap: 0.85rem; }
+
+/* Tabs + tools */
+.alog-head { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; }
+.alog-tabs { display: inline-flex; background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 10px; padding: 3px; gap: 2px; }
+.alog-tabs button { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 0.95rem; border: 0; border-radius: 8px; background: transparent; color: #475569; font-weight: 600; font-size: 0.82rem; cursor: pointer; }
+.alog-tabs button.on { background: #fff; color: var(--bp, #2563eb); box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12); }
+.alog-tabs button:hover:not(.on) { background: transparent; color: #1e293b; }
+.alog-tools { display: flex; align-items: center; gap: 0.4rem; }
+.alog-tools > button, .alog-export > button { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.alog-icon { padding: 0 0.6rem !important; }
+.alog-filters-btn { display: none !important; }
+.alog-filters-btn em { font-style: normal; font-size: 0.68rem; font-weight: 800; color: #fff; background: var(--bp, #2563eb); border-radius: 999px; min-width: 17px; height: 17px; display: inline-flex; align-items: center; justify-content: center; padding: 0 4px; }
+.alog-export { position: relative; }
+.alog-backdrop { position: fixed; inset: 0; z-index: 40; }
+.alog-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 41; min-width: 170px; background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; box-shadow: 0 12px 30px rgba(15, 23, 42, 0.15); padding: 0.3rem; display: flex; flex-direction: column; }
+.alog-menu button { text-align: left; border: 0; background: transparent; min-height: 34px; padding: 0 0.7rem; border-radius: 7px; font-size: 0.84rem; color: #1e293b; cursor: pointer; }
+.alog-menu button:hover { background: var(--bp-tint, #eef2ff); color: var(--bp, #2563eb); }
+
+/* Cards */
+.alog-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.6rem; }
+.alog-card { display: flex; align-items: center; gap: 0.7rem; padding: 0.7rem 0.85rem; border: 1px solid #e5e9f2; border-radius: 12px; background: #fff; text-align: left; font: inherit; color: inherit; }
+.alog-card b { display: block; font-size: 1.25rem; font-weight: 800; color: #0f172a; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.alog-card small { display: block; font-size: 0.74rem; color: #64748b; font-weight: 600; margin-top: 2px; }
+.alog-card-icon { width: 34px; height: 34px; border-radius: 10px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.alog-card-icon.blue { background: #eff6ff; color: #2563eb; }
+.alog-card-icon.violet { background: #f5f3ff; color: #7c3aed; }
+.alog-card-icon.red { background: #fef2f2; color: #dc2626; }
+.alog-card-icon.amber { background: #fffbeb; color: #d97706; }
+.alog-card-btn { cursor: pointer; min-height: 0; }
+.alog-card-btn:hover { border-color: #fcd34d; background: #fffdf5; }
+.alog-card-btn.warn { border-color: #fecaca; background: #fffafa; }
+.alog-card-btn.warn b { color: #b91c1c; }
+
+/* Filters */
+.alog-filters { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; padding: 0.6rem; border: 1px solid #e5e9f2; border-radius: 12px; background: #f8fafc; }
+.alog-filters .coa-filter-select { min-width: 0; flex: 0 1 auto; max-width: 190px; background-color: #fff; }
+.alog-search { flex: 1 1 200px; min-width: 160px; }
+.alog-search .coa-search { background: #fff; }
+.alog-clear { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; color: var(--bp, #2563eb); font-weight: 600; font-size: 0.8rem; cursor: pointer; padding: 0 0.3rem; min-height: 32px; white-space: nowrap; }
+.alog-clear:hover { background: none; text-decoration: underline; color: var(--bp, #2563eb); }
+
+/* Entries by day */
+.alog-list { border: 1px solid #e5e9f2; border-radius: 12px; background: #fff; overflow: hidden; }
+.alog-day + .alog-day { border-top: 1px solid #e5e9f2; }
+.alog-day-head {
+  position: sticky; top: 0; z-index: 1; margin: 0; display: flex; align-items: center; justify-content: space-between;
+  padding: 0.45rem 1rem; background: #f8fafc; border-bottom: 1px solid #eef1f6;
+  font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #475569;
+}
+.alog-day-head em { font-style: normal; font-weight: 700; color: #94a3b8; letter-spacing: 0; }
+.alog-row {
+  display: grid; grid-template-columns: 74px minmax(150px, 210px) 150px minmax(0, 1fr) 110px; align-items: center; gap: 0.75rem;
+  padding: 0.6rem 1rem; border-bottom: 1px solid #f1f4f9;
+}
+.alog-row:last-child { border-bottom: 0; }
+.alog-row:hover { background: #fafbff; }
+.alog-row.failed { background: #fffafa; }
+.alog-time { font-size: 0.8rem; font-weight: 600; color: #334155; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.alog-who { display: flex; align-items: center; gap: 0.55rem; min-width: 0; }
+.alog-avatar { width: 30px; height: 30px; border-radius: 50%; color: #fff; font-size: 0.7rem; font-weight: 800; display: flex; align-items: center; justify-content: center; flex-shrink: 0; letter-spacing: 0.02em; }
+.alog-who-text { min-width: 0; display: flex; flex-direction: column; }
+.alog-who-text b { font-size: 0.84rem; font-weight: 600; color: #1e293b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.alog-who-text small { font-size: 0.72rem; color: #94a3b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.alog-act { min-width: 0; }
+.alog-badge { display: inline-flex; align-items: center; gap: 4px; font-size: 0.72rem; font-weight: 700; border-radius: 999px; padding: 0.18rem 0.6rem; white-space: nowrap; }
+.alog-badge.blue   { background: #eff6ff; color: #1d4ed8; }
+.alog-badge.green  { background: #f0fdf4; color: #15803d; }
+.alog-badge.red    { background: #fef2f2; color: #b91c1c; }
+.alog-badge.amber  { background: #fffbeb; color: #b45309; }
+.alog-badge.violet { background: #f5f3ff; color: #6d28d9; }
+.alog-badge.slate  { background: #f1f5f9; color: #475569; }
+.alog-main { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.alog-what { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; font-size: 0.84rem; color: #1e293b; }
+.alog-device { color: #334155; }
+.alog-device svg { color: #64748b; flex-shrink: 0; }
+.alog-doc { font-family: inherit; font-size: 0.74rem; font-weight: 600; color: #334155; background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 6px; padding: 0.05rem 0.4rem; white-space: nowrap; }
+.alog-notes { font-size: 0.78rem; color: #64748b; white-space: pre-line; overflow-wrap: anywhere; }
+.alog-ip { font-size: 0.72rem; color: #94a3b8; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+.alog-empty { display: flex; flex-direction: column; align-items: center; gap: 0.35rem; padding: 2.5rem 1rem; color: #94a3b8; text-align: center; }
+.alog-empty b { color: #334155; font-size: 0.92rem; }
+.alog-empty span { font-size: 0.8rem; }
+.alog-more { display: flex; justify-content: center; }
+
+/* Laptops: IP goes under the details */
+@media (max-width: 1280px) {
+  .alog-row { grid-template-columns: 70px minmax(140px, 190px) 140px minmax(0, 1fr); }
+  .alog-ip { grid-column: 4; text-align: left; margin-top: -0.35rem; }
+}
+@media (max-width: 900px) {
+  .alog-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* Phones: filters fold away; each entry is a compact card */
+@media (max-width: 640px) {
+  .alog-tabs { flex: 1 1 100%; }
+  .alog-tabs button { flex: 1; justify-content: center; }
+  .alog-tools { flex: 1 1 100%; }
+  .alog-filters-btn { display: inline-flex !important; flex: 1; justify-content: center; }
+  .alog-filters { display: none; }
+  .alog-filters.open { display: flex; }
+  .alog-filters .coa-filter-select { flex: 1 1 45%; max-width: none; }
+  .alog-card { padding: 0.6rem 0.7rem; }
+  .alog-card b { font-size: 1.1rem; }
+  .alog-day-head { padding: 0.45rem 0.8rem; }
+  .alog-row { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "who who time" "act main main" "ip ip ip"; gap: 0.35rem 0.6rem; padding: 0.65rem 0.8rem; }
+  .alog-who { grid-area: who; }
+  .alog-time { grid-area: time; color: #64748b; font-weight: 500; }
+  .alog-act { grid-area: act; align-self: start; }
+  .alog-main { grid-area: main; }
+  .alog-ip { grid-area: ip; grid-column: auto; text-align: left; margin-top: 0; }
+}

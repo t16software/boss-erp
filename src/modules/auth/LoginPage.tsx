@@ -3,6 +3,7 @@ import type { FormEvent, CSSProperties } from 'react'
 import { Eye, EyeOff, ArrowRight, Mail, Lock, ShieldCheck, TrendingUp, Clock3, Wallet, Rocket, AlertTriangle, CheckCircle2 } from 'lucide-react'
 import type { AppUser } from '../../types'
 import { api, setToken } from '../../services/api'
+import { isInstalledApp } from '../../services/pullToRefresh'
 import { fetchLook } from '../../services/lookCache'
 import { DEMO_CREDENTIALS, USERS } from '../../services/store'
 import { loadHostBranding, storedHostBranding, platformUrl, type HostBranding } from '../../services/branding'
@@ -48,7 +49,7 @@ export default function LoginPage({ onLogin, onSignup }: Props) {
       const res = await api.post<{ token: string; user: { id: number; tenantId: number; name: string; email: string; role: string; mustChangePassword?: boolean
         support?: AppUser['support'] } }>(
         '/auth/login',
-        { email: email.trim().toLowerCase(), password, host: window.location.host, remember },
+        { email: email.trim().toLowerCase(), password, host: window.location.host, remember, installed: isInstalledApp() },
       )
       try { localStorage.setItem(KEEP_KEY, remember ? '1' : '0') } catch { /* private mode */ }
       setToken(res.token)

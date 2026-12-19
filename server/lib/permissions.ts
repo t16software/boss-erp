@@ -118,6 +118,14 @@ async function rolePermissions(tenantId: number, role: string): Promise<string[]
 
 const pageFor = (path: string) => API_PREFIXES.find(({ prefix }) => path === prefix || path.startsWith(`${prefix}/`))?.page
 
+/** The page an API path belongs to, with its module's name — for the activity log (lib/audit.ts) */
+export function pageOfPath(path: string): { key: string; label: string; module: string; page: PageDef } | null {
+  const page = pageFor(path)
+  if (!page) return null
+  const mod = ALL_PAGES.find(p => p.key === page.key)?.module
+  return { key: page.key, label: page.label, module: mod?.label ?? '', page }
+}
+
 /** Which event a request is on a page: its action path, else the method (a status change is looked up separately) */
 export function eventOf(method: string, path: string, page?: PageDef): string {
   for (const [re, ev] of page?.actions ?? []) if (re.test(path)) return ev

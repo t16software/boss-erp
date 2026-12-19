@@ -12014,3 +12014,35 @@ button.prod-bulk-all:hover { background: #fef2f2; border-color: #fca5a5; color: 
 .pos-oos-toggle.on .pos-oos-switch span { transform: translateX(12px); }
 .pos-oos-show { background: none; border: 0; padding: 0; min-height: 0; color: var(--bp); font-weight: 700; cursor: pointer; text-decoration: underline; }
 .pos-oos-show:hover { background: none; color: var(--bp); }
+
+/* Billing & Plan — platform support: change the organisation's plan; Super Admin: every organisation's plan */
+.billing-plan-admin { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; padding: 0.75rem 1.1rem; background: #fffbeb; border-top: 1px solid #fde68a; font-size: 0.8rem; color: #92400e; font-weight: 600; }
+.billing-plan-admin select { width: auto; min-width: 220px; }
+.orgplan { display: flex; flex-direction: column; gap: 0.8rem; }
+.orgplan-head { display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; align-items: flex-start; }
+.orgplan-head h3 { margin: 0 0 0.2rem; font-size: 1rem; color: #0f172a; }
+.orgplan-head p { margin: 0; font-size: 0.8rem; color: #64748b; max-width: 640px; line-height: 1.45; }
+.orgplan-counts { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.orgplan-counts span { font-size: 0.75rem; color: #475569; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 999px; padding: 0.2rem 0.65rem; white-space: nowrap; }
+.orgplan-counts b { color: #0f172a; }
+.orgplan-search { max-width: 320px; }
+.orgplan-sub { font-size: 0.72rem; color: #94a3b8; }
+.orgplan-none { font-size: 0.78rem; color: #b45309; font-weight: 600; }
+.orgplan-private { margin-left: 0.4rem; font-size: 0.66rem; font-weight: 700; color: #6d28d9; background: #f5f3ff; border-radius: 999px; padding: 0.05rem 0.45rem; }
+.orgplan-select { min-width: 210px; padding: 0.3rem 0.5rem; font-size: 0.82rem; }
+.orgplan-save { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.orgbills { display: flex; flex-direction: column; gap: 0.7rem; margin-top: 1.2rem; padding-top: 1.1rem; border-top: 1px solid #eef1f6; }
+.orgbills-filter { display: inline-flex; background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 9px; padding: 3px; gap: 2px; }
+.orgbills-filter button { border: 0; background: transparent; min-height: 28px; padding: 0 0.75rem; border-radius: 7px; font-size: 0.78rem; font-weight: 600; color: #475569; cursor: pointer; }
+.orgbills-filter button.on { background: #fff; color: var(--bp, #2563eb); box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12); }
+.orgbills-actions { display: flex; gap: 0.35rem; justify-content: flex-end; }
+.billing-inv-sub { font-size: 0.7rem; color: #94a3b8; margin-top: 2px; }
+.billing-howto { width: min(480px, 94vw); }
+.billing-howto-amount { display: flex; flex-direction: column; align-items: center; gap: 0.15rem; padding: 0.8rem; margin-bottom: 0.8rem; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; }
+.billing-howto-amount span { font-size: 0.8rem; color: #64748b; }
+.billing-howto-amount b { font-size: 1.5rem; color: #0f172a; }
+.billing-howto-amount small { font-size: 0.75rem; color: #b45309; font-weight: 600; }
+.billing-howto-acc { display: grid; grid-template-columns: auto 1fr; gap: 0.35rem 0.9rem; margin: 0 0 0.8rem; padding: 0.75rem 0.9rem; border: 1px solid #e5e9f2; border-radius: 10px; font-size: 0.85rem; }
+.billing-howto-acc dt { color: #64748b; }
+.billing-howto-acc dd { margin: 0; color: #0f172a; font-weight: 600; overflow-wrap: anywhere; }
+.billing-howto-note { font-size: 0.8rem; color: #475569; line-height: 1.5; margin: 0 0 0.5rem; }

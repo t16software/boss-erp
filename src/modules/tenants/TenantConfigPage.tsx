@@ -67,7 +67,7 @@ export default function TenantConfigPage({
   const saveOverview = async () => {
     if (!fe.validate({
       name:  !form.name.trim() && 'Company name is required.',
-      gstNo: !!form.gstNo.trim() && !GST_RE.test(form.gstNo.trim().toUpperCase()) && 'GST must be 15-char format (e.g. 33AABCS0001N1Z2).',
+      gstNo: !!form.gstNo.trim() && !GST_RE.test(form.gstNo.trim().toUpperCase()) && 'GST must be 15-char format (e.g. 33AABCS0001N1ZU).',
     })) return
     setSavingOverview(true)
     let next = form

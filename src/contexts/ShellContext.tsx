@@ -21,7 +21,7 @@ export type WarehouseTab = 'locations' | 'zones' | 'aisles' | 'racks' | 'bins'
 export type ProductTab  = 'products' | 'category'
 export type InventoryTab = 'stocks' | 'movements' | 'adjustments' | 'valuation'
 export type ReportTab   = 'sales' | 'purchases' | 'inventory' | 'finance' | 'customers' | 'vendors' | 'gst' | 'explorer'
-export type GstTab      = 'settings' | 'report' | 'gstr1' | 'gstr2' | 'hsn' | 'slabs' | 'gstr3b' | 'itc' | 'ewb'
+export type GstTab      = 'overview' | 'gstr1' | 'gstr3b' | 'gstr2' | 'itc' | 'hsn' | 'ewb' | 'slabs' | 'settings'
 /** Business Control sections served by the Settings page */
 export type SettingsTab = 'company' | 'finance' | 'invoice' | 'numbering' | 'discounts' | 'branding' | 'billing'
 

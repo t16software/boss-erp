@@ -13,7 +13,7 @@
  */
 import type { ReactNode } from 'react'
 import {
-  Building, GitBranch, Building2, Users, ShieldCheck, Landmark, Globe, FileCog, Palette, FileText, Mail, CreditCard, Percent, Hash,
+  Building, GitBranch, Building2, Users, ShieldCheck, Landmark, Globe, FileCog, Palette, FileText, Mail, CreditCard, Percent, Hash, History,
 } from 'lucide-react'
 import type { ModuleKey } from '../../types'
 import { useShell, type SettingsTab } from '../../contexts/ShellContext'
@@ -30,6 +30,7 @@ export const BC_GROUPS: BcGroup[] = [
   { label: 'People & Access', items: [
     { id: 'users',        label: 'Users',               module: 'users',                    icon: <Users size={15}/> },
     { id: 'roles',        label: 'Roles & Permissions', module: 'roles',                    icon: <ShieldCheck size={15}/> },
+    { id: 'activity',     label: 'Activity Log',        module: 'activity-log',             icon: <History size={15}/> },
   ] },
   { label: 'Preferences', items: [
     { id: 'finance',      label: 'Finance & Tax',       module: 'settings', tab: 'finance', icon: <Landmark size={15}/> },

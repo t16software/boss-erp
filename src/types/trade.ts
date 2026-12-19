@@ -56,6 +56,8 @@ export type Vendor = {
   phone: string
   address: string
   gstNo: string
+  /** GST state code of a party without a GSTIN (place of supply); a GSTIN's own state wins */
+  stateCode?: string | null
   paymentTerms: string
   status: 'Active' | 'Inactive'
   tenantId: number
@@ -128,6 +130,8 @@ export type Customer = {
   phone: string
   address: string
   gstNo: string
+  /** GST state code of a party without a GSTIN (place of supply); a GSTIN's own state wins */
+  stateCode?: string | null
   creditLimit: number
   paymentTerms: string
   status: 'Active' | 'Inactive'

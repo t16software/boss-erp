@@ -55,6 +55,9 @@ type PurchaseDoc = {
   tenantId: number
   deletedAt?: string | null
   dueDate?: string
+  /** Purchase invoice: the supplier's own bill number / date (GST → GSTR-2B matching) */
+  supplierInvNo?: string
+  supplierInvDate?: string | null
   /** Source document links (set when converting, e.g. GRN → invoice) */
   pqId?: number | null
   pfPoId?: number | null
@@ -66,6 +69,8 @@ type FormDraft = {
   vendorId: number
   date: string
   dueDate: string
+  supplierInvNo: string
+  supplierInvDate: string
   branchCode: string
   status: string
   requester: string
@@ -268,7 +273,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
 
   function makeEmpty(): FormDraft {
     return {
-      vendorId: 0, date: today(), dueDate: '',
+      vendorId: 0, date: today(), dueDate: '', supplierInvNo: '', supplierInvDate: '',
       branchCode: defaultBranch(branches),
       status: tab.defaultStatus,
       requester: '', department: '', receiver: '', returnStock: true,
@@ -362,6 +367,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
       vendorId:   vid,
       date:       today(),
       dueDate:    '',
+      supplierInvNo: '', supplierInvDate: '',
       branchCode: pr.branchCode || defaultBranch(branches),
       status:     tab.defaultStatus,
       requester:  pr.requester  ?? '',
@@ -389,6 +395,8 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
       vendorId:   d.vendorId   ?? 0,
       date:       d.date       ?? today(),
       dueDate:    d.dueDate    ?? '',
+      supplierInvNo:   d.supplierInvNo ?? '',
+      supplierInvDate: d.supplierInvDate ?? '',
       branchCode: d.branchCode ?? '',
       status:     d.status     ?? tab.defaultStatus,
       requester:  d.requester  ?? '',
@@ -459,6 +467,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
         ...(tab.hasVendor ? { vendorId: form.vendorId } : {}),
         date:       form.date,
         ...(tab.hasDueDate ? { dueDate: form.dueDate || form.date } : {}),
+        ...(tab.key === 'invoice' ? { supplierInvNo: form.supplierInvNo.trim(), supplierInvDate: form.supplierInvDate || null } : {}),
         branchCode: form.branchCode,
         status,
         requester:  form.requester,
@@ -663,6 +672,16 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
             <input className={fe.cls('dueDate')} type="date" value={form.dueDate} onChange={e => setForm(p => ({ ...p, dueDate: e.target.value }))}/>
           <FieldError msg={fe.errors.dueDate}/></label>
         )}
+        {tab.key === 'invoice' && (<>
+          <label title="The number on the supplier's bill — GSTR-2B lists it, so GST can match this purchase exactly">
+            Supplier bill no.
+            <input maxLength={40} value={form.supplierInvNo} placeholder="As printed on their bill" onChange={e => setForm(p => ({ ...p, supplierInvNo: e.target.value }))}/>
+          </label>
+          <label>
+            Supplier bill date
+            <input type="date" value={form.supplierInvDate} onChange={e => setForm(p => ({ ...p, supplierInvDate: e.target.value }))}/>
+          </label>
+        </>)}
         {link?.endpoint && (
           <label>
             {link.label}
@@ -931,6 +950,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
               <span style={{ fontSize: '0.7rem', fontWeight: 700, borderRadius: 99, padding: '2px 10px', border: '1.5px solid', ...statusStyle(d.status) }}>{d.status}</span>
               <span><strong>Date:</strong> {new Date(d.date).toLocaleDateString('en-IN')}</span>
               {d.dueDate && <span><strong>Due:</strong> {new Date(d.dueDate).toLocaleDateString('en-IN')}</span>}
+              {d.supplierInvNo && <span><strong>Supplier bill:</strong> {d.supplierInvNo}{d.supplierInvDate ? ` · ${new Date(d.supplierInvDate).toLocaleDateString('en-IN')}` : ''}</span>}
               {d.branchCode && <span className="branch-meta"><strong>Branch:</strong> <BranchTag code={d.branchCode} always/></span>}
               {tab.hasVendor && d.vendorId && <span><strong>Vendor:</strong> {vendorName(d.vendorId)}</span>}
             </div>

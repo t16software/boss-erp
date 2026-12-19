@@ -6,7 +6,8 @@ import { logActivity, buildSummary, buildDiff } from '../../services/activity-lo
 import ActivityLogViewer from '../shared/ActivityLogViewer'
 import { useTableSort, applySortFilter, SortTh, usePageSize, RowsSelect, usePagedRows } from '../shared/tableUtils'
 import DataFileButton from '../shared/DataFileDialog'
-import { useFieldErrors, FieldError, EMAIL_RE, isPhone, GST_RE } from '../shared/fieldErrors'
+import { useFieldErrors, FieldError, EMAIL_RE, isPhone } from '../shared/fieldErrors'
+import { STATE_OPTIONS, gstinProblem, stateOfGstin, stateName } from '../../services/gstin'
 import DeletedRecords, { ShowDeletedToggle } from '../shared/DeletedRecords'
 import PhoneInput from '../shared/PhoneInput'
 import BranchTag, { branchOf } from '../shared/BranchTag'
@@ -30,7 +31,7 @@ function pageNums(cur: number, total: number): (number | '…')[] {
 type FormDraft = Omit<Vendor, 'id'>
 const EMPTY_FORM: FormDraft = {
   code: '', name: '', contact: '', email: '', phone: '',
-  address: '', gstNo: '', paymentTerms: '30 days',
+  address: '', gstNo: '', stateCode: '', paymentTerms: '30 days',
   status: 'Active', tenantId: 0, group: '',
 }
 
@@ -128,7 +129,7 @@ export default function VendorsPage({ vendors, groups, onUpdate, onGroupsUpdate,
       name:  !form.name.trim() && 'Name is required.',
       phone: !!form.phone.trim() && !isPhone(form.phone.trim()) && 'Enter a 10-digit phone number.',
       email: !!form.email.trim() && !EMAIL_RE.test(form.email.trim()) && 'Enter a valid email address.',
-      gstNo: !!form.gstNo.trim() && !GST_RE.test(form.gstNo.trim().toUpperCase()) && 'GST must be 15-char format (e.g. 33AABCS0001N1Z2).',
+      gstNo: !!form.gstNo.trim() && gstinProblem(form.gstNo),
     })) return
     const result = editId === null
       ? VendorService.addVendor(vendors, form)
@@ -435,7 +436,15 @@ export default function VendorsPage({ vendors, groups, onUpdate, onGroupsUpdate,
             <label className="coa-label">Contact Person<input maxLength={120} className="coa-input" value={form.contact} onChange={e => set('contact', e.target.value)} placeholder="Primary contact name"/></label>
             <label className="coa-label">Phone<PhoneInput className={fe.cls('phone', 'coa-input')} value={form.phone} onChange={e => set('phone', e.target.value)}/><FieldError msg={fe.errors.phone}/></label>
             <label className="coa-label">Email<input maxLength={120} className={fe.cls('email', 'coa-input')} type="email" value={form.email} onChange={e => set('email', e.target.value)} placeholder="contact@vendor.com"/><FieldError msg={fe.errors.email}/></label>
-            <label className="coa-label">GST No.<input maxLength={15} className={fe.cls('gstNo', 'coa-input')} value={form.gstNo} onChange={e => set('gstNo', e.target.value)} placeholder="GSTIN (optional)"/><FieldError msg={fe.errors.gstNo}/></label>
+            <label className="coa-label">GST No.<input maxLength={15} className={fe.cls('gstNo', 'coa-input mono')} value={form.gstNo} onChange={e => set('gstNo', e.target.value.toUpperCase().replace(/\s+/g, ''))} placeholder="GSTIN (optional)"/><FieldError msg={fe.errors.gstNo}/></label>
+            <label className="coa-label">State
+              {stateOfGstin(form.gstNo)
+                ? <input className="coa-input" value={stateName(stateOfGstin(form.gstNo))} disabled title="From the GSTIN"/>
+                : <select className="coa-input" value={form.stateCode ?? ''} onChange={e => set('stateCode', e.target.value)}>
+                    <option value="">— Same as ours / not set —</option>
+                    {STATE_OPTIONS.map(o => <option key={o.code} value={o.code}>{o.name} ({o.code})</option>)}
+                  </select>}
+            </label>
             <label className="coa-label">Group
               <select className="coa-input" value={form.group} onChange={e => set('group', e.target.value)}>
                 <option value="">— No Group —</option>

@@ -2,13 +2,14 @@ import { useState, useEffect } from 'react'
 import {
   Building2, Calendar,
   Save, RotateCcw, Palette,
-  CreditCard, CheckCircle2, X, ArrowLeft, Zap, Upload, RefreshCw, Trash2,
+  CreditCard, CheckCircle2, X, Zap, Upload, RefreshCw, Trash2,
 } from 'lucide-react'
 import InvoiceDefaultsTab from './InvoiceDefaultsTab'
 import { BC_ITEMS } from '../shared/businessControl'
 import { useShell } from '../../contexts/ShellContext'
 import CompanyProfileSection from './CompanyProfileSection'
 import SignInAddressSection from './SignInAddressSection'
+import OrgPlansSection from './OrgPlansSection'
 import BankAccountsSection from './BankAccountsSection'
 import DiscountsSection from './DiscountsSection'
 import NumberSeriesSection from './NumberSeriesSection'
@@ -19,8 +20,6 @@ import { fiscalYearOptions } from '../../services/fiscalYear'
 import { readLogo, LOGO_SHAPE_HINT } from '../../services/logo'
 import { usePagedRows } from '../shared/tableUtils'
 
-type PayMethod = 'upi' | 'card' | 'netbanking'
-
 type BillingInvoice = {
   id: number
   invoiceNo: string
@@ -30,7 +29,11 @@ type BillingInvoice = {
   currency: string
   status: 'Due' | 'Paid' | 'Cancelled'
   paidAt: string | null
+  planName?: string
+  reference?: string
 }
+/** Where to pay the platform (GET /billing/pay-to) */
+type PayTo = { payee: string; accounts: { bankName: string; branchName: string; accountName: string; accountNo: string; ifsc: string; upiId: string }[] }
 
 type Props = {
   config: SystemConfig
@@ -77,28 +80,41 @@ export default function SettingsPage({ config, onChange, activeUser, onSuccess, 
 
   const currentPlan  = availablePlans.find(p => p.id === activeTenant?.planId) ?? null
   // On a private plan (e.g. Angel): not listed for tenants — managed by the platform administrator
-  const privatePlan  = plansLoaded && !currentPlan && !!activeTenant?.planId && activeUser?.role !== 'Super Admin'
+  const privatePlan  = plansLoaded && !currentPlan && !!activeTenant?.planId && activeUser?.role !== 'Super Admin' && !activeUser?.support
   const planPrice    = currentPlan?.monthlyPrice ?? 0
   const planCurrency = currentPlan?.currency ?? 'INR'
   const planFeatures = currentPlan?.features ?? []
+  // The Super Admin on the platform organisation: plans of every organisation (the platform has none)
+  const platformAdmin = activeUser.role === 'Super Admin' && !activeUser.support && activeUser.tenantId === 1
+  // Platform support inside an organisation: change its plan (private plans included)
+  const [planPick, setPlanPick] = useState<number | null>(null)
+  const [planSaving, setPlanSaving] = useState(false)
+  const changePlan = async () => {
+    if (!activeTenant || !planPick) return
+    setPlanSaving(true)
+    try {
+      const r = await api.post<{ toPlanName: string }>(`/tenants/${activeTenant.id}/upgrade-plan`, { planId: planPick, notes: 'Changed by platform support' })
+      onTenantUpdated({ ...activeTenant, planId: planPick })
+      setPlanPick(null)
+      onSuccess(`Plan changed to ${r.toPlanName}`)
+    } catch (e) { onError(e instanceof Error ? e.message : 'Could not change the plan') }
+    finally { setPlanSaving(false) }
+  }
 
   const [draft, setDraft] = useState<SystemConfig>({ ...config })
   const [dirty, setDirty] = useState(false)
   const { settingsTab: activeTab } = useShell()
   const section = BC_ITEMS.find(i => i.module === 'settings' && i.tab === activeTab)
 
-  // Billing state
-  const [showPayPage, setShowPayPage]   = useState(false)
+  // Billing state: bills are paid by bank transfer / UPI to the platform and marked paid by it
   const [showFeatures, setShowFeatures] = useState(false)
-  const [payMethod, setPayMethod]     = useState<PayMethod>('upi')
-  const [upiId, setUpiId]             = useState('')
-  const [cardNumber, setCardNumber]   = useState('')
-  const [cardExpiry, setCardExpiry]   = useState('')
-  const [cardCvv, setCardCvv]         = useState('')
-  const [cardName, setCardName]       = useState('')
-  const [selectedBank, setSelectedBank] = useState('SBI')
-  const [paying, setPaying]           = useState(false)
-  const [paySuccess, setPaySuccess]   = useState(false)
+  const [payBill, setPayBill] = useState<BillingInvoice | null>(null)
+  const [payTo, setPayTo] = useState<PayTo | null>(null)
+  const dueBills = billingInvoices.filter(b => b.status === 'Due')
+  const openPay = (bill: BillingInvoice) => {
+    setPayBill(bill)
+    if (!payTo) api.get<PayTo>('/billing/pay-to').then(setPayTo).catch(() => setPayTo({ payee: '', accounts: [] }))
+  }
 
   // Tenant branding state — locked to own tenant
   const selectedTenantId = activeUser.tenantId
@@ -415,7 +431,12 @@ export default function SettingsPage({ config, onChange, activeUser, onSuccess, 
         )}
 
         {/* ── Billing Tab ─────────────────────────────────────────────── */}
-        {activeTab === 'billing' && (
+        {activeTab === 'billing' && platformAdmin && (
+          <section className="cfg-tab-panel">
+            <OrgPlansSection tenants={tenants} plans={availablePlans} onTenantUpdated={onTenantUpdated} onSuccess={onSuccess} onError={onError}/>
+          </section>
+        )}
+        {activeTab === 'billing' && !platformAdmin && (
           <section className="cfg-tab-panel">
             {/* Current plan card */}
             {(() => {
@@ -439,14 +460,26 @@ export default function SettingsPage({ config, onChange, activeUser, onSuccess, 
                           <span className="billing-price-amount">{planPrice > 0 ? planPrice.toLocaleString('en-IN') : '—'}</span>
                           {planPrice > 0 && <span className="billing-price-period">/mo</span>}
                         </div>
-                        {currentPlan && (
-                          <button type="button" className="billing-pay-btn" onClick={() => { setPaySuccess(false); setShowPayPage(true) }}>
-                            <CreditCard size={13}/> Pay Bill
+                        {dueBills.length > 0 && (
+                          <button type="button" className="billing-pay-btn" onClick={() => openPay(dueBills[dueBills.length - 1])}>
+                            <CreditCard size={13}/> Pay bill · ₹{dueBills.reduce((t, b) => t + Number(b.amount), 0).toLocaleString('en-IN')}
                           </button>
                         )}
                       </div>
                     </div>
                   </div>
+                  {activeUser.support && activeTenant && (
+                    <div className="billing-plan-admin">
+                      <span>Platform support — change this organisation's plan:</span>
+                      <select className="coa-input" value={planPick ?? activeTenant.planId ?? ''} onChange={e => setPlanPick(Number(e.target.value))} aria-label="Plan">
+                        {!activeTenant.planId && <option value="">— choose a plan —</option>}
+                        {availablePlans.map(p => <option key={p.id} value={p.id}>{p.name} — {Number(p.monthlyPrice) > 0 ? `${p.currency} ${Number(p.monthlyPrice).toLocaleString('en-IN')}/mo` : 'Free'}{p.isPlatform ? '' : ' (private)'}</option>)}
+                      </select>
+                      <button type="button" className="coa-btn-primary" disabled={!planPick || planPick === activeTenant.planId || planSaving} onClick={() => void changePlan()}>
+                        {planSaving ? 'Saving…' : 'Change plan'}
+                      </button>
+                    </div>
+                  )}
                   <div className="billing-plan-footer">
                     <button type="button" className="billing-features-toggle" onClick={() => setShowFeatures(v => !v)}>
                       <CheckCircle2 size={13}/>
@@ -491,21 +524,22 @@ export default function SettingsPage({ config, onChange, activeUser, onSuccess, 
                 </thead>
                 <tbody>
                   {billingInvoices.length === 0 && (
-                    <tr><td colSpan={6} className="billing-invoice-empty">No invoices yet.</td></tr>
+                    <tr><td colSpan={6} className="billing-invoice-empty">{planPrice > 0 ? 'No bills yet — the first one comes at the start of the month.' : 'No bills — your plan is free.'}</td></tr>
                   )}
                   {pagedBills.map(inv => (
                     <tr key={inv.id}>
-                      <td><span className="inv-no">{inv.invoiceNo}</span></td>
+                      <td><span className="inv-no">{inv.invoiceNo}</span>{inv.planName && <div className="billing-inv-sub">{inv.planName} plan</div>}</td>
                       <td>{inv.period}</td>
                       <td>{inv.dueDate?.slice(0, 10)}</td>
                       <td className="right"><span className="inv-amount">₹{inv.amount.toLocaleString('en-IN')}</span></td>
                       <td className="center">
                         <span className={`badge ${inv.status === 'Paid' ? 'badge-ok' : inv.status === 'Cancelled' ? 'badge-err' : 'badge-warn'}`}>{inv.status}</span>
+                        {inv.status === 'Paid' && inv.paidAt && <div className="billing-inv-sub">{new Date(inv.paidAt).toLocaleDateString('en-IN')}{inv.reference ? ` · ${inv.reference}` : ''}</div>}
                       </td>
                       <td>
                         {inv.status === 'Due' && (
-                          <button type="button" className="billing-pay-btn billing-pay-btn-sm" onClick={() => { setPaySuccess(false); setShowPayPage(true) }}>
-                            Pay Now
+                          <button type="button" className="billing-pay-btn billing-pay-btn-sm" onClick={() => openPay(inv)}>
+                            How to pay
                           </button>
                         )}
                       </td>
@@ -546,151 +580,36 @@ export default function SettingsPage({ config, onChange, activeUser, onSuccess, 
         <BankAccountsSection canEdit={['Super Admin', 'Admin', 'Finance Manager'].includes(activeUser.role)} onSuccess={onSuccess} onError={onError}/>
       )}
 
-      {/* ── Pay Bill Page (full-screen overlay) ─────────────────────────── */}
-      {showPayPage && (
-        <div className="billing-pay-overlay">
-          <div className="billing-pay-page">
-            <div className="billing-pay-topbar">
-              <button type="button" className="billing-pay-back" onClick={() => setShowPayPage(false)}>
-                <ArrowLeft size={16}/> Back
-              </button>
-              <h2 className="billing-pay-title">Pay Bill</h2>
-              <button type="button" className="billing-pay-close" onClick={() => setShowPayPage(false)}>
-                <X size={18}/>
-              </button>
+      {/* ── How to pay a bill (bank transfer / UPI to the platform) ─────── */}
+      {payBill && (
+        <div className="coa-modal-overlay" onClick={() => setPayBill(null)}>
+          <div className="coa-modal billing-howto" onClick={e => e.stopPropagation()} role="dialog" aria-label="How to pay">
+            <div className="coa-modal-header">
+              <h2>Pay bill {payBill.invoiceNo}</h2>
+              <button type="button" className="coa-btn-icon" onClick={() => setPayBill(null)} aria-label="Close"><X size={16}/></button>
             </div>
-
-            {paySuccess ? (
-              <div className="billing-pay-success">
-                <div className="billing-success-icon"><CheckCircle2 size={48}/></div>
-                <h3>Payment Successful!</h3>
-                <p>Your payment of 2,499 has been processed successfully.</p>
-                <p className="billing-success-ref">Reference: TXN{Date.now().toString().slice(-8)}</p>
-                <button type="button" className="billing-pay-btn" onClick={() => setShowPayPage(false)}>
-                  Done
-                </button>
+            <div className="coa-modal-body">
+              <div className="billing-howto-amount">
+                <span>{payBill.period}{payBill.planName ? ` · ${payBill.planName} plan` : ''}</span>
+                <b>₹{Number(payBill.amount).toLocaleString('en-IN')}</b>
+                <small>Due {payBill.dueDate?.slice(0, 10)}</small>
               </div>
-            ) : (
-              <div className="billing-pay-body">
-                {/* Order summary */}
-                <div className="billing-order-summary">
-                  <h4 className="billing-order-title">Order Summary</h4>
-                  {(() => {
-                    const due = billingInvoices.find(i => i.status === 'Due')
-                    return (<>
-                      <div className="billing-order-row">
-                        <span>{currentPlan?.name ?? 'Plan'} — {due?.period}</span>
-                        <span>{(due?.amount ?? 0).toLocaleString('en-IN')}</span>
-                      </div>
-                      <div className="billing-order-row billing-order-total">
-                        <span>Total</span>
-                        <span>{(due?.amount ?? 0).toLocaleString('en-IN')}</span>
-                      </div>
-                    </>)
-                  })()}
-                </div>
-
-                {/* Payment method tabs */}
-                <div className="billing-pay-method-tabs">
-                  {(['upi', 'card', 'netbanking'] as PayMethod[]).map(m => (
-                    <button
-                      key={m}
-                      type="button"
-                      className={`billing-pay-method-tab${payMethod === m ? ' active' : ''}`}
-                      onClick={() => setPayMethod(m)}
-                    >
-                      {m === 'upi' ? 'UPI' : m === 'card' ? 'Card' : 'Net Banking'}
-                    </button>
-                  ))}
-                </div>
-
-                {/* UPI form */}
-                {payMethod === 'upi' && (
-                  <div className="billing-pay-form">
-                    <label>
-                      UPI ID
-                      <input maxLength={255}
-                        type="text"
-                        placeholder="yourname@upi"
-                        value={upiId}
-                        onChange={e => setUpiId(e.target.value)}
-                        className="billing-pay-input"
-                      />
-                    </label>
-                    <p className="billing-pay-hint">Enter your UPI ID (e.g. arun@oksbi, 9876543210@paytm)</p>
-                  </div>
-                )}
-
-                {/* Card form */}
-                {payMethod === 'card' && (
-                  <div className="billing-pay-form">
-                    <label>
-                      Cardholder Name
-                      <input maxLength={255} type="text" placeholder="Name on card" value={cardName} onChange={e => setCardName(e.target.value)} className="billing-pay-input" />
-                    </label>
-                    <label>
-                      Card Number
-                      <input type="text" placeholder="1234 5678 9012 3456" maxLength={19}
-                        value={cardNumber}
-                        onChange={e => {
-                          const v = e.target.value.replace(/\D/g, '').slice(0, 16)
-                          setCardNumber(v.replace(/(.{4})/g, '$1 ').trim())
-                        }}
-                        className="billing-pay-input"
-                      />
-                    </label>
-                    <div className="billing-pay-row">
-                      <label>
-                        Expiry (MM/YY)
-                        <input type="text" placeholder="MM/YY" maxLength={5}
-                          value={cardExpiry}
-                          onChange={e => {
-                            const v = e.target.value.replace(/\D/g, '').slice(0, 4)
-                            setCardExpiry(v.length > 2 ? v.slice(0,2) + '/' + v.slice(2) : v)
-                          }}
-                          className="billing-pay-input"
-                        />
-                      </label>
-                      <label>
-                        CVV
-                        <input type="password" placeholder="•••" maxLength={4} value={cardCvv} onChange={e => setCardCvv(e.target.value.replace(/\D/g, '').slice(0,4))} className="billing-pay-input" />
-                      </label>
-                    </div>
-                  </div>
-                )}
-
-                {/* Net Banking form */}
-                {payMethod === 'netbanking' && (
-                  <div className="billing-pay-form">
-                    <label>
-                      Select Bank
-                      <select value={selectedBank} onChange={e => setSelectedBank(e.target.value)} className="billing-pay-input">
-                        {['SBI', 'HDFC', 'ICICI', 'Axis', 'Kotak', 'PNB', 'Bank of Baroda', 'Union Bank'].map(b => (
-                          <option key={b} value={b}>{b}</option>
-                        ))}
-                      </select>
-                    </label>
-                    <p className="billing-pay-hint">You will be redirected to {selectedBank} net banking portal.</p>
-                  </div>
-                )}
-
-                <button
-                  type="button"
-                  className="billing-confirm-btn"
-                  disabled={paying}
-                  onClick={() => {
-                    setPaying(true)
-                    setTimeout(() => {
-                      setPaying(false)
-                      setPaySuccess(true)
-                      onSuccess('Payment of 2,499 received successfully!')
-                    }, 1800)
-                  }}
-                >
-                  {paying ? 'Processing...' : `Pay ${(billingInvoices.find(i => i.status === 'Due')?.amount ?? 0).toLocaleString('en-IN')}`}
-                </button>
-              </div>
-            )}
+              {!payTo ? <p className="billing-howto-note">Loading payment details…</p>
+                : payTo.accounts.length === 0 ? <p className="billing-howto-note">Payment details are not set up yet — please contact the {payTo.payee || 'BOSS ERP'} team to pay this bill.</p>
+                : payTo.accounts.map((a, i) => (
+                  <dl key={i} className="billing-howto-acc">
+                    {a.upiId && <><dt>UPI ID</dt><dd className="mono">{a.upiId}</dd></>}
+                    <dt>Account name</dt><dd>{a.accountName || payTo.payee}</dd>
+                    <dt>Bank</dt><dd>{a.bankName}{a.branchName ? `, ${a.branchName}` : ''}</dd>
+                    <dt>Account no.</dt><dd className="mono">{a.accountNo}</dd>
+                    {a.ifsc && <><dt>IFSC</dt><dd className="mono">{a.ifsc}</dd></>}
+                  </dl>
+                ))}
+              <p className="billing-howto-note">Write <b className="mono">{payBill.invoiceNo}</b> as the payment remark / reference. The bill shows as Paid once the payment reaches us.</p>
+            </div>
+            <div className="coa-modal-footer">
+              <button type="button" className="coa-btn-primary" onClick={() => setPayBill(null)}>Done</button>
+            </div>
           </div>
         </div>
       )}

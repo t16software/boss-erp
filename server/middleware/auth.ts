@@ -5,6 +5,7 @@ import type { Request, Response, NextFunction } from 'express'
 import jwt from 'jsonwebtoken'
 import { runWithTenant, masterPool, poolForTenant, PLATFORM_TENANT_ID, type BranchScope } from '../db.js'
 import { enforceRolePermissions, customRolePasses } from '../lib/permissions.js'
+import { trackAction } from '../lib/audit.js'
 
 export interface AuthPayload {
   userId: number
@@ -62,6 +63,12 @@ export function signToken(user: { id: number; tenantId: number; name: string; ro
 // The only calls a restricted (temporary-password) token may make
 const PWD_CHANGE_ALLOWED = new Set(['/api/users/me/password'])
 
+/** The signed-in user of an Authorization header, or null (no / invalid / expired token) — e.g. to log a sign-out */
+export function readToken(header: string | undefined): AuthPayload | null {
+  if (!header?.startsWith('Bearer ')) return null
+  try { return jwt.verify(header.slice(7), JWT_SECRET as string) as unknown as AuthPayload } catch { return null }
+}
+
 export function authenticate(req: Request, res: Response, next: NextFunction): void {
   const header = req.headers.authorization
   if (!header?.startsWith('Bearer ')) {
@@ -80,6 +87,8 @@ export function authenticate(req: Request, res: Response, next: NextFunction): v
     res.status(403).json({ error: 'Set a new password to continue', code: 'PASSWORD_CHANGE_REQUIRED' })
     return
   }
+  // Activity log: every change this user makes is recorded once it succeeds (lib/audit.ts)
+  trackAction(req, res)
   // A suspended organisation, or a user whose sign-in was turned off, is signed out at once
   // (not only at the next login). Checked against the database at most every ACCESS_TTL_MS.
   const user = req.user

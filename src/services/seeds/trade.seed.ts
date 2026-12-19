@@ -13,9 +13,9 @@ export const DEFAULT_VENDOR_GROUPS: VendorGroupDef[] = [
 ]
 
 export const DEFAULT_VENDORS: Vendor[] = [
-  { id: 1, code: 'V001', name: 'Steel World Pvt Ltd',   group: 'Strategic',  contact: 'Rajesh Kumar', email: 'rajesh@steelworld.com', phone: '+91-9876543210', address: '45, Industrial Area, Chennai', gstNo: '33AABCS1234A1Z5', paymentTerms: '30 days',   status: 'Active',   tenantId: 1 },
-  { id: 2, code: 'V002', name: 'Tech Supplies India',   group: 'Preferred',  contact: 'Anita Sharma', email: 'anita@techsupplies.in', phone: '+91-9988776655', address: '12, IT Park, Bengaluru',      gstNo: '29AABCT5678B2Z3', paymentTerms: '15 days',   status: 'Active',   tenantId: 1 },
-  { id: 3, code: 'V003', name: 'Global Packaging Co',   group: 'Standard',   contact: 'Mohan Das',    email: 'mohan@globalpkg.com',   phone: '+91-9765432109', address: '78, MG Road, Chennai',        gstNo: '33AABCG9012C3Z1', paymentTerms: 'Immediate', status: 'Active',   tenantId: 1 },
+  { id: 1, code: 'V001', name: 'Steel World Pvt Ltd',   group: 'Strategic',  contact: 'Rajesh Kumar', email: 'rajesh@steelworld.com', phone: '+91-9876543210', address: '45, Industrial Area, Chennai', gstNo: '33AABCS1234A1Z8', paymentTerms: '30 days',   status: 'Active',   tenantId: 1 },
+  { id: 2, code: 'V002', name: 'Tech Supplies India',   group: 'Preferred',  contact: 'Anita Sharma', email: 'anita@techsupplies.in', phone: '+91-9988776655', address: '12, IT Park, Bengaluru',      gstNo: '29AABCT5678B2Z5', paymentTerms: '15 days',   status: 'Active',   tenantId: 1 },
+  { id: 3, code: 'V003', name: 'Global Packaging Co',   group: 'Standard',   contact: 'Mohan Das',    email: 'mohan@globalpkg.com',   phone: '+91-9765432109', address: '78, MG Road, Chennai',        gstNo: '33AABCG9012C3Z6', paymentTerms: 'Immediate', status: 'Active',   tenantId: 1 },
   { id: 4, code: 'V004', name: 'Office Essentials Ltd', group: 'Occasional', contact: 'Suman Patel',  email: 'suman@officeess.com',   phone: '+91-9654321098', address: '34, Commercial St, Mumbai',   gstNo: '',               paymentTerms: '7 days',    status: 'Inactive', tenantId: 1 },
 ]
 
@@ -29,10 +29,10 @@ export const DEFAULT_CUSTOMER_GROUPS: CustomerGroupDef[] = [
 ]
 
 export const DEFAULT_CUSTOMERS: Customer[] = [
-  { id: 1, code: 'C001', name: 'Sunrise Retail Chain', group: 'Retail',      contact: 'Pradeep Nair', email: 'pradeep@sunriseretail.com', phone: '+91-9876500001', address: '100, Anna Salai, Chennai',     gstNo: '33AABCS0001N1Z2', creditLimit: 500000, paymentTerms: '30 days', status: 'Active', tenantId: 1 },
-  { id: 2, code: 'C002', name: 'Metro Constructions',  group: 'Corporate',   contact: 'Deepa Menon',  email: 'deepa@metroconstruct.com',  phone: '+91-9876500002', address: '22, Hosur Road, Bengaluru',    gstNo: '29AABCM0002D2Z4', creditLimit: 250000, paymentTerms: '45 days', status: 'Active', tenantId: 1 },
-  { id: 3, code: 'C003', name: 'QuickMart Stores',     group: 'Wholesale',   contact: 'Arjun Reddy',  email: 'arjun@quickmart.com',       phone: '+91-9876500003', address: '55, Jubilee Hills, Hyderabad', gstNo: '36AABCQ0003A3Z6', creditLimit: 100000, paymentTerms: '15 days', status: 'Active', tenantId: 1 },
-  { id: 4, code: 'C004', name: 'Horizon Exports Ltd',  group: 'Distributor', contact: 'Kavitha Iyer', email: 'kavitha@horizonexp.com',    phone: '+91-9876500004', address: '9, Boat Club Rd, Chennai',     gstNo: '33AABCH0004K4Z8', creditLimit: 750000, paymentTerms: '60 days', status: 'Active', tenantId: 1 },
+  { id: 1, code: 'C001', name: 'Sunrise Retail Chain', group: 'Retail',      contact: 'Pradeep Nair', email: 'pradeep@sunriseretail.com', phone: '+91-9876500001', address: '100, Anna Salai, Chennai',     gstNo: '33AABCS0001N1ZU', creditLimit: 500000, paymentTerms: '30 days', status: 'Active', tenantId: 1 },
+  { id: 2, code: 'C002', name: 'Metro Constructions',  group: 'Corporate',   contact: 'Deepa Menon',  email: 'deepa@metroconstruct.com',  phone: '+91-9876500002', address: '22, Hosur Road, Bengaluru',    gstNo: '29AABCM0002D2Z8', creditLimit: 250000, paymentTerms: '45 days', status: 'Active', tenantId: 1 },
+  { id: 3, code: 'C003', name: 'QuickMart Stores',     group: 'Wholesale',   contact: 'Arjun Reddy',  email: 'arjun@quickmart.com',       phone: '+91-9876500003', address: '55, Jubilee Hills, Hyderabad', gstNo: '36AABCQ0003A3ZD', creditLimit: 100000, paymentTerms: '15 days', status: 'Active', tenantId: 1 },
+  { id: 4, code: 'C004', name: 'Horizon Exports Ltd',  group: 'Distributor', contact: 'Kavitha Iyer', email: 'kavitha@horizonexp.com',    phone: '+91-9876500004', address: '9, Boat Club Rd, Chennai',     gstNo: '33AABCH0004K4Z5', creditLimit: 750000, paymentTerms: '60 days', status: 'Active', tenantId: 1 },
 ]
 
 export const DEFAULT_PRODUCT_CATEGORIES: ProductCategory[] = [

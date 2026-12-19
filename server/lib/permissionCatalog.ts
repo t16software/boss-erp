@@ -152,9 +152,10 @@ export const CATALOG: ModuleDef[] = [
     { key: 'ledgers.vouchers', label: 'Vouchers', api: ['/api/vouchers'], events: DOC(['cancel', 'print']), actions: [[/\/cancel$/, 'cancel']] },
   ] },
   { key: 'gst', label: 'GST', group: 'Finance', legacy: ['gst'], pages: [
-    { key: 'gst.returns', label: 'GST report & returns (GSTR-1, 2, 3B, HSN, ITC)', api: [], events: ['view', 'export'] },
-    { key: 'gst.ewb', label: 'E-way bills', api: [], events: ['view', 'create', 'print'] },
-    { key: 'gst.setup', label: 'GST settings & rate slabs', api: ['/api/config/gst-rates'], events: ['view', 'edit'] },
+    { key: 'gst.returns', label: 'GST returns (GSTR-1, 3B, purchases & 2B, ITC, HSN)', api: ['/api/gst'], events: ['view', 'export', 'import', 'edit'],
+      actions: [[/\/json$/, 'export'], [/\/2b$/, 'import'], [/\/filings(\/\d+)?$/, 'edit']] },
+    { key: 'gst.ewb', label: 'E-way bills', api: ['/api/gst/ewb'], events: ['view', 'create', 'print'] },
+    { key: 'gst.setup', label: 'GST settings & rate slabs', api: ['/api/config/gst-rates', '/api/gst/settings'], events: ['view', 'edit'] },
   ] },
   // One page per report tab — each report is its own API, so the server enforces them too
   { key: 'reports', label: 'Reports', group: 'Finance', legacy: ['reports'], pages: [

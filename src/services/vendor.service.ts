@@ -1,4 +1,5 @@
 // ─── Vendor Service ───────────────────────────────────────────────────────────
+import { stateOfGstin } from './gstin'
 import type { Vendor, VendorGroupDef, ServiceResult } from '../types'
 
 export function listVendors(all: Vendor[], tenantId: number): Vendor[] {
@@ -16,7 +17,8 @@ export function addVendor(
   if (all.some(v => v.code.toUpperCase() === code && v.tenantId === data.tenantId)) {
     return { ok: false, error: `Vendor code "${code}" already exists.` }
   }
-  const entry: Vendor = { id: Date.now(), ...data, code, name: data.name.trim() }
+  const gstNo = data.gstNo.trim().toUpperCase()
+  const entry: Vendor = { id: Date.now(), ...data, code, name: data.name.trim(), gstNo, stateCode: stateOfGstin(gstNo) || data.stateCode || null }
   return { ok: true, data: [...all, entry] }
 }
 
@@ -32,7 +34,8 @@ export function updateVendor(
   if (all.some(v => v.id !== id && v.code.toUpperCase() === code && v.tenantId === data.tenantId)) {
     return { ok: false, error: `Vendor code "${code}" already exists.` }
   }
-  return { ok: true, data: all.map(v => v.id === id ? { ...v, ...data, code } : v) }
+  const gstNo = data.gstNo.trim().toUpperCase()
+  return { ok: true, data: all.map(v => v.id === id ? { ...v, ...data, code, gstNo, stateCode: stateOfGstin(gstNo) || data.stateCode || null } : v) }
 }
 
 export function deleteVendor(all: Vendor[], id: number): Vendor[] {

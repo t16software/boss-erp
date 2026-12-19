@@ -224,6 +224,15 @@ async function blockingChild(client: PoolClient | typeof pool, kind: Kind, tenan
 
 const EXTRA: Record<Kind['key'], string[]> = { grn: ['receiver'], invoice: [], 'debit-note': ['reason'] }
 
+/** Purchase invoice: the supplier's own bill number / date (what GSTR-2B lists). Reference only — editable after posting too. */
+function supplierBill(b: Record<string, unknown>, prev?: Record<string, unknown>): [string, string | null] {
+  const no = b.supplierInvNo !== undefined || b.supplier_inv_no !== undefined
+    ? String(b.supplierInvNo ?? b.supplier_inv_no ?? '').trim().slice(0, 40) : String(prev?.supplier_inv_no ?? '')
+  const raw = b.supplierInvDate !== undefined ? b.supplierInvDate : b.supplier_inv_date
+  const date = raw !== undefined ? (raw ? assertDate('Supplier bill date', raw) : null) : ((prev?.supplier_inv_date as string | null | undefined) ?? null)
+  return [no, date]
+}
+
 function docRoutes(path: string, kind: Kind) {
   router.get(path, async (req: Request, res: Response, next) => {
     try {
@@ -256,10 +265,10 @@ function docRoutes(path: string, kind: Kind) {
       const extra = EXTRA[kind.key]
       const cols = [kind.noCol, 'date', 'vendor_id', 'branch_code', kind.linkCol, 'subtotal', 'total_tax', 'grand_total',
                     'notes', 'status', 'items', 'requester', 'department', 'tax_mode', 'gst_type',
-                    ...(kind === PINV ? ['due_date'] : []), ...(kind === DN ? ['amount', 'return_stock'] : []), ...extra]
+                    ...(kind === PINV ? ['due_date', 'supplier_inv_no', 'supplier_inv_date'] : []), ...(kind === DN ? ['amount', 'return_stock'] : []), ...extra]
       const vals = [docNo, v.date, v.vendorId, v.branchCode, v.linkId, v.subtotal, v.totalTax, v.grandTotal,
                     b.notes ?? '', status, JSON.stringify(v.items), b.requester ?? '', b.department ?? '', v.taxMode, v.gstType,
-                    ...(kind === PINV ? [v.dueDate] : []), ...(kind === DN ? [v.grandTotal, v.returnStock] : []), ...extra.map(c => b[c] ?? '')]
+                    ...(kind === PINV ? [v.dueDate, ...supplierBill(b)] : []), ...(kind === DN ? [v.grandTotal, v.returnStock] : []), ...extra.map(c => b[c] ?? '')]
       const { rows } = await client.query(
         `INSERT INTO ${kind.table} (tenant_id, ${cols.join(', ')}) VALUES ($1, ${cols.map((_, i) => `$${i + 2}`).join(', ')}) RETURNING id`,
         [tenantId, ...vals])
@@ -316,10 +325,10 @@ function docRoutes(path: string, kind: Kind) {
       const extra = EXTRA[kind.key]
       const sets = ['date', 'vendor_id', 'branch_code', kind.linkCol, 'subtotal', 'total_tax', 'grand_total', 'notes', 'status',
                     'items', 'requester', 'department', 'tax_mode', 'gst_type',
-                    ...(kind === PINV ? ['due_date'] : []), ...(kind === DN ? ['amount', 'return_stock'] : []), ...extra]
+                    ...(kind === PINV ? ['due_date', 'supplier_inv_no', 'supplier_inv_date'] : []), ...(kind === DN ? ['amount', 'return_stock'] : []), ...extra]
       const vals = [v.date, v.vendorId, v.branchCode, v.linkId, v.subtotal, v.totalTax, v.grandTotal, b.notes ?? prev.notes ?? '', newStatus,
                     JSON.stringify(v.items), b.requester ?? prev.requester ?? '', b.department ?? prev.department ?? '', v.taxMode, v.gstType,
-                    ...(kind === PINV ? [v.dueDate] : []), ...(kind === DN ? [v.grandTotal, v.returnStock] : []), ...extra.map(c => b[c] ?? prev[c] ?? '')]
+                    ...(kind === PINV ? [v.dueDate, ...supplierBill(b, prev)] : []), ...(kind === DN ? [v.grandTotal, v.returnStock] : []), ...extra.map(c => b[c] ?? prev[c] ?? '')]
       await client.query(
         `UPDATE ${kind.table} SET ${sets.map((c, i) => `${c} = $${i + 3}`).join(', ')} WHERE id = $1 AND tenant_id = $2`,
         [id, tenantId, ...vals])

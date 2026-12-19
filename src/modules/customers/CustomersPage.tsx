@@ -10,6 +10,7 @@ import type { SalesInvoice } from '../../types/operations'
 import * as CustomerService from '../../services/customer.service'
 import type { CustomerFormErrors } from '../../services/customer.service'
 import { api } from '../../services/api'
+import { STATE_OPTIONS, stateOfGstin, stateName } from '../../services/gstin'
 import { logActivity, buildSummary, buildDiff } from '../../services/activity-log'
 import ActivityLogViewer from '../shared/ActivityLogViewer'
 import { useTableSort, applySortFilter, SortTh, pageNums, usePageSize, RowsSelect, usePagedRows } from '../shared/tableUtils'
@@ -156,7 +157,7 @@ export default function CustomersPage({
   const emptyForm = (): FormDraft => ({
     code: CustomerService.nextCustomerCode(customers, tenantId),
     name: '', group: '', contact: '', contacts: [emptyContact(true)], email: '', phone: '',
-    address: '', gstNo: '', creditLimit: 0, paymentTerms: '30 days',
+    address: '', gstNo: '', stateCode: '', creditLimit: 0, paymentTerms: '30 days',
     status: 'Active', tenantId,
   })
   const [form, setForm]     = useState<FormDraft>(emptyForm)
@@ -871,11 +872,21 @@ export default function CustomersPage({
             <fieldset>
               <legend>Billing</legend>
               <div className="cu-form-grid">
-                <label className="coa-label full">
+                <label className="coa-label">
                   GSTIN
                   <input className={`coa-input mono${errors.gstNo ? ' input-error' : ''}`} value={form.gstNo} maxLength={15}
-                    onChange={e => set('gstNo', e.target.value.toUpperCase())} placeholder="33AABCS0001N1Z2"/>
+                    onChange={e => set('gstNo', e.target.value.toUpperCase().replace(/\s+/g, ''))} placeholder="33AABCS0001N1ZU"/>
                   {errors.gstNo && <span className="field-error">{errors.gstNo}</span>}
+                </label>
+                <label className="coa-label">
+                  State (place of supply)
+                  {stateOfGstin(form.gstNo)
+                    ? <input className="coa-input" value={stateName(stateOfGstin(form.gstNo))} disabled title="From the GSTIN"/>
+                    : <select className="coa-input" value={form.stateCode ?? ''} onChange={e => set('stateCode', e.target.value)}>
+                        <option value="">— Same as ours / not set —</option>
+                        {STATE_OPTIONS.map(o => <option key={o.code} value={o.code}>{o.name} ({o.code})</option>)}
+                      </select>}
+                  <span className="field-hint">{stateOfGstin(form.gstNo) ? 'From the GSTIN' : 'Decides IGST or CGST + SGST for buyers without a GSTIN'}</span>
                 </label>
                 <label className="coa-label">
                   Payment terms

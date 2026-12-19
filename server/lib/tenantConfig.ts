@@ -151,7 +151,7 @@ export function parseTenantConfig(input: unknown): { ok: true; config: TenantCon
       if (email && !EMAIL_RE.test(email)) errors.push(`company.email "${email}" is not a valid email address.`)
       company.email = email
       const gst = text('company.gstNo', c.gstNo, 15)?.toUpperCase()
-      if (gst && !GST_RE.test(gst)) errors.push(`company.gstNo "${gst}" must be a 15-character GSTIN, e.g. 33AAACD1234F1Z5.`)
+      if (gst && !GST_RE.test(gst)) errors.push(`company.gstNo "${gst}" must be a 15-character GSTIN, e.g. 33AAACD1234F1ZE.`)
       company.gstNo = gst
       const web = text('company.website', c.website, 200)
       if (web) {

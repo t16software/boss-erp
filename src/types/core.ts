@@ -76,6 +76,7 @@ export type ModuleKey =
   | 'branch'
   | 'settings'
   | 'users'
+  | 'activity-log'
   | 'roles'
   | 'tenants'
   | 'documents'
@@ -252,6 +253,23 @@ export type GstRate = {
   isDefault?: boolean // pre-populate on new products
 }
 
+/** GST → Settings — how the organisation files (server/routes/gst.ts) */
+export type GstSettings = {
+  businessType: 'regular' | 'composition' | 'sez' | 'unregistered'
+  /** Monthly, or quarterly under QRMP (composition dealers: CMP-08 every quarter) */
+  filingFrequency: 'monthly' | 'quarterly'
+  /** Composition tax rate (%) */
+  compositionRate: number
+  reverseCharge: boolean
+  eInvoicing: boolean
+  /** A line without an HSN code is an error in the checks before filing */
+  hsnMandatory: boolean
+  /** HSN codes need 6 digits (else 4) */
+  turnoverAbove5Cr: boolean
+  /** Date of GST registration — returns and checks start here (null: registered for all the books) */
+  registeredFrom?: string | null
+}
+
 export type SystemConfig = {
   fiscalYear: string
   baseCurrency: string
@@ -261,18 +279,8 @@ export type SystemConfig = {
   gstin?: string
   /** Custom GST rate slabs managed from GST Management → Rates tab */
   gstRates?: GstRate[]
-  /** Regular | Composition | SEZ | Unregistered */
-  gstBusinessType?: 'regular' | 'composition' | 'sez' | 'unregistered'
-  /** Monthly or Quarterly (QRMP scheme) */
-  gstFilingFrequency?: 'monthly' | 'quarterly'
-  /** Composition scheme tax rate (%) — used when gstBusinessType = 'composition' */
-  gstCompositionRate?: number
-  /** Auto-apply Reverse Charge Mechanism on purchase invoices */
-  gstReverseCharge?: boolean
-  /** Generate e-invoices (IRN/QR) for B2B transactions */
-  gstEInvoicing?: boolean
-  /** Require HSN/SAC code on every product before invoicing */
-  gstHsnMandatory?: boolean
+  /** GST → Settings (saved by PUT /api/gst/settings): business type, filing frequency, HSN rules … */
+  gstSettings?: GstSettings | null
   /** Prefix for tax invoices, e.g. "INV" → INV-001 */
   gstInvoicePrefix?: string
   /** Prefix for bill of supply (composition / exempt), e.g. "BOS" */

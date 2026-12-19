@@ -220,9 +220,10 @@ export const REPORT_TAB_PAGE: Record<string, string> = {
   sales: 'reports.sales', purchases: 'reports.purchases', inventory: 'reports.inventory', finance: 'reports.finance',
   customers: 'reports.customers', vendors: 'reports.vendors', gst: 'reports.gst', explorer: 'reports.explorer',
 }
+/** GST tabs → page, in menu order (a role lands on the first one it may open) */
 export const GST_TAB_PAGE: Record<string, string> = {
-  settings: 'gst.setup', slabs: 'gst.setup', ewb: 'gst.ewb',
-  report: 'gst.returns', gstr1: 'gst.returns', gstr2: 'gst.returns', gstr3b: 'gst.returns', itc: 'gst.returns', hsn: 'gst.returns',
+  overview: 'gst.returns', gstr1: 'gst.returns', gstr3b: 'gst.returns', gstr2: 'gst.returns', itc: 'gst.returns', hsn: 'gst.returns',
+  ewb: 'gst.ewb', slabs: 'gst.setup', settings: 'gst.setup',
 }
 export const WAREHOUSE_TAB_PAGE: Record<string, string> = {
   locations: 'warehouse.locations', zones: 'warehouse.zones', aisles: 'warehouse.aisles', racks: 'warehouse.racks', bins: 'warehouse.bins',

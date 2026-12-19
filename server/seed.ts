@@ -23,7 +23,7 @@ async function seed() {
     // ── Tenant ────────────────────────────────────────────────────────────────
     const tenantRes = await client.query<{ id: number }>(`
       INSERT INTO tenants (code, name, currency, timezone, gst_no, status)
-      VALUES ('ACME', 'BOSS ERP', 'INR', 'Asia/Kolkata', '33AABCU9603R1ZX', 'Active')
+      VALUES ('ACME', 'BOSS ERP', 'INR', 'Asia/Kolkata', '33AABCU9603R1ZU', 'Active')
       ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name
       RETURNING id
     `)
@@ -91,7 +91,7 @@ async function seed() {
     // ── Vendors ───────────────────────────────────────────────────────────────
     await client.query(`
       INSERT INTO vendors (tenant_id, code, name, contact, email, phone, address, gst_no, payment_terms, status) VALUES
-        ($1, 'V001', 'Raw Materials Co',    'Siva Kumar',  'siva@rawmaterials.com',    '+91-9900112233', '23, Industrial Area, Pune - 411001',    '09AABCR1234A1Z7', '30 days', 'Active'),
+        ($1, 'V001', 'Raw Materials Co',    'Siva Kumar',  'siva@rawmaterials.com',    '+91-9900112233', '23, Industrial Area, Pune - 411001',    '09AABCR1234A1Z0', '30 days', 'Active'),
         ($1, 'V002', 'Office Supplies Hub', 'Anita Desai', 'anita@officesupplies.com', '+91-9811223344', '56, Commercial St, Mumbai - 400001',    '',                '30 days', 'Active')
       ON CONFLICT (tenant_id, code) DO NOTHING
     `, [tenantId])
@@ -100,8 +100,8 @@ async function seed() {
     // ── Customers ─────────────────────────────────────────────────────────────
     await client.query(`
       INSERT INTO customers (tenant_id, code, name, cust_group, contact, email, phone, address, gst_no, credit_limit, payment_terms, status) VALUES
-        ($1, 'C001', 'Tech Solutions Pvt Ltd', 'Corporate', 'Raj Sharma',    'raj@techsolutions.com',  '+91-9876543210', '12, Anna Salai, Chennai - 600002',        '33AAUTS1234F1Z5', 50000,  '45 days',  'Active'),
-        ($1, 'C002', 'Global Traders Ltd',     'Wholesale', 'Priya Menon',   'priya@globaltraders.com','+91-9944332211', '45, MG Road, Bangalore - 560001',         '29AABCG5678H2Z3', 75000,  '30 days',  'Active'),
+        ($1, 'C001', 'Tech Solutions Pvt Ltd', 'Corporate', 'Raj Sharma',    'raj@techsolutions.com',  '+91-9876543210', '12, Anna Salai, Chennai - 600002',        '33AAUTS1234F1ZG', 50000,  '45 days',  'Active'),
+        ($1, 'C002', 'Global Traders Ltd',     'Wholesale', 'Priya Menon',   'priya@globaltraders.com','+91-9944332211', '45, MG Road, Bangalore - 560001',         '29AABCG5678H2Z6', 75000,  '30 days',  'Active'),
         ($1, 'C003', 'Sunrise Enterprises',    'Retail',    'Karthik Rajan', 'karthik@sunrise.com',    '+91-9812345678', '7, Nehru Street, Coimbatore - 641001',    '',                25000,  'Immediate','Active')
       ON CONFLICT (tenant_id, code) DO NOTHING
     `, [tenantId])

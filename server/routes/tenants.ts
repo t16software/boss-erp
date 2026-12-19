@@ -9,6 +9,7 @@ import { startSupportSession } from '../lib/supportSession.js'
 import { toCamel, toSnake } from '../lib/transform.js'
 import { ensureTenantDatabase, dropTenantDatabase, syncTenantRow } from '../lib/tenant-db.js'
 import { checkSubdomain, uniqueSubdomain } from '../lib/subdomain.js'
+import { gstinStatus } from '../lib/gst.js'
 import { parseTenantConfig, importTenantConfig, exportTenantConfig, ConfigImportError } from '../lib/tenantConfig.js'
 
 /**
@@ -87,8 +88,11 @@ router.put('/me/profile', requireRole('Super Admin', 'Admin'), async (req, res, 
     if (name !== undefined && (typeof name !== 'string' || !name.trim() || name.length > 120)) {
       res.status(400).json({ error: 'Company name is required (up to 120 characters).' }); return
     }
-    if (gstNo && !/^[0-9]{2}[A-Z0-9]{13}$/.test(String(gstNo).trim().toUpperCase())) {
-      res.status(400).json({ error: 'GSTIN must be 15 characters, e.g. 33AAACD1234F1Z5.' }); return
+    // It gives the organisation's state (IGST or CGST + SGST) and goes on every GST return — check it fully
+    const gstState = gstNo ? gstinStatus(gstNo) : 'none'
+    if (gstState !== 'none' && gstState !== 'valid') {
+      res.status(400).json({ error: gstState === 'checksum' ? 'This GSTIN has a typing mistake (its last character does not match).'
+        : gstState === 'state' ? "The GSTIN's first two digits are not a GST state code." : 'GSTIN must be 15 characters, e.g. 33AAACD1234F1ZE.' }); return
     }
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email).trim())) {
       res.status(400).json({ error: 'Enter a valid email address.' }); return
@@ -106,6 +110,7 @@ router.put('/me/profile', requireRole('Super Admin', 'Admin'), async (req, res, 
         if (!ok || website.length > 200) { res.status(400).json({ error: 'Enter a valid website address, e.g. https://www.yourbusiness.com' }); return }
       }
     }
+    const { rows: [before] } = await pool.query('SELECT COALESCE(gst_no, \'\') AS gst_no FROM tenants WHERE id = $1', [tenantId])
     const { rows } = await pool.query(
       `UPDATE tenants SET
          name    = COALESCE($1, name),
@@ -121,6 +126,13 @@ router.put('/me/profile', requireRole('Super Admin', 'Admin'), async (req, res, 
        tenantId]
     )
     if (!rows[0]) { res.status(404).json({ error: 'Not found' }); return }
+    // First GSTIN: GST applies from today (GST → Settings can change the registration date)
+    if (!String(before?.gst_no ?? '').trim() && String(rows[0].gst_no ?? '').trim()) {
+      await poolForTenant(tenantId).query(
+        `INSERT INTO system_config (tenant_id, gst_settings) VALUES ($1, jsonb_build_object('registeredFrom', CURRENT_DATE::text))
+         ON CONFLICT (tenant_id) DO UPDATE SET gst_settings = COALESCE(system_config.gst_settings, '{}'::jsonb) || jsonb_build_object('registeredFrom', CURRENT_DATE::text)
+         WHERE system_config.gst_settings->>'registeredFrom' IS NULL`, [tenantId]).catch(() => { /* settings row written later */ })
+    }
     await syncTenantRow(tenantId)
     res.json(presentTenant(rows[0]))
   } catch (err) { next(err) }
@@ -200,7 +212,8 @@ router.post('/:id/upgrade-plan', async (req, res, next) => {
   try {
     const user = req.user!
     const tenantId = parseInt(req.params.id, 10)
-    const isSuperAdmin = user.role === 'Super Admin'
+    // Platform support (the Super Admin signed in to the organisation) may assign private plans too
+    const isSuperAdmin = user.role === 'Super Admin' || !!user.support
 
     // Admin can only upgrade their own tenant
     if (!isSuperAdmin && user.tenantId !== tenantId) {
@@ -232,26 +245,30 @@ router.post('/:id/upgrade-plan', async (req, res, next) => {
       fromPlanName = fp.rows[0]?.name ?? ''
     }
 
-    // Update tenant plan
-    await pool.query('UPDATE tenants SET plan_id = $1 WHERE id = $2', [planId, tenantId])
+    // Who changed it. upgraded_by_id points at the platform's users (master database): a platform user, or the
+    // Super Admin behind a support session. An organisation's own Admin lives in its own database — name and
+    // email only (their id there would break the link, or point at someone else).
+    const by = user.support
+      ? { id: user.support.userId, email: user.support.email, name: user.support.name }
+      : { id: user.tenantId === PLATFORM_TENANT_ID ? user.userId : null, email: user.email, name: user.name ?? user.email }
+
+    // The plan and its log together
+    const client = await pool.connect()
+    try {
+      await client.query('BEGIN')
+      await client.query('UPDATE tenants SET plan_id = $1 WHERE id = $2', [planId, tenantId])
+      await client.query(
+        `INSERT INTO plan_upgrade_logs
+           (tenant_id, from_plan_id, from_plan_name, to_plan_id, to_plan_name,
+            upgraded_by_id, upgraded_by_email, upgraded_by_name, notes)
+         VALUES ($1,$2,$3,$4,$5,(SELECT id FROM app_users WHERE id = $6),$7,$8,$9)`,
+        [tenantId, fromPlanId, fromPlanName, planId, newPlan.name, by.id, by.email, by.name, notes ?? ''])
+      await client.query('COMMIT')
+    } catch (e) { await client.query('ROLLBACK').catch(() => {}); throw e }
+    finally { client.release() }
 
     // Sync feature_flags from the new plan's included_modules
     await enablePlanModules(tenantId, newPlan.included_modules)
-
-    // Write audit log
-    await pool.query(
-      `INSERT INTO plan_upgrade_logs
-         (tenant_id, from_plan_id, from_plan_name, to_plan_id, to_plan_name,
-          upgraded_by_id, upgraded_by_email, upgraded_by_name, notes)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-      [
-        tenantId,
-        fromPlanId, fromPlanName,
-        planId, newPlan.name,
-        user.userId, user.email, user.name ?? user.email,
-        notes ?? '',
-      ]
-    )
 
     res.json({
       tenantId,
