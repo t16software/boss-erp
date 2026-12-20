@@ -22,6 +22,7 @@ import { fromSource, lockedTip, LOCKED_TAX_FIELDS, taxLocked, lockedGst, type So
 import BranchTag from '../shared/BranchTag'
 import { InternalNotesField, InternalNotesView } from '../shared/InternalNotes'
 import SearchSelect from '../shared/SearchSelect'
+import { useQuickCustomer } from '../shared/QuickCustomer'
 
 type InvStatus = 'Draft' | 'Posted' | 'Paid' | 'Cancelled'
 const INV_STATUSES: InvStatus[] = ['Draft', 'Posted', 'Paid', 'Cancelled']
@@ -491,6 +492,9 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
     })),
   })
 
+  // "+ Add customer" in the customer search: a short form, then the new customer is selected here
+  const quickCust = useQuickCustomer(tenantCustomers, id => handleCustomerChange(id), tenantId)
+
   return (
     <div>
       <div className="coa-toolbar">
@@ -776,6 +780,7 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
                   onSelect={opt => handleCustomerChange(opt.id as number)}
                   selectedId={form.partyId || null}
                   strict onClear={() => setForm(p => ({ ...p, partyId: 0 }))}
+                  onCreate={quickCust.onCreate} createLabel={t => `Add customer “${t}”`}
                   placeholder="Type to search customer…"
                   hasError={!!fe.errors.partyId}
                 />
@@ -998,6 +1003,7 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
         </div>
       )}
 
+      {quickCust.dialog}
     </div>
   )
 }

@@ -58,6 +58,10 @@ type Props = {
   onClear?: () => void
   /** Accessible name (defaults to the placeholder) */
   ariaLabel?: string
+  /** Offer "+ Add …" when the typed text names no option (e.g. add a customer right here) */
+  onCreate?: (text: string) => void
+  /** The label of that option (default: Add “text”) */
+  createLabel?: (text: string) => string
 }
 
 export default function SearchCombo({
@@ -74,6 +78,8 @@ export default function SearchCombo({
   strict = false,
   onClear,
   ariaLabel,
+  onCreate,
+  createLabel = t => `Add “${t}”`,
 }: Props) {
   const [open, setOpen] = useState(false)
   // Typed since the last pick? Only then is the text checked on leaving (tabbing through changes nothing)
@@ -135,6 +141,14 @@ export default function SearchCombo({
   // Long lists: show the first ones; typing narrows them down
   const LIMIT = 200
   const filtered = all.slice(0, LIMIT)
+  // "+ Add …" — the typed text names no option exactly
+  const typedText = value.trim()
+  const showCreate = !!onCreate && !!typedText && !options.some(o => o.primary.trim().toLowerCase() === typedText.toLowerCase())
+  const rows = filtered.length + (showCreate ? 1 : 0)
+  const create = () => {
+    setOpen(false)
+    onCreate?.(typedText)   // the form takes the focus; leaving this field then clears the unmatched text
+  }
 
   // Keyboard: ↑ ↓ move, Enter picks, Esc closes
   const [active, setActive] = useState(0)
@@ -149,9 +163,10 @@ export default function SearchCombo({
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
       if (!open) { openDropdown(); return }
-      setActive(i => e.key === 'ArrowDown' ? Math.min(filtered.length - 1, i + 1) : Math.max(0, i - 1))
+      setActive(i => e.key === 'ArrowDown' ? Math.min(rows - 1, i + 1) : Math.max(0, i - 1))
     } else if (e.key === 'Enter') {
       if (open && filtered[active]) { e.preventDefault(); pick(filtered[active]) }
+      else if (showCreate && (active === filtered.length || filtered.length === 0)) { e.preventDefault(); create() }
       else if (strict && typed.current) { e.preventDefault(); setOpen(false); settle() }   // nothing to pick: drop the text now
     } else if (e.key === 'Escape') {
       if (open) { e.stopPropagation(); setOpen(false) }
@@ -257,6 +272,25 @@ export default function SearchCombo({
                 </span>
               </div>
             ))
+          )}
+          {showCreate && (
+            <div
+              data-i={filtered.length}
+              role="option"
+              aria-selected={active === filtered.length}
+              className="combo-create"
+              onMouseEnter={() => setActive(filtered.length)}
+              onMouseDown={e => e.preventDefault()}
+              onClick={create}
+              style={{
+                padding: '0.5rem 0.75rem', cursor: 'pointer', fontSize: '0.83rem', fontWeight: 600, color: '#1d4ed8',
+                display: 'flex', alignItems: 'center', gap: '0.4rem', borderTop: '1px solid #e2e8f0',
+                background: active === filtered.length ? '#e0e7ff' : '#f8fafc',
+              }}
+            >
+              <span aria-hidden="true" style={{ fontSize: '1rem', lineHeight: 1 }}>+</span>
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{createLabel(typedText)}</span>
+            </div>
           )}
           {all.length > LIMIT && (
             <div style={{ padding: '0.4rem 0.75rem', color: '#94a3b8', fontSize: '0.75rem' }}>{all.length - LIMIT} more — type to narrow down</div>

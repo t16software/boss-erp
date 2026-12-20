@@ -17,6 +17,7 @@ import { fromSource, lockedTip, LOCKED_FIELDS, type SourcedLine } from './lineSo
 import BranchTag from '../shared/BranchTag'
 import { InternalNotesField, InternalNotesView } from '../shared/InternalNotes'
 import SearchSelect from '../shared/SearchSelect'
+import { useQuickCustomer } from '../shared/QuickCustomer'
 
 type DVStatus = 'Draft' | 'In Transit' | 'Delivered' | 'Cancelled'
 const DV_STATUSES: DVStatus[] = ['Draft', 'In Transit', 'Delivered', 'Cancelled']
@@ -338,6 +339,9 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
   })
 
   // ── render ──────────────────────────────────────────────────────────────
+  // "+ Add customer" in the customer search: a short form, then the new customer is selected here
+  const quickCust = useQuickCustomer(tenantCustomers, id => { handleCustomerChange(id); fe.clear('customerId') }, tenantId)
+
   return (
     <div>
       {/* Toolbar */}
@@ -576,6 +580,7 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
                   onSelect={opt => { handleCustomerChange(opt.id as number); fe.clear('customerId') }}
                   selectedId={form.customerId || null}
                   strict onClear={() => setForm(p => ({ ...p, customerId: 0 }))}
+                  onCreate={quickCust.onCreate} createLabel={t => `Add customer “${t}”`}
                   placeholder="Type to search customer…"
                   hasError={!!fe.errors.customerId}
                 />
@@ -732,6 +737,7 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
         </div>
       )}
 
+      {quickCust.dialog}
     </div>
   )
 }

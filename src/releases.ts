@@ -31,6 +31,8 @@ export const RELEASES: Release[] = [
       'Access & flow (Tenant Management): choose which pages and actions an organisation can use, which steps of a flow are on, which step must come first, and which documents need approval before posting.',
       'Data rules per organisation: import / export, delete rules, back-dated entries with a lock date, and record and storage limits.',
       'Internal notes on sales and purchase documents — for your team only, never printed or sent to customers.',
+      'Add a customer while making a sales document: type a name that is not in the list and choose "+ Add customer" — a short form saves them and they are selected straight away.',
+      'Fill a new customer from their GSTIN: type it, press "Fetch details", and the registered name, address and state are filled in (with a warning if the registration is not active).',
       'The app version is shown on the sign-in page and at the bottom of the menu, with this "What\'s new" list.',
     ],
     improved: [
@@ -39,6 +41,7 @@ export const RELEASES: Release[] = [
       'Every list that picks a customer, vendor, product, account or employee is now a search box: type to filter, use ↑ ↓ and Enter to pick.',
       'Text that matches nothing in a list is removed when you press Enter or Esc or leave the field, so a document can\'t keep the wrong pick.',
       'PDF views fit phone and tablet screens; printed documents keep the date and section borders.',
+      'Quick Access → Sales Invoice and Quotation on a phone: step by step like Quick GRN — choose the customer, add items with + / −, see the total, then Preview, Email or Print.',
       'Restoring a deleted record is now recorded in the activity log.',
     ],
     fixed: [

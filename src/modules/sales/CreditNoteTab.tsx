@@ -20,6 +20,7 @@ import { fromSource, lockedTip, LOCKED_TAX_FIELDS, lockedGst, type SourcedLine }
 import BranchTag from '../shared/BranchTag'
 import { InternalNotesField, InternalNotesView } from '../shared/InternalNotes'
 import SearchSelect from '../shared/SearchSelect'
+import { useQuickCustomer } from '../shared/QuickCustomer'
 
 type CNStatus = 'Draft' | 'Issued' | 'Settled' | 'Cancelled'
 const CN_STATUSES: CNStatus[] = ['Draft', 'Issued', 'Settled', 'Cancelled']
@@ -404,6 +405,9 @@ export default function CreditNoteTab({ customers, branches, products, tenantId,
     })),
   })
 
+  // "+ Add customer" in the customer search: a short form, then the new customer is selected here
+  const quickCust = useQuickCustomer(tenantCustomers, id => { setCustQuery(customers.find(c => c.id === id)?.name ?? ''); setForm(p => ({ ...p, partyId: id })); fe.clear('partyId') }, tenantId)
+
   return (
     <div>
       {/* Toolbar */}
@@ -683,6 +687,7 @@ export default function CreditNoteTab({ customers, branches, products, tenantId,
                   }}
                   selectedId={form.partyId || null}
                   strict onClear={() => setForm(p => ({ ...p, partyId: 0 }))}
+                  onCreate={quickCust.onCreate} createLabel={t => `Add customer “${t}”`}
                   placeholder="Type to search customer…"
                   hasError={!!fe.errors.partyId}
                 />
@@ -870,6 +875,7 @@ export default function CreditNoteTab({ customers, branches, products, tenantId,
         </div>
       )}
 
+      {quickCust.dialog}
     </div>
   )
 }

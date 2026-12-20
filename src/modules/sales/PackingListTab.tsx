@@ -17,6 +17,7 @@ import { fromSource, withSource, lockedTip, LOCKED_FIELDS, type SourcedLine } fr
 import BranchTag from '../shared/BranchTag'
 import { InternalNotesField, InternalNotesView } from '../shared/InternalNotes'
 import SearchSelect from '../shared/SearchSelect'
+import { useQuickCustomer } from '../shared/QuickCustomer'
 
 type PLStatus = 'Draft' | 'Packed' | 'Dispatched' | 'Cancelled'
 const STATUSES: PLStatus[] = ['Draft', 'Packed', 'Dispatched', 'Cancelled']
@@ -368,6 +369,9 @@ export default function PackingListTab({ customers, branches, products, location
   })
 
   // ── render ────────────────────────────────────────────────────────────────
+  // "+ Add customer" in the customer search: a short form, then the new customer is selected here
+  const quickCust = useQuickCustomer(tenantCustomers, id => { handleCustomerChange(id); fe.clear('customerId') }, tenantId)
+
   return (
     <div>
       {/* Toolbar */}
@@ -618,6 +622,7 @@ export default function PackingListTab({ customers, branches, products, location
                   onSelect={(opt) => { handleCustomerChange(opt.id as number); fe.clear('customerId') }}
                   selectedId={form.customerId || null}
                   strict onClear={() => setForm(p => ({ ...p, customerId: 0 }))}
+                  onCreate={quickCust.onCreate} createLabel={t => `Add customer “${t}”`}
                   placeholder="Type to search customer..."
                   hasError={!!fe.errors.customerId}
                 />
@@ -798,6 +803,7 @@ export default function PackingListTab({ customers, branches, products, location
         </div>
       )}
 
+      {quickCust.dialog}
     </div>
   )
 }

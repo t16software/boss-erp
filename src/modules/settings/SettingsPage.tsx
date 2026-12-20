@@ -19,6 +19,7 @@ import { api } from '../../services/api'
 import { fiscalYearOptions } from '../../services/fiscalYear'
 import { readLogo, LOGO_SHAPE_HINT } from '../../services/logo'
 import { usePagedRows } from '../shared/tableUtils'
+import GstLookupSection from './GstLookupSection'
 
 type BillingInvoice = {
   id: number
@@ -277,6 +278,8 @@ export default function SettingsPage({ config, onChange, activeUser, onSuccess, 
             </div>
           </section>
 
+          {/* The platform's own: one GST lookup key for every organisation */}
+          {platformAdmin && <GstLookupSection onSuccess={onSuccess} onError={onError}/>}
         </>)}
 
         {/* ── Branding tab ─────────────────────────────────────────── */}

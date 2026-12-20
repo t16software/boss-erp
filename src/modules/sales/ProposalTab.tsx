@@ -18,6 +18,7 @@ import { defaultBranch, canPickBranch, multiBranch } from '../../services/branch
 import BranchTag from '../shared/BranchTag'
 import { InternalNotesField, InternalNotesView } from '../shared/InternalNotes'
 import SearchSelect from '../shared/SearchSelect'
+import { useQuickCustomer } from '../shared/QuickCustomer'
 
 const STATUSES: SalesProposalStatus[] = ['Draft', 'Sent', 'Accepted', 'Rejected', 'Cancelled']
 
@@ -331,6 +332,9 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filtered.length, acceptedCount, pendingCount])
 
+  // "+ Add customer" in the customer search: a short form, then the new customer is selected here
+  const quickCust = useQuickCustomer(tenantCustomers, id => { handleCustomerChange(id); fe.clear('customerId') }, tenantId)
+
   return (
     <div>
       {/* Single combined toolbar row */}
@@ -608,6 +612,7 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
                   onSelect={(opt) => { handleCustomerChange(opt.id as number); fe.clear('customerId') }}
                   selectedId={form.customerId || null}
                   strict onClear={() => setForm(p => ({ ...p, customerId: 0 }))}
+                  onCreate={quickCust.onCreate} createLabel={t => `Add customer “${t}”`}
                   placeholder="Type to search customer..."
                   hasError={!!fe.errors.customerId}
                 />
@@ -784,6 +789,7 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
         </div>
       )}
 
+      {quickCust.dialog}
     </div>
   )
 }

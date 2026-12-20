@@ -21,6 +21,7 @@ import { localToday, fromMax, clampFrom, clampTo } from '../../services/dates'
 import { useFieldErrors, FieldError, scrollToFirstError } from '../shared/fieldErrors'
 import DeletedRecords, { ShowDeletedToggle } from '../shared/DeletedRecords'
 import PhoneInput from '../shared/PhoneInput'
+import GstinFetch from '../shared/GstinFetch'
 import BranchTag, { branchOf } from '../shared/BranchTag'
 
 const PAYMENT_TERMS = CustomerService.PAYMENT_TERMS
@@ -745,6 +746,12 @@ export default function CustomersPage({
         const groupMissing = !!form.group && !normalGroups.some(g => g.name === form.group)
         const body = (
           <div className="cu-form">
+            {/* GSTIN → registered name, address and state (when the platform has set up the GST lookup) */}
+            <GstinFetch gstin={form.gstNo ?? ''} onGstinChange={v => set('gstNo', v)}
+              onFill={(tp, name) => {
+                setForm(p => ({ ...p, gstNo: tp.gstin, name: name || p.name, address: tp.address || p.address, stateCode: tp.stateCode || p.stateCode }))
+                setErrors(e => { const n = { ...e }; delete n.gstNo; delete n.name; return n })
+              }}/>
             <fieldset>
               <legend>Basic information</legend>
               <div className="cu-form-grid">

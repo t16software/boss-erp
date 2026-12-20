@@ -21,6 +21,7 @@ import { defaultBranch, canPickBranch, multiBranch } from '../../services/branch
 import BranchTag from '../shared/BranchTag'
 import { InternalNotesField, InternalNotesView } from '../shared/InternalNotes'
 import SearchSelect from '../shared/SearchSelect'
+import { useQuickCustomer } from '../shared/QuickCustomer'
 
 type PIStatus = 'Draft' | 'Sent' | 'Converted' | 'Cancelled'
 const PI_STATUSES: PIStatus[] = ['Draft', 'Sent', 'Converted', 'Cancelled']
@@ -389,6 +390,9 @@ export default function ProformaTab({ customers, branches, products, tenantId, c
     return null
   }
 
+  // "+ Add customer" in the customer search: a short form, then the new customer is selected here
+  const quickCust = useQuickCustomer(tenantCustomers, id => handleCustomerChange(id), tenantId)
+
   return (
     <div>
       <div className="coa-toolbar">
@@ -637,6 +641,7 @@ export default function ProformaTab({ customers, branches, products, tenantId, c
                   onSelect={opt => handleCustomerChange(opt.id as number)}
                   selectedId={form.partyId || null}
                   strict onClear={() => setForm(p => ({ ...p, partyId: 0 }))}
+                  onCreate={quickCust.onCreate} createLabel={t => `Add customer “${t}”`}
                   placeholder="Type to search customer…"
                   hasError={!!fe.errors.partyId}
                 />
@@ -826,6 +831,7 @@ export default function ProformaTab({ customers, branches, products, tenantId, c
           </div>
         </div>
       )}
+      {quickCust.dialog}
     </div>
   )
 }

@@ -48,6 +48,7 @@ import branchesRouter     from './routes/branches.js'
 import coaRouter          from './routes/coa.js'
 import ledgerRouter       from './routes/ledger.js'
 import customersRouter    from './routes/customers.js'
+import { customerGstinRouter, platformGstLookupRouter } from './routes/gstinLookup.js'
 import vendorsRouter      from './routes/vendors.js'
 import productsRouter     from './routes/products.js'
 import purchasesRouter    from './routes/purchases.js'
@@ -192,7 +193,9 @@ app.use('/api/users',         usersRouter)
 app.use('/api/branches',      branchesRouter)
 app.use('/api/coa',           coaRouter)
 app.use('/api/ledger',        ledgerRouter)
+app.use('/api/customers/gstin-lookup', customerGstinRouter)   // before /api/customers (its own routes)
 app.use('/api/customers',     customersRouter)
+app.use('/api/platform/gst-lookup', platformGstLookupRouter)
 app.use('/api/vendors',       vendorsRouter)
 app.use('/api/products',      productsRouter)
 app.use('/api/purchases',     purchasesRouter)

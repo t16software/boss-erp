@@ -3,8 +3,8 @@
  * Opened from the topbar "Quick Access" menu (/quick-invoice, ?type=purchase for a purchase bill,
  * ?type=quotation for a price quotation). Nothing is saved: it is a fast way to produce a printable document.
  */
-import { useState, useEffect, useMemo, type CSSProperties } from 'react'
-import { Plus, Printer, X, RotateCcw, Mail } from 'lucide-react'
+import { useState, useEffect, useMemo, useRef, type CSSProperties } from 'react'
+import { Plus, Printer, X, RotateCcw, Mail, ArrowLeft, Check, ChevronRight, Search, UserRound, PackageOpen, Minus, Trash2, Eye, CalendarDays, FileText } from 'lucide-react'
 import type { Product } from '../../types'
 import { amountInWords, loadInvoiceBranding, peekInvoiceBranding, sheetVars, type InvoiceBranding } from './InvoiceSheet'
 import { Watermark } from '../shared/DocTemplateParts'
@@ -12,7 +12,12 @@ import EmailDocumentDialog from '../shared/EmailDocumentDialog'
 import { listBankAccounts, formatBankAccount, bankAccountName, type BankAccount } from '../../services/bankAccounts'
 import { documentHtml } from '../../services/mailDoc'
 import './QuickInvoicePage.css'
+import './QuickInvoiceMobile.css'
 import PhoneInput from '../shared/PhoneInput'
+import { useFitPage } from '../../services/fitPage'
+import { decodeJwt, getToken } from '../../services/api'
+import { QuickCustomerDialog } from '../shared/QuickCustomer'
+import { UserPlus } from 'lucide-react'
 
 type InvoiceType = 'sales' | 'purchase' | 'quotation'
 /** intra = CGST + SGST · inter = IGST · lut = SEZ / export under LUT, zero-rated */
@@ -111,6 +116,24 @@ function calcLine(l: LineItem, zeroRated: boolean) {
   const taxable = base - disc
   const tax     = zeroRated ? 0 : taxable * (Number(l.taxPct) || 0) / 100
   return { base, disc, taxable, tax }
+}
+
+/* ─── Phone flow helpers (same look as Quick GRN) ───────────────────────── */
+function QmAvatar({ name, size = 40 }: { name: string; size?: number }) {
+  const words = name.trim().split(/\s+/)
+  const initials = ((words[0]?.[0] ?? '') + (words[1]?.[0] ?? words[0]?.[1] ?? '')).toUpperCase() || '?'
+  let h = 0
+  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) % 360
+  return <span className="qm-avatar" style={{ width: size, height: size, '--qm-hue': h } as CSSProperties} aria-hidden>{initials}</span>
+}
+function QmStep({ n, title, done, aside }: { n: number; title: string; done?: boolean; aside?: React.ReactNode }) {
+  return (
+    <div className="qm-step">
+      <span className={`qm-step-n${done ? ' done' : ''}`}>{done ? <Check size={14} strokeWidth={3}/> : n}</span>
+      <h2>{title}</h2>
+      {aside && <span className="qm-step-aside">{aside}</span>}
+    </div>
+  )
 }
 
 /* ─── Page ──────────────────────────────────────────────────────────────── */
@@ -318,6 +341,7 @@ export default function QuickInvoicePage() {
   const reset = () => {
     if (!window.confirm(`Clear this ${doc.noun} and start again from your invoice defaults?`)) return
     applyDefaults(defaults, nextNo)
+    setCustSheet(true)
   }
   const print = () => {
     const prev = document.title
@@ -366,8 +390,330 @@ export default function QuickInvoicePage() {
       </tr>
     )
 
+  // ── Phone flow (≤ 768 px, QuickInvoiceMobile.css): the same document as steps, like Quick GRN ─────────
+  const deskRef = useRef<HTMLElement>(null)
+  useFitPage(deskRef)
+  const [preview, setPreview] = useState(false)
+  // Like Quick GRN: first thing, choose (or add) who the document is for
+  const [custSheet, setCustSheet] = useState(true)
+  const [addCust, setAddCust] = useState<string | null>(null)
+  const tenantId = useMemo(() => decodeJwt<{ tenantId?: number }>(getToken() ?? '')?.tenantId ?? 0, [])
+  const [custQuery, setCustQuery] = useState('')
+  const [mScan, setMScan] = useState('')
+  const partyWord = type === 'purchase' ? 'vendor' : 'customer'
+  const sheetMatches = useMemo(() => {
+    const q = custQuery.trim().toLowerCase()
+    return (q ? parties.filter(p => p.name.toLowerCase().includes(q) || p.code.toLowerCase().includes(q) || (p.gstNo ?? '').toLowerCase().includes(q)) : parties).slice(0, 200)
+  }, [parties, custQuery])
+  const filledLines = lines.filter(l => l.name.trim() || Number(l.rate))
+  const productPick = (p: Product) => {
+    const patch = { name: p.name, hsn: p.hsn || '', unit: p.unit || 'Nos', rate: Number(type === 'purchase' ? p.purchasePrice : p.sellingPrice) || 0, taxPct: Number(p.taxPct) || 0 }
+    const blank = lines.find(l => !l.name.trim() && !Number(l.rate))
+    if (blank) setLine(blank.id, patch)
+    else setLines(prev => [...prev, { ...blankLine(defaults), ...patch }])
+    setMScan('')
+  }
+  const customItem = () => {
+    const name = mScan.trim()
+    if (!name) return
+    const blank = lines.find(l => !l.name.trim() && !Number(l.rate))
+    if (blank) setLine(blank.id, { name })
+    else setLines(prev => [...prev, { ...blankLine(defaults), name }])
+    setMScan('')
+  }
+  const closeSheet = () => { setCustSheet(false); setCustQuery('') }
+  useEffect(() => {
+    if (!custSheet) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { setCustSheet(false); setCustQuery('') } }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [custSheet])
+  const mobile = () => {
+    const chosen = billTo.name.trim()
+    const st = stateOf(billTo.gstin)
+    const found = matches(mScan)
+    return (
+      <div className="qm">
+        <header className="qm-hero">
+          <div className="qm-hero-top">
+            <button type="button" className="qm-hero-btn" aria-label="Close" onClick={() => window.close()}><ArrowLeft size={20}/></button>
+            <span className="qm-pill">{isQuote ? 'Quotation' : type === 'purchase' ? 'Purchase bill' : (zeroRated ? 'LUT · zero-rated' : treatment === 'inter' ? 'IGST' : 'CGST + SGST')}</span>
+          </div>
+          <div className="qm-hero-in">
+            <p className="qm-kicker"><FileText size={15}/> {title}</p>
+            <h1>{isQuote ? 'New quotation' : type === 'purchase' ? 'New purchase bill' : 'New invoice'}</h1>
+            <p className="qm-hero-sub"><CalendarDays size={14}/> {fmtDate(invoiceDate)}{invoiceNo ? ` · ${invoiceNo}` : ''}</p>
+          </div>
+        </header>
+
+        <main className="qm-main">
+          {/* 1 · Customer */}
+          <section className="qm-card">
+            <QmStep n={1} title={type === 'purchase' ? 'Supplier' : 'Customer'} done={!!chosen}/>
+            {chosen ? (
+              <>
+                <div className="qm-chosen">
+                  <QmAvatar name={chosen}/>
+                  <div className="qm-text"><span>{chosen}</span><small>{[billTo.gstin, st?.name].filter(Boolean).join(' · ') || 'No GSTIN'}</small></div>
+                  <button type="button" className="qm-link" onClick={() => setCustSheet(true)}>Change</button>
+                </div>
+                <div className="qm-grid">
+                  <label className="qm-field full">Billing address
+                    <textarea rows={2} maxLength={2000} value={billTo.address} onChange={e => setBillTo({ ...billTo, address: e.target.value })} placeholder="Address"/>
+                  </label>
+                  <label className="qm-field">GSTIN
+                    <input maxLength={15} value={billTo.gstin} onChange={e => setBillTo({ ...billTo, gstin: e.target.value.toUpperCase() })} placeholder="Optional"/>
+                  </label>
+                  <label className="qm-field">Phone
+                    <PhoneInput value={billTo.phone} onChange={e => setBillTo({ ...billTo, phone: e.target.value })}/>
+                  </label>
+                </div>
+                <label className="qm-check"><input type="checkbox" checked={shipSame} onChange={e => setShipSame(e.target.checked)}/> Ship to the same address</label>
+                {!shipSame && (
+                  <div className="qm-grid">
+                    <label className="qm-field full">Ship to (name)
+                      <input maxLength={255} value={shipTo.name} onChange={e => setShipTo({ ...shipTo, name: e.target.value })} placeholder="Consignee"/>
+                    </label>
+                    <label className="qm-field full">Delivery address
+                      <textarea rows={2} maxLength={2000} value={shipTo.address} onChange={e => setShipTo({ ...shipTo, address: e.target.value })}/>
+                    </label>
+                  </div>
+                )}
+              </>
+            ) : (
+              <button type="button" className="qm-choose" onClick={() => setCustSheet(true)}>
+                <span className="qm-choose-icon"><UserRound size={20}/></span>
+                <span className="qm-text"><span>Choose {partyWord}</span><small>Who is this {doc.noun} for?</small></span>
+                <ChevronRight size={20}/>
+              </button>
+            )}
+          </section>
+
+          {/* 2 · Items */}
+          <section className="qm-card">
+            <QmStep n={2} title="Items" done={filledLines.length > 0} aside={filledLines.length > 0 && `${filledLines.length} added`}/>
+            <label className="qm-search">
+              <Search size={18}/>
+              <input value={mScan} onChange={e => setMScan(e.target.value)} placeholder="Search product or type an item"
+                aria-label="Search product" autoComplete="off" enterKeyHint="done"
+                onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); if (found.length) productPick(found[0]); else customItem() } }}/>
+              {mScan && <button type="button" className="qm-icon-btn" aria-label="Clear" onClick={() => setMScan('')}><X size={16}/></button>}
+            </label>
+            {mScan.trim() && (
+              <ul className="qm-options" role="listbox">
+                {found.map(p => (
+                  <li key={p.id}>
+                    <button type="button" onClick={() => productPick(p)}>
+                      <QmAvatar name={p.name} size={34}/>
+                      <span className="qm-text"><span>{p.name}</span><small>{p.code} · ₹{money(Number(type === 'purchase' ? p.purchasePrice : p.sellingPrice) || 0)} · GST {p.taxPct}%</small></span>
+                      <Plus size={18} className="qm-add-icon"/>
+                    </button>
+                  </li>
+                ))}
+                <li>
+                  <button type="button" onClick={customItem}>
+                    <span className="qm-choose-icon" style={{ width: 34, height: 34 }}><Plus size={16}/></span>
+                    <span className="qm-text"><span className="qm-custom">Add “{mScan.trim()}”</span><small>An item not in your product list</small></span>
+                  </button>
+                </li>
+              </ul>
+            )}
+
+            {filledLines.length === 0 ? (
+              <div className="qm-empty">
+                <span className="qm-empty-icon"><PackageOpen size={28}/></span>
+                <strong>No items yet</strong>
+                <p>Search a product, or type an item and press Enter.</p>
+              </div>
+            ) : (
+              <ul className="qm-lines">
+                {filledLines.map(l => {
+                  const r = totals.rows[lines.indexOf(l)]
+                  return (
+                    <li key={l.id} className="qm-line">
+                      <div className="qm-line-head">
+                        <QmAvatar name={l.name || 'Item'} size={38}/>
+                        <div className="qm-line-name">
+                          <textarea rows={1} value={l.name} maxLength={2000} onChange={e => setLine(l.id, { name: e.target.value })} aria-label="Item"/>
+                          <small>{[l.hsn && `HSN ${l.hsn}`, l.unit].filter(Boolean).join(' · ')}</small>
+                        </div>
+                        <button type="button" className="qm-icon-btn" aria-label={`Remove ${l.name}`} onClick={() => removeLine(l.id)}><Trash2 size={17}/></button>
+                      </div>
+                      <div className={`qm-line-body${showGst ? '' : ' no-gst'}`}>
+                        <div className="qm-stepper" role="group" aria-label={`Quantity of ${l.name}`}>
+                          <button type="button" aria-label="Less" onClick={() => setLine(l.id, { qty: Math.max(0, (Number(l.qty) || 0) - 1) })}><Minus size={18} strokeWidth={2.5}/></button>
+                          <input inputMode="decimal" value={l.qty} onChange={e => setLine(l.id, { qty: Number(e.target.value.replace(/[^0-9.]/g, '')) || 0 })} aria-label="Quantity"/>
+                          <button type="button" aria-label="More" onClick={() => setLine(l.id, { qty: (Number(l.qty) || 0) + 1 })}><Plus size={18} strokeWidth={2.5}/></button>
+                        </div>
+                        <label className="qm-mini">Rate / {l.unit || 'unit'}
+                          <span className="qm-mini-box"><i>₹</i><input inputMode="decimal" value={l.rate} onChange={e => setLine(l.id, { rate: Number(e.target.value.replace(/[^0-9.]/g, '')) || 0 })}/></span>
+                        </label>
+                        {showGst && (
+                          <label className="qm-mini gst">GST
+                            <span className="qm-mini-box"><select value={l.taxPct} onChange={e => setLine(l.id, { taxPct: Number(e.target.value) })}>
+                              {[...new Set([...GST_RATES, l.taxPct])].map(t => <option key={t} value={t}>{t}%</option>)}
+                            </select></span>
+                          </label>
+                        )}
+                        {hasDiscount && (
+                          <label className="qm-mini disc">Disc %
+                            <span className="qm-mini-box"><input inputMode="decimal" value={l.discPct} onChange={e => setLine(l.id, { discPct: Math.min(100, Number(e.target.value.replace(/[^0-9.]/g, '')) || 0) })}/></span>
+                          </label>
+                        )}
+                      </div>
+                      <div className="qm-line-foot">
+                        <span>{l.qty} × ₹{money(Number(l.rate) || 0)}{l.discPct ? ` − ${l.discPct}%` : ''}{showGst && l.taxPct ? ` + ${l.taxPct}% GST` : ''}</span>
+                        <strong>₹{money(r ? r.taxable + r.tax : 0)}</strong>
+                      </div>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+            {!hasDiscount && filledLines.length > 0 && (
+              <div className="qm-more"><button type="button" className="qm-chip" onClick={() => setShowDisc(true)}>+ Discount</button></div>
+            )}
+            {filledLines.length > 0 && (
+              <>
+                <dl className="qm-totals">
+                  {hasDiscount && <div><dt>Discount</dt><dd>−₹{money(totals.discount)}</dd></div>}
+                  <div><dt>Taxable amount</dt><dd>₹{money(totals.taxable)}</dd></div>
+                  {treatment === 'intra' && totals.tax > 0 && <><div><dt>CGST</dt><dd>₹{money(totals.tax / 2)}</dd></div><div><dt>SGST</dt><dd>₹{money(totals.tax / 2)}</dd></div></>}
+                  {treatment === 'inter' && totals.tax > 0 && <div><dt>IGST</dt><dd>₹{money(totals.tax)}</dd></div>}
+                  {Math.abs(totals.roundOff) >= 0.005 && <div><dt>Round off</dt><dd>{totals.roundOff < 0 ? '−' : ''}₹{money(Math.abs(totals.roundOff))}</dd></div>}
+                  <div className="grand"><dt>Total</dt><dd>₹{money(totals.grand)}</dd></div>
+                </dl>
+                <p className="qm-words">{amountInWords(totals.grand)}</p>
+              </>
+            )}
+          </section>
+
+          {/* 3 · Details */}
+          <section className="qm-card">
+            <QmStep n={3} title="Details" done={!!invoiceNo.trim() && !!invoiceDate}/>
+            {!isQuote && (
+              <div className="qm-seg" role="radiogroup" aria-label="Tax treatment">
+                {([['intra', 'CGST+SGST'], ['inter', 'IGST'], ['lut', 'LUT']] as const).map(([k, label]) => (
+                  <button key={k} type="button" role="radio" aria-checked={treatment === k} className={treatment === k ? 'on' : ''} onClick={() => setTreatment(k)}>{label}</button>
+                ))}
+              </div>
+            )}
+            <div className="qm-grid">
+              <label className="qm-field">{doc.no}<input maxLength={30} value={invoiceNo} onChange={e => setInvoiceNo(e.target.value)} placeholder={isQuote ? 'QT-0001' : 'INV-0001'}/></label>
+              <label className="qm-field">{doc.date}<input type="date" value={invoiceDate} onChange={e => setInvoiceDate(e.target.value)}/></label>
+              {!hiddenFields.has('due') && <label className="qm-field">{doc.due}<input type="date" value={dueDate} onChange={e => setDueDate(e.target.value)}/></label>}
+              {!hiddenFields.has('po') && <label className="qm-field">{doc.po}<input maxLength={30} value={poNo} onChange={e => setPoNo(e.target.value)} placeholder="Optional"/></label>}
+              <label className="qm-field full">Place of supply<input maxLength={60} value={placeOfSupply} onChange={e => setPlace(e.target.value)} placeholder="e.g. Tamil Nadu (33)"/></label>
+              {zeroRated && <label className="qm-field full">LUT No<input maxLength={40} value={lutNo} onChange={e => setLutNo(e.target.value)} placeholder="ARN of the LUT"/></label>}
+              {!isQuote && (
+                <label className="qm-field full">Copy
+                  <select value={copyLabel} onChange={e => setCopyLabel(e.target.value)}>{COPY_LABELS.map(c => <option key={c}>{c}</option>)}</select>
+                </label>
+              )}
+              {banks.length > 0 && (
+                <label className="qm-field full">Bank details printed
+                  <select value={bankId} onChange={e => pickBank(e.target.value)}>
+                    {banks.map(b => <option key={b.id} value={b.id}>{bankAccountName(b)}{b.isDefault ? ' (default)' : ''}</option>)}
+                    <option value="">No bank details</option>
+                  </select>
+                </label>
+              )}
+              <label className="qm-field full">Terms &amp; conditions
+                <textarea rows={3} maxLength={2000} value={terms} onChange={e => setTerms(e.target.value)}/>
+              </label>
+            </div>
+            {(brand.sealUrl || brand.signatureUrl) && (
+              <label className="qm-check"><input type="checkbox" checked={showSeal} onChange={e => setShowSeal(e.target.checked)}/> Print seal &amp; signature</label>
+            )}
+          </section>
+          <button type="button" className="qm-btn" onClick={reset}><RotateCcw size={16}/> Clear and start again</button>
+        </main>
+
+        <footer className="qm-foot">
+          <div className="qm-foot-in">
+            <div className="qm-foot-sum">
+              <span>{filledLines.length} item{filledLines.length === 1 ? '' : 's'}{chosen ? ` · ${chosen}` : ''}</span>
+              <strong>₹{money(totals.grand)}</strong>
+            </div>
+            <div className="qm-foot-actions">
+              <button type="button" className="qm-btn" onClick={() => setPreview(true)}><Eye size={18}/> Preview</button>
+              <button type="button" className="qm-btn" onClick={() => setEmailing(true)} disabled={!filledLines.length} aria-label="Email"><Mail size={18}/></button>
+              <button type="button" className="qm-btn qm-btn-primary" onClick={print}><Printer size={18}/> Print</button>
+            </div>
+          </div>
+        </footer>
+
+        {custSheet && (
+          <div className="qm-sheet" role="dialog" aria-modal="true" aria-labelledby="qm-sheet-title">
+            <div className="qm-sheet-head">
+              <div>
+                <h2 id="qm-sheet-title">Who is this {doc.noun} for?</h2>
+                <p>Choose a {partyWord}, or type a name</p>
+              </div>
+              <button type="button" className="qm-icon-btn" aria-label="Close" onClick={closeSheet}><X size={20}/></button>
+            </div>
+            <label className="qm-search">
+              <Search size={18}/>
+              <input autoFocus value={custQuery} onChange={e => setCustQuery(e.target.value)} placeholder={`Search ${partyWord} name, code or GSTIN`} aria-label={partyWord} autoComplete="off" enterKeyHint="search"
+                onKeyDown={e => { if (e.key === 'Enter' && sheetMatches.length === 1) { pickParty(sheetMatches[0]); closeSheet() } }}/>
+              {custQuery && <button type="button" className="qm-icon-btn" aria-label="Clear search" onClick={() => setCustQuery('')}><X size={16}/></button>}
+            </label>
+            {type !== 'purchase' && (
+              <button type="button" className="qm-choose qm-add-new" onClick={() => setAddCust(custQuery.trim())}>
+                <span className="qm-choose-icon"><UserPlus size={20}/></span>
+                <span className="qm-text"><span>{custQuery.trim() && !sheetMatches.some(p => p.name.toLowerCase() === custQuery.trim().toLowerCase()) ? `Add “${custQuery.trim()}” as a new customer` : 'Add new customer'}</span><small>Saved to your customers — GSTIN can fill the details</small></span>
+                <ChevronRight size={20}/>
+              </button>
+            )}
+            <div className="qm-sheet-body">
+              {sheetMatches.length > 0 && <p className="qm-sheet-label">{custQuery.trim() ? 'Matching' : `Your ${partyWord}s`}</p>}
+              <ul className="qm-options" role="listbox">
+                {custQuery.trim() && !sheetMatches.some(p => p.name.toLowerCase() === custQuery.trim().toLowerCase()) && (
+                  <li>
+                    <button type="button" onClick={() => { setBillTo({ name: custQuery.trim(), gstin: '', address: '', phone: '' }); closeSheet() }}>
+                      <span className="qm-choose-icon qm-choose-icon--soft" style={{ width: 40, height: 40 }}><Plus size={18}/></span>
+                      <span className="qm-text"><span className="qm-custom">Use “{custQuery.trim()}” on this {doc.noun} only</span><small>A one-off name — not added to your {partyWord}s</small></span>
+                    </button>
+                  </li>
+                )}
+                {sheetMatches.map(p => (
+                  <li key={p.id}>
+                    <button type="button" onClick={() => { pickParty(p); closeSheet() }}>
+                      <QmAvatar name={p.name}/>
+                      <span className="qm-text"><span>{p.name}</span><small>{[p.code, p.gstNo, stateOf(p.gstNo)?.name].filter(Boolean).join(' · ')}</small></span>
+                      {billTo.name === p.name ? <Check size={18} className="qm-add-icon"/> : <ChevronRight size={18} style={{ color: 'var(--qm-faint)', flexShrink: 0 }}/>}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {!sheetMatches.length && !custQuery.trim() && <p className="qm-sheet-empty">No {partyWord}s yet — add one above{type === 'purchase' ? ', or type a name' : ''}.</p>}
+            </div>
+            <p className="qm-sheet-foot">{custQuery ? `${sheetMatches.length} of ${parties.length} ${partyWord}s` : `${parties.length} ${partyWord}${parties.length === 1 ? '' : 's'}`}</p>
+          </div>
+        )}
+      </div>
+    )
+  }
+
   return (
-    <div className="qi" style={{ ...sheetVars(brand), '--qi-primary': company.primary } as CSSProperties}>
+    <div className={`qi${preview ? ' is-preview' : ''}`} style={{ ...sheetVars(brand), '--qi-primary': company.primary } as CSSProperties}>
+      {/* Phones: the GRN-style flow (the A4 editor below shows on wider screens and in Preview) */}
+      {mobile()}
+      {/* "Add new customer" from the phone picker — outside .qm so the app's form styles apply */}
+      {addCust !== null && (
+        <QuickCustomerDialog name={addCust} tenantId={tenantId} onClose={() => setAddCust(null)}
+          onCreated={c => {
+            const party: Party = { id: c.id, code: c.code, name: c.name, address: c.address, gstNo: c.gstNo, phone: c.phone, paymentTerms: c.paymentTerms, status: c.status }
+            setParties(prev => [...prev, party])
+            pickParty(party)
+            setAddCust(null); closeSheet()
+          }}/>
+      )}
+      <div className="qm-preview-bar">
+        <button type="button" onClick={() => setPreview(false)}><ArrowLeft size={16}/> Back</button>
+        <strong>Preview</strong>
+        <button type="button" className="primary" onClick={print}><Printer size={16}/> Print</button>
+      </div>
       {/* ── Toolbar (hidden when printing) ─────────────────────────────── */}
       <header className="qi-toolbar">
         <div className="qi-toolbar-title">
@@ -406,7 +752,7 @@ export default function QuickInvoicePage() {
       </header>
 
       {/* ── A4 sheet ───────────────────────────────────────────────────── */}
-      <main className="qi-desk">
+      <main className="qi-desk" ref={deskRef}>
         <article className={`qi-sheet is-${brand.style}`} aria-label={title}>
           <div className="qi-frame">
             {/* Title strip */}

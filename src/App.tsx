@@ -114,6 +114,7 @@ import { ShellContext } from './contexts/ShellContext'
 import type { LedgersTab, PurchaseTab, SalesTab, CustomerTab, VendorTab, CrmTab, FleetTab, TravelTab, HrTab, PayTab, MfgTab, EcomTab, ChatTab, WaTab, WarehouseTab, ProductTab, InventoryTab, ReportTab, GstTab, SettingsTab } from './contexts/ShellContext'
 import { AppSidebar } from './modules/shared/AppSidebar'
 import { WhatsNewOnUpdate } from './modules/shared/WhatsNew'
+import { setCustomerCreateAllowed, CUSTOMER_CREATED } from './services/customerQuickAdd'
 import { AppTopbar }  from './modules/shared/AppTopbar'
 import { ErrorBoundary } from './modules/shared/ErrorBoundary'
 
@@ -1243,6 +1244,18 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
     first(SALES_TAB_PAGE, salesTab, setSalesTab)
     first(PURCHASE_TAB_PAGE, purchaseTab, setPurchaseTab)
   }, [activeUser.role, userPermissions, ledgerTab, gstTab, inventoryTab, reportTab, warehouseTab, salesTab, purchaseTab, policyTick])
+
+  // "+ Add customer" in the sales documents' customer search (shared/QuickCustomer.tsx): only for users who may
+  // create customers; a customer added there joins the list every screen uses
+  setCustomerCreateAllowed(canDo(activeUser.role, userPermissions, 'customers.list', 'create'))
+  useEffect(() => {
+    const onCreated = (e: Event) => {
+      const c = (e as CustomEvent<Customer>).detail
+      if (c?.id) setCustomers(p => (p.some(x => x.id === c.id) ? p : [...p, c]))
+    }
+    window.addEventListener(CUSTOMER_CREATED, onCreated)
+    return () => window.removeEventListener(CUSTOMER_CREATED, onCreated)
+  }, [])
   const effectiveModuleDef = MODULE_REGISTRY.find(m => m.key === effectiveModule) ?? MODULE_REGISTRY[0]
 
   // While POS is open: pick up shifts closed automatically (POS → Config → Shift & cash) or elsewhere
