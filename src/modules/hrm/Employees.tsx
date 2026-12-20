@@ -8,6 +8,7 @@ import type { Balance, Employee, LeaveType, Salary } from './hrTypes'
 import { num } from './hrTypes'
 import PhoneInput from '../shared/PhoneInput'
 import { usePageSize } from '../shared/tableUtils'
+import SearchSelect from '../shared/SearchSelect'
 
 type Dept = { id: number; code: string; name: string; active: boolean }
 type LinkUser = { id: number; name: string; email: string; role: string; employeeId: number | null }
@@ -173,12 +174,14 @@ function EmployeeWindow({ emp, employees, depts, users, canWrite, onClose, onSav
           <label>Designation<input maxLength={120} value={form.designation} onChange={e => set('designation', e.target.value)}/></label>
           <label>Department<select value={form.departmentId} onChange={e => set('departmentId', e.target.value)}><option value="">—</option>{depts.filter(d => d.active || String(d.id) === form.departmentId).map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
           <label>Employment Type<select value={form.employmentType} onChange={e => set('employmentType', e.target.value)}>{['Full-time', 'Part-time', 'Contract', 'Intern'].map(t => <option key={t}>{t}</option>)}</select></label>
-          <label>Reports To<select value={form.managerId} onChange={e => set('managerId', e.target.value)}><option value="">—</option>{employees.filter(x => x.id !== emp?.id && x.status !== 'Exited').map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
+          <label>Reports To<SearchSelect className="" value={form.managerId} placeholder="Search employee…" ariaLabel="Reports to"
+            onChange={v => set('managerId', String(v))} options={employees.filter(x => x.id !== emp?.id && x.status !== 'Exited').map(x => ({ value: x.id, label: x.name, hint: x.empCode }))}/></label>
           <label>Date of Joining <span className="req">*</span><input className={fe.cls('doj')} type="date" value={form.doj} onChange={e => set('doj', e.target.value)}/><FieldError msg={fe.errors.doj}/></label>
           <label>Status<select value={form.status} onChange={e => set('status', e.target.value)}><option>Active</option><option>On Notice</option><option>Exited</option></select></label>
           {form.status !== 'Active' && <label>{form.status === 'Exited' ? 'Exit Date' : 'Last Working Day'}<input className={fe.cls('exitDate')} type="date" value={form.exitDate} min={form.doj} onChange={e => set('exitDate', e.target.value)}/><FieldError msg={fe.errors.exitDate}/></label>}
           <label>Work State (for PT)<select value={form.workState} onChange={e => set('workState', e.target.value)}><option value="">—</option>{STATES.map(s => <option key={s}>{s}</option>)}</select></label>
-          <label>Self-service Login<select value={form.userId} onChange={e => set('userId', e.target.value)}><option value="">Not linked</option>{users.filter(u => !u.employeeId || u.employeeId === emp?.id).map(u => <option key={u.id} value={u.id}>{u.name} · {u.email}</option>)}</select></label>
+          <label>Self-service Login<SearchSelect className="" value={form.userId} emptyLabel="Not linked" ariaLabel="Self-service login"
+            onChange={v => set('userId', String(v))} options={users.filter(u => !u.employeeId || u.employeeId === emp?.id).map(u => ({ value: u.id, label: u.name, hint: u.email }))}/></label>
         </div>
         <div className="hr-sec">Statutory & Bank</div>
         <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(3,1fr)' }}>

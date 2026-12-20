@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect } from 'react'
-import { Plus, Search, Pencil, Trash2, ChevronLeft, ChevronRight, X, Package, Truck, Maximize2, Minimize2, ArrowLeft, FileText, Printer, Clock, RotateCcw, CalendarDays } from 'lucide-react'
+import { Plus, Search, Pencil, Trash2, ChevronLeft, ChevronRight, X, Package, Truck, Maximize2, Minimize2, ArrowLeft, FileText, Printer, Clock, CalendarDays } from 'lucide-react'
 import { statusOptions, formStatusOptions, isLocked, canDelete, lockedReason } from './salesFlow'
 import { SalesTable, SalesRow, DocCell, DateCell, TextCell, ItemsCell, NumCell, StatusCell, ActionsCell, RowAction, EmptyRow } from './SalesTable'
 import { branchOf } from '../shared/BranchTag'
@@ -15,6 +15,8 @@ import { localToday, fromMax, clampFrom, clampTo } from '../../services/dates'
 import { defaultBranch, canPickBranch, multiBranch } from '../../services/branchScope'
 import { fromSource, withSource, lockedTip, LOCKED_FIELDS, type SourcedLine } from './lineSource'
 import BranchTag from '../shared/BranchTag'
+import { InternalNotesField, InternalNotesView } from '../shared/InternalNotes'
+import SearchSelect from '../shared/SearchSelect'
 
 type PLStatus = 'Draft' | 'Packed' | 'Dispatched' | 'Cancelled'
 const STATUSES: PLStatus[] = ['Draft', 'Packed', 'Dispatched', 'Cancelled']
@@ -47,6 +49,7 @@ type PLDoc = {
   totalWeightKg: number
   packingNotes: string
   notes: string
+  internalNotes?: string
   tenantId: number
   deletedAt?: string | null
 }
@@ -71,12 +74,13 @@ type FormDraft = {
   items: PLItem[]
   packingNotes: string
   notes: string
+  internalNotes?: string
 }
 
 const EMPTY_FORM: FormDraft = {
   customerId: 0, soRef: '', proposalId: null, fromLocationId: 0, date: today(), branchCode: '',
   deliveryAddress: '', carrier: '', trackingNo: '',
-  status: 'Draft', items: [], packingNotes: '', notes: '',
+  status: 'Draft', items: [], packingNotes: '', notes: '', internalNotes: '',
 }
 
 type Props = {
@@ -220,7 +224,7 @@ export default function PackingListTab({ customers, branches, products, location
       date: l.date, branchCode: l.branchCode, deliveryAddress: l.deliveryAddress,
       carrier: l.carrier, trackingNo: l.trackingNo, status: l.status,
       items: l.items.map(i => ({ ...i })),
-      packingNotes: l.packingNotes, notes: l.notes,
+      packingNotes: l.packingNotes, notes: l.notes, internalNotes: l.internalNotes ?? '',
     })
     fe.reset()
     setFullPage(false)
@@ -326,15 +330,6 @@ export default function PackingListTab({ customers, branches, products, location
     }
   }
 
-  const handleRestore = async (l: PLDoc) => {
-    try {
-      await api.patch(`/sales-flow/packing-lists/${l.id}/restore`, {})
-      setLists(prev => prev.filter(x => x.id !== l.id))
-      onSuccess(`${l.plNo} restored`)
-    } catch (e: unknown) {
-      onError(e instanceof Error ? e.message : String(e))
-    }
-  }
 
   const handleStatus = async (l: PLDoc, status: PLStatus) => {
     try {
@@ -396,10 +391,7 @@ export default function PackingListTab({ customers, branches, products, location
           <option value="All">All Statuses</option>
           {STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
         </select>
-        <select className="coa-filter-select" value={customerFilter === 'All' ? 'All' : customerFilter} onChange={e => { setCustomer(e.target.value === 'All' ? 'All' : Number(e.target.value)); setPage(1) }}>
-          <option value="All">All Customers</option>
-          {tenantCustomers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
+        <SearchSelect className="coa-filter-select" style={{ minWidth: 200 }} emptyLabel="All Customers" value={customerFilter === 'All' ? '' : customerFilter} onChange={v => { setCustomer(v === '' ? 'All' : Number(v)); setPage(1) }} options={tenantCustomers.map(c => ({ value: c.id, label: c.name, hint: c.code }))}/>
         <button
           className="coa-btn-outline"
           style={{ flexShrink: 0, color: showDeleted ? '#dc2626' : '#64748b', borderColor: showDeleted ? '#fca5a5' : '#e2e8f0', background: showDeleted ? '#fef2f2' : undefined }}
@@ -441,7 +433,7 @@ export default function PackingListTab({ customers, branches, products, location
                 {canWrite && (
                   <ActionsCell>
                     {isDeleted ? (
-                      <RowAction icon={<RotateCcw size={13}/>} label="Restore" tone="success" onClick={() => handleRestore(l)}/>
+                      <span title="Deleted documents cannot be restored" style={{ fontSize: '0.72rem', fontWeight: 600, color: '#94a3b8' }}>Deleted</span>
                     ) : (
                       <>
                         {l.status !== 'Cancelled' && <RowAction icon={<Truck size={13}/>} label="Create delivery voucher" tone="accent" onClick={() => createDeliveryVoucher(l)}/>}
@@ -542,6 +534,7 @@ export default function PackingListTab({ customers, branches, products, location
             {l.notes && (
               <p style={{ marginTop: '0.5rem', fontSize: '0.8rem', color: '#64748b', fontStyle: 'italic' }}>{l.notes}</p>
             )}
+            <InternalNotesView text={l.internalNotes}/>
           </div>
         )
 
@@ -624,6 +617,7 @@ export default function PackingListTab({ customers, branches, products, location
                   onChange={(v) => { setCustQuery(v); if (fe.errors.customerId) fe.clear('customerId') }}
                   onSelect={(opt) => { handleCustomerChange(opt.id as number); fe.clear('customerId') }}
                   selectedId={form.customerId || null}
+                  strict onClear={() => setForm(p => ({ ...p, customerId: 0 }))}
                   placeholder="Type to search customer..."
                   hasError={!!fe.errors.customerId}
                 />
@@ -703,6 +697,7 @@ export default function PackingListTab({ customers, branches, products, location
                       <SearchCombo
                         options={tenantProducts.map(p => ({ id: p.id, primary: p.name, secondary: p.code }))}
                         value={it.productName}
+                        strict
                         onChange={(v) => updateItem(idx, 'productName', v)}
                         onSelect={(opt) => {
                           const match = tenantProducts.find(p => p.id === opt.id)
@@ -741,6 +736,7 @@ export default function PackingListTab({ customers, branches, products, location
                 Internal Notes
                 <textarea maxLength={2000} rows={2} value={form.notes} onChange={e => setForm(p => ({ ...p, notes: e.target.value }))}/>
               </label>
+              <InternalNotesField party="customer" value={form.internalNotes ?? ''} onChange={v => setForm(p => ({ ...p, internalNotes: v }))}/>
             </div>
           </div>
         )

@@ -3638,7 +3638,7 @@ td > .branch-tag:first-child, .branch-meta .branch-tag { margin-left: 0; }
 .ldg-voucher-lines th:nth-child(2), .ldg-voucher-lines th:nth-child(3) { width: 140px; text-align: right; }
 .ldg-voucher-lines th:last-child { width: 32px; }
 .ldg-voucher-lines select, .ldg-voucher-lines input { width: 100%; padding: 0.4rem 0.55rem; border: 1px solid var(--border); border-radius: 7px; font-size: 0.82rem; background: #fff; }
-.ldg-voucher-lines input { text-align: right; }
+.ldg-voucher-lines input[type="number"] { text-align: right; }
 .ldg-voucher-lines tfoot td { border-bottom: 0; padding-top: 0.55rem; }
 .ldg-line-remove { display: inline-flex; padding: 4px; border: 0; border-radius: 5px; background: none; color: #94a3b8; cursor: pointer; }
 .ldg-line-remove:hover { background: #fef2f2; color: #dc2626; }
@@ -12046,3 +12046,58 @@ button.prod-bulk-all:hover { background: #fef2f2; border-color: #fca5a5; color: 
 .billing-howto-acc dt { color: #64748b; }
 .billing-howto-acc dd { margin: 0; color: #0f172a; font-weight: 600; overflow-wrap: anywhere; }
 .billing-howto-note { font-size: 0.8rem; color: #475569; line-height: 1.5; margin: 0 0 0.5rem; }
+
+/* ── Document detail popups: never off-screen, readable on phones ───────────────
+   Footer buttons wrap (right-aligned, a row that doesn't fit used to push "Close" off the left edge);
+   long words / addresses / notes wrap; item tables keep a readable product column and scroll sideways. */
+.coa-modal-footer { flex-wrap: wrap; }
+.coa-modal-body { overflow-wrap: break-word; }
+.coa-modal-body p, .coa-modal-body .coa-table td:first-child { overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .coa-modal-footer { justify-content: stretch; gap: 0.4rem; padding: 0.6rem 0.75rem 0.75rem; }
+  .coa-modal-footer > * { flex: 1 1 calc(50% - 0.4rem); min-width: 0; justify-content: center; }
+  .coa-modal-body .coa-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .coa-modal-body .coa-table-wrap > .coa-table { min-width: 560px; }
+  .coa-modal-body .coa-table-wrap > .coa-table td:first-child,
+  .coa-modal-body .coa-table-wrap > .coa-table th:first-child { min-width: 150px; }
+}
+
+/* Older document layout (deliveries, packing lists, requests, RFQs, GRNs): drawn at A4 width and scaled to fit
+   narrow screens like the A4 sheet (fitPage.ts) — the header, address and barcode keep their places */
+.pdf-desk[data-fit] > .pdf-print-root { width: 794px; max-width: none !important; box-sizing: border-box; zoom: var(--fit, 1); }
+@media (max-width: 640px) { .pdf-desk { padding: 0.75rem 0.5rem 2rem !important; } }
+@media print { .pdf-desk[data-fit] > .pdf-print-root { zoom: 1; width: auto; } }
+/* Its toolbar on phones: the title gets its own row, the buttons share the next */
+@media (max-width: 640px) {
+  .pdf-toolbar { flex-wrap: wrap; gap: 0.5rem !important; padding: 0.6rem 0.75rem !important; }
+  .pdf-toolbar > span { order: -1; flex: 1 1 100% !important; }
+  .pdf-toolbar > button { flex: 1 1 0; justify-content: center; }
+}
+
+/* Older document layout: every section boxed (parties, items, totals, notes, signatures) — screen, print, email */
+.pdf-print-root .pdf-parties { border: 1px solid #94a3b8; border-radius: 6px; padding: 0.75rem 0.9rem; gap: 0 !important; }
+.pdf-print-root .pdf-parties > * + * { border-left: 1px solid #cbd5e1; padding-left: 0.9rem; margin-left: 0.9rem; }
+.pdf-print-root table.pdf-items { border: 1px solid #94a3b8; }
+.pdf-print-root table.pdf-items th, .pdf-print-root table.pdf-items td { border: 1px solid #cbd5e1 !important; vertical-align: top; }
+.pdf-print-root table.pdf-items thead th { border-bottom: 1px solid #94a3b8 !important; }
+.pdf-print-root table.pdf-items thead { display: table-header-group; }
+.pdf-print-root table.pdf-items tr { break-inside: avoid; }
+.pdf-print-root .pdf-totals { border: 1px solid #94a3b8; border-radius: 6px; padding: 0.35rem 0.75rem; }
+.pdf-print-root .pdf-notes { border: 1px solid #cbd5e1; }
+.pdf-print-root .pdf-signs > div { border: 1px solid #cbd5e1; border-radius: 6px; padding: 0 0.75rem 0.5rem; }
+
+/* Printing it (fitPage.ts printPage): only a copy of the page, on an A4 page with no margins — so the browser
+   prints no date / title / address in the margins, and a long document flows onto more pages */
+.pdf-print-copy { display: none; }
+@page pdf-a4 { size: A4 portrait; margin: 0; }
+@media print {
+  body.pdf-printing #root { display: none !important; }
+  body.pdf-printing .pdf-print-copy { display: block; }
+  body.pdf-printing .pdf-print-copy, body.pdf-printing .pdf-print-copy * { visibility: visible; }
+  body.pdf-printing .pdf-print-copy .pdf-print-root {
+    page: pdf-a4; position: static !important; inset: auto !important; width: 210mm !important; max-width: none !important;
+    min-height: 297mm; margin: 0 !important; padding: 12mm 12mm 10mm !important; box-sizing: border-box;
+    box-shadow: none !important; border-radius: 0 !important; zoom: 1 !important;
+  }
+  body.pdf-printing .pdf-print-copy * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

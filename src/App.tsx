@@ -8,7 +8,8 @@ import {
 
 import type { ModuleKey, ModuleManifest, CoaAccount, LedgerEntry, Branch, AppUser, Tenant, Document, DocFolder, DocLinkedModule, Notification, SystemConfig, SalesOrder, Vendor, VendorGroupDef, Customer, CustomerGroupDef, Product, ProductCategory, PurchaseFlowData, SalesFlowData, InventoryData, PosOrder, PosConfig, PosCashSession, PosCounter, ExtensionConfig, Plan, RoleRecord } from './types'
 import { ROLE_PERMISSIONS, can } from './services/rbac'
-import { canDo, LEDGER_TAB_PAGE, GST_TAB_PAGE, INVENTORY_TAB_PAGE, REPORT_TAB_PAGE, WAREHOUSE_TAB_PAGE } from './services/rolePermissions'
+import { setTenantPolicy, getTenantPolicy, type TenantPolicy } from './services/tenantPolicy'
+import { canDo, LEDGER_TAB_PAGE, GST_TAB_PAGE, INVENTORY_TAB_PAGE, REPORT_TAB_PAGE, WAREHOUSE_TAB_PAGE, SALES_TAB_PAGE, PURCHASE_TAB_PAGE } from './services/rolePermissions'
 import { DEFAULT_CONFIG, DEFAULT_VENDOR_GROUPS, DEFAULT_CUSTOMER_GROUPS } from './services/store'
 import { api, apiInFlight, getToken, decodeJwt, onApiChange, clearSessionData, endSession, TOKEN_STORAGE_KEY } from './services/api'
 import { affectedBy, neededOn, ALL_SHARED, type SharedData } from './services/liveRefresh'
@@ -1106,6 +1107,20 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
     }
   }
 
+  // The organisation's access policy (Super Admin): pages / actions it turns off are hidden for everyone —
+  // read on sign-in and when the app comes back to the front (a change applies without signing out)
+  const [policyTick, setPolicyTick] = useState(0)
+  useEffect(() => {
+    let alive = true
+    const load = () => api.get<TenantPolicy>('/tenants/me/policy')
+      .then(p => { if (!alive) return; if (JSON.stringify(p) !== JSON.stringify(getTenantPolicy())) { setTenantPolicy(p); setPolicyTick(t => t + 1) } })
+      .catch(() => { /* older server: no policy */ })
+    void load()
+    const onFocus = () => { if (document.visibilityState === 'visible') void load() }
+    document.addEventListener('visibilitychange', onFocus)
+    return () => { alive = false; document.removeEventListener('visibilitychange', onFocus); setTenantPolicy(null) }
+  }, [activeUser.tenantId, activeUser.id])
+
   // Remember the organisation's settings and branding for the next load (display settings only)
   useEffect(() => {
     if (dataLoading) return
@@ -1224,7 +1239,9 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
     first(INVENTORY_TAB_PAGE, inventoryTab, setInventoryTab)
     first(REPORT_TAB_PAGE, reportTab, setReportTab)
     first(WAREHOUSE_TAB_PAGE, warehouseTab, setWarehouseTab)
-  }, [activeUser.role, userPermissions, ledgerTab, gstTab, inventoryTab, reportTab, warehouseTab])
+    first(SALES_TAB_PAGE, salesTab, setSalesTab)
+    first(PURCHASE_TAB_PAGE, purchaseTab, setPurchaseTab)
+  }, [activeUser.role, userPermissions, ledgerTab, gstTab, inventoryTab, reportTab, warehouseTab, salesTab, purchaseTab, policyTick])
   const effectiveModuleDef = MODULE_REGISTRY.find(m => m.key === effectiveModule) ?? MODULE_REGISTRY[0]
 
   // While POS is open: pick up shifts closed automatically (POS → Config → Shift & cash) or elsewhere

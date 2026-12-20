@@ -18,6 +18,7 @@ import {
   inr, short, day, dayShort, errText, tint, initials, isOpen, closeState,
 } from './crmShared'
 import PhoneInput from '../shared/PhoneInput'
+import SearchSelect from '../shared/SearchSelect'
 
 const TYPE_ICONS: Record<CrmActivityType, ReactNode> = {
   Note: <StickyNote size={13}/>, Call: <Phone size={13}/>, Email: <Mail size={13}/>, Meeting: <Users size={13}/>, Task: <ListTodo size={13}/>,
@@ -574,10 +575,9 @@ export function WonDialog({ deal, contacts, customers, onClose, onDone, onError 
           </div>
           {mode === 'link' ? (
             <label className="coa-label">Customer <span className="req">*</span>
-              <select className={fe.cls('linkId', 'coa-input')} value={linkId} onChange={e => setLinkId(e.target.value ? Number(e.target.value) : '')}>
-                <option value="">Select a customer…</option>
-                {customers.map(c => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}
-              </select>
+              <SearchSelect className={fe.cls('linkId', 'coa-input')} value={linkId} placeholder="Search customer…" ariaLabel="Customer"
+                onChange={v => setLinkId(v === '' ? '' : Number(v))}
+                options={customers.map(c => ({ value: c.id, label: c.name, hint: c.code }))}/>
               <FieldError msg={fe.errors.linkId}/>
               {match && <small className="crm-muted">“{match.name}” already exists, so it is selected.</small>}
             </label>

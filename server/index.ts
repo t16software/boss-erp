@@ -134,10 +134,14 @@ app.use((req, res, next) => {
   return (req.path === '/api/mail/send' || req.path === '/api/whatsapp/send-document' || /^\/api\/whatsapp\/contacts\/\d+\/file$/.test(req.path) || /^\/api\/hrm\/employees\/\d+\/documents$/.test(req.path) || req.path === '/api/documents' || /^\/api\/tenants\/\d+\/config$/.test(req.path) || req.path === '/api/data-file' || req.path === '/api/gst/2b' ? jsonMail : jsonSmall)(req, res, next)
 })
 // API bodies are JSON objects; a bare list / value would break the handlers' field reads (500).
-// The public lead webhook is the one caller allowed to post a list of leads.
+// Routes that take a list: the public lead webhook (several leads), a journal voucher (its lines) and the
+// letter templates (the whole list).
+const LIST_BODY = (req: express.Request) => req.path.startsWith(PUBLIC_LEADS)
+  || (req.method === 'POST' && req.path === '/api/ledger')
+  || (req.method === 'PUT' && req.path === '/api/config/letter-templates')
 app.use((req, res, next) => {
   const b: unknown = req.body
-  if (b !== undefined && (b === null || typeof b !== 'object' || (Array.isArray(b) && !req.path.startsWith(PUBLIC_LEADS)))) {
+  if (b !== undefined && (b === null || typeof b !== 'object' || (Array.isArray(b) && !LIST_BODY(req)))) {
     res.status(400).json({ error: 'The request body must be a JSON object.' }); return
   }
   next()

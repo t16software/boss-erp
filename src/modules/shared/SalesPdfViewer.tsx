@@ -11,6 +11,7 @@
  * CSS @media print (in App.css) hides everything else on the page.
  */
 import { useEffect, useRef, useState } from 'react'
+import { useFitPage, printPage } from '../../services/fitPage'
 import { ArrowLeft, Printer, Mail } from 'lucide-react'
 import EmailDocumentDialog from './EmailDocumentDialog'
 import { usePageAccess, DOC_PAGE } from '../../services/rolePermissions'
@@ -205,7 +206,7 @@ const THR: React.CSSProperties = { ...TH, textAlign: 'right' }
 // ── Invoice / Credit Note items table ─────────────────────────────────────────
 function FinanceItemsTable({ items }: { items: PdfItemData[] }) {
   return (
-    <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: '0.75rem' }}>
+    <table className="pdf-items" style={{ width: '100%', borderCollapse: 'collapse', marginTop: '0.75rem' }}>
       <thead>
         <tr>
           <th style={{ ...TH, width: '3%' }}>#</th>
@@ -241,7 +242,7 @@ function FinanceItemsTable({ items }: { items: PdfItemData[] }) {
 function FinanceTotals({ subtotal, totalDiscount, totalTax, grandTotal, gstType }: { subtotal: number; totalDiscount: number; totalTax: number; grandTotal: number; gstType?: string }) {
   return (
     <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '0.75rem' }}>
-      <div style={{ minWidth: 260, fontSize: '0.83rem' }}>
+      <div className="pdf-totals" style={{ minWidth: 260, fontSize: '0.83rem' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.2rem 0', color: '#475569' }}>
           <span>Subtotal</span><span>{INR(subtotal)}</span>
         </div>
@@ -321,6 +322,9 @@ export default function SalesPdfViewer({ doc, onClose, autoEmail, onEmailed }: P
   const priced = doc.type === 'invoice' || doc.type === 'proforma' || doc.type === 'proposal' || doc.type === 'credit-note'
   const sheet = toInvoiceSheet(doc)
   const pageRef = useRef<HTMLDivElement>(null)
+  // The page is drawn at A4 width and scaled to fit narrow screens (printing / email stay full size)
+  const deskRef = useRef<HTMLDivElement>(null)
+  useFitPage(deskRef)
   const canPage = usePageAccess()
   const canPrint = canPage(DOC_PAGE[doc.type] ?? '', 'print'), canEmail = canPage(DOC_PAGE[doc.type] ?? '', 'email')
   const [emailing, setEmailing] = useState(!!autoEmail && canEmail)
@@ -347,7 +351,7 @@ export default function SalesPdfViewer({ doc, onClose, autoEmail, onEmailed }: P
     if (doc.type === 'invoice') {
       return (
         <>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
+          <div className="pdf-parties" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
             <div>
               <div style={{ fontSize: '0.7rem', color: '#64748b', fontWeight: 700, textTransform: 'uppercase', marginBottom: '0.4rem' }}>Bill To</div>
               <div style={{ fontWeight: 600, fontSize: '0.9rem', color: '#0f172a' }}>{doc.customerName}</div>
@@ -364,7 +368,7 @@ export default function SalesPdfViewer({ doc, onClose, autoEmail, onEmailed }: P
           </div>
           <FinanceItemsTable items={doc.items} />
           <FinanceTotals subtotal={doc.subtotal} totalDiscount={doc.totalDiscount} totalTax={doc.totalTax} grandTotal={doc.grandTotal} gstType={doc.gstType} />
-          {doc.notes && <div style={{ marginTop: '1rem', padding: '0.75rem', background: '#f8fafc', borderRadius: 6, fontSize: '0.8rem', color: '#475569' }}>
+          {doc.notes && <div className="pdf-notes" style={{ marginTop: '1rem', padding: '0.75rem', background: '#f8fafc', borderRadius: 6, fontSize: '0.8rem', color: '#475569' }}>
             <strong style={{ color: '#1e293b' }}>Notes:</strong> {doc.notes}
           </div>}
         </>
@@ -374,7 +378,7 @@ export default function SalesPdfViewer({ doc, onClose, autoEmail, onEmailed }: P
     if (doc.type === 'credit-note') {
       return (
         <>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
+          <div className="pdf-parties" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
             <div>
               <div style={{ fontSize: '0.7rem', color: '#64748b', fontWeight: 700, textTransform: 'uppercase', marginBottom: '0.4rem' }}>Customer</div>
               <div style={{ fontWeight: 600, fontSize: '0.9rem', color: '#0f172a' }}>{doc.customerName}</div>
@@ -387,7 +391,7 @@ export default function SalesPdfViewer({ doc, onClose, autoEmail, onEmailed }: P
           </div>
           <FinanceItemsTable items={doc.items} />
           <FinanceTotals subtotal={doc.subtotal} totalDiscount={doc.totalDiscount} totalTax={doc.totalTax} grandTotal={doc.grandTotal} gstType={doc.gstType} />
-          {doc.notes && <div style={{ marginTop: '1rem', padding: '0.75rem', background: '#f8fafc', borderRadius: 6, fontSize: '0.8rem', color: '#475569' }}>
+          {doc.notes && <div className="pdf-notes" style={{ marginTop: '1rem', padding: '0.75rem', background: '#f8fafc', borderRadius: 6, fontSize: '0.8rem', color: '#475569' }}>
             <strong style={{ color: '#1e293b' }}>Notes:</strong> {doc.notes}
           </div>}
         </>
@@ -397,7 +401,7 @@ export default function SalesPdfViewer({ doc, onClose, autoEmail, onEmailed }: P
     if (doc.type === 'delivery') {
       return (
         <>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
+          <div className="pdf-parties" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
             <div>
               <div style={{ fontSize: '0.7rem', color: '#64748b', fontWeight: 700, textTransform: 'uppercase', marginBottom: '0.4rem' }}>Deliver To</div>
               <div style={{ fontWeight: 600, fontSize: '0.9rem', color: '#0f172a' }}>{doc.customerName}</div>
@@ -407,7 +411,7 @@ export default function SalesPdfViewer({ doc, onClose, autoEmail, onEmailed }: P
               <LabelVal label="Date" value={fmtDate(doc.date)} />
             </div>
           </div>
-          <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: '0.75rem' }}>
+          <table className="pdf-items" style={{ width: '100%', borderCollapse: 'collapse', marginTop: '0.75rem' }}>
             <thead>
               <tr>
                 <th style={{ ...TH, width: '4%' }}>#</th>
@@ -429,10 +433,10 @@ export default function SalesPdfViewer({ doc, onClose, autoEmail, onEmailed }: P
               ))}
             </tbody>
           </table>
-          {doc.notes && <div style={{ marginTop: '1rem', padding: '0.75rem', background: '#f8fafc', borderRadius: 6, fontSize: '0.8rem', color: '#475569' }}>
+          {doc.notes && <div className="pdf-notes" style={{ marginTop: '1rem', padding: '0.75rem', background: '#f8fafc', borderRadius: 6, fontSize: '0.8rem', color: '#475569' }}>
             <strong style={{ color: '#1e293b' }}>Notes:</strong> {doc.notes}
           </div>}
-          <div style={{ marginTop: '2rem', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', fontSize: '0.8rem', color: '#475569' }}>
+          <div className="pdf-signs" style={{ marginTop: '2rem', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', fontSize: '0.8rem', color: '#475569' }}>
             <div><div style={{ borderTop: '1px solid #cbd5e1', paddingTop: '0.4rem', marginTop: '2rem', textAlign: 'center', color: '#94a3b8' }}>Authorized Signature</div></div>
             <div><div style={{ borderTop: '1px solid #cbd5e1', paddingTop: '0.4rem', marginTop: '2rem', textAlign: 'center', color: '#94a3b8' }}>Receiver Signature & Date</div></div>
           </div>
@@ -443,7 +447,7 @@ export default function SalesPdfViewer({ doc, onClose, autoEmail, onEmailed }: P
     if (doc.type === 'proposal') {
       return (
         <>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
+          <div className="pdf-parties" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
             <div>
               <div style={{ fontSize: '0.7rem', color: '#64748b', fontWeight: 700, textTransform: 'uppercase', marginBottom: '0.4rem' }}>Prepared For</div>
               <div style={{ fontWeight: 600, fontSize: '0.9rem', color: '#0f172a' }}>{doc.customerName}</div>
@@ -458,7 +462,7 @@ export default function SalesPdfViewer({ doc, onClose, autoEmail, onEmailed }: P
             {doc.subject}
           </div>}
           {doc.introText && <div style={{ marginBottom: '1rem', fontSize: '0.83rem', color: '#475569', whiteSpace: 'pre-line' }}>{doc.introText}</div>}
-          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <table className="pdf-items" style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead>
               <tr>
                 <th style={{ ...TH, width: '4%' }}>#</th>
@@ -503,7 +507,7 @@ export default function SalesPdfViewer({ doc, onClose, autoEmail, onEmailed }: P
     if (doc.type === 'proforma') {
       return (
         <>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
+          <div className="pdf-parties" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
             <div>
               <div style={{ fontSize: '0.7rem', color: '#64748b', fontWeight: 700, textTransform: 'uppercase', marginBottom: '0.4rem' }}>Bill To</div>
               <div style={{ fontWeight: 600, fontSize: '0.9rem', color: '#0f172a' }}>{doc.customerName}</div>
@@ -520,7 +524,7 @@ export default function SalesPdfViewer({ doc, onClose, autoEmail, onEmailed }: P
           </div>
           <FinanceItemsTable items={doc.items} />
           <FinanceTotals subtotal={doc.subtotal} totalDiscount={doc.totalDiscount} totalTax={doc.totalTax} grandTotal={doc.grandTotal} gstType={doc.gstType} />
-          {doc.notes && <div style={{ marginTop: '1rem', padding: '0.75rem', background: '#f8fafc', borderRadius: 6, fontSize: '0.8rem', color: '#475569' }}>
+          {doc.notes && <div className="pdf-notes" style={{ marginTop: '1rem', padding: '0.75rem', background: '#f8fafc', borderRadius: 6, fontSize: '0.8rem', color: '#475569' }}>
             <strong style={{ color: '#1e293b' }}>Notes:</strong> {doc.notes}
           </div>}
           <div style={{ marginTop: '2rem', padding: '0.75rem', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 6, fontSize: '0.78rem', color: '#92400e', textAlign: 'center' }}>
@@ -533,7 +537,7 @@ export default function SalesPdfViewer({ doc, onClose, autoEmail, onEmailed }: P
     // packing-list
     return (
       <>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
+        <div className="pdf-parties" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
           <div>
             <div style={{ fontSize: '0.7rem', color: '#64748b', fontWeight: 700, textTransform: 'uppercase', marginBottom: '0.4rem' }}>Customer</div>
             <div style={{ fontWeight: 600, fontSize: '0.9rem', color: '#0f172a' }}>{doc.customerName}</div>
@@ -546,7 +550,7 @@ export default function SalesPdfViewer({ doc, onClose, autoEmail, onEmailed }: P
             <LabelVal label="Tracking No." value={doc.trackingNo} />
           </div>
         </div>
-        <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: '0.75rem' }}>
+        <table className="pdf-items" style={{ width: '100%', borderCollapse: 'collapse', marginTop: '0.75rem' }}>
           <thead>
             <tr>
               <th style={{ ...TH, width: '4%' }}>#</th>
@@ -596,7 +600,7 @@ export default function SalesPdfViewer({ doc, onClose, autoEmail, onEmailed }: P
     >
       {/* Toolbar — screen only */}
       <div
-        className="pdf-no-print"
+        className="pdf-no-print pdf-toolbar"
         style={{
           display: 'flex', alignItems: 'center', gap: '0.75rem',
           padding: '0.65rem 1.25rem',
@@ -620,14 +624,14 @@ export default function SalesPdfViewer({ doc, onClose, autoEmail, onEmailed }: P
         {canPrint && <button
           className="coa-btn-primary"
           style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}
-          onClick={() => window.print()}
+          onClick={() => printPage(pageRef.current, `${title} ${doc.docNo}`)}
         >
           <Printer size={14}/> Save PDF
         </button>}
       </div>
 
       {/* Scrollable page area */}
-      <div style={{ flex: 1, overflowY: 'auto', padding: '2rem max(1.5rem, calc(50vw - 430px))' }}>
+      <div ref={deskRef} className="pdf-desk" style={{ flex: 1, overflowY: 'auto', padding: '2rem max(1.5rem, calc(50vw - 430px))' }}>
         <div
           className="pdf-print-root"
           ref={pageRef}

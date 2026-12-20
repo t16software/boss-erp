@@ -7,6 +7,7 @@ import { defaultBranch, canPickBranch, multiBranch } from '../../services/branch
 import { fromMax, clampFrom, clampTo, localToday } from '../../services/dates'
 import { usePageSize, RowsSelect } from '../shared/tableUtils'
 import BranchTag from '../shared/BranchTag'
+import SearchSelect from '../shared/SearchSelect'
 
 type Tab = 'journal' | 'gl' | 'soa'
 type CoaType = 'Asset' | 'Liability' | 'Equity' | 'Income' | 'Expense'
@@ -412,6 +413,7 @@ export default function LedgersPage({
 
   // -- GL: all groups available for filter dropdown ---------------------------
   const allGlGroups = useMemo(() => [...new Set(coaList.map(a => a.group))].sort(), [coaList])
+  const coaOptions = useMemo(() => coaList.filter(a => a.active).map(a => ({ value: a.code, label: a.name, hint: a.code })), [coaList])
 
   // -- GL data: one GlRow per active account matching filters -----------------
   const glData = useMemo((): GlRow[] => {
@@ -543,13 +545,9 @@ export default function LedgersPage({
             <option value="All">All Types</option>
             {COA_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
           </select>
-          <select className="coa-filter-select" value={coaFilter} onChange={e => setCoaFilter(e.target.value)}>
-            <option value="All">All Accounts</option>
-            {usedCodes.map(c => {
-              const a = coaList.find(x => x.code === c)
-              return <option key={c} value={c}>{c}{a ? ` — ${a.name}` : ''}</option>
-            })}
-          </select>
+          <SearchSelect className="coa-filter-select" style={{ minWidth: 200 }} emptyLabel="All Accounts" value={coaFilter === 'All' ? '' : coaFilter}
+            onChange={v => setCoaFilter(v === '' ? 'All' : String(v))}
+            options={usedCodes.map(c => ({ value: c, label: coaList.find(x => x.code === c)?.name ?? c, hint: c }))}/>
           <select className="coa-filter-select" value={branchFilter} onChange={e => setBranchFilter(e.target.value)}>
             <option value="All">All Branches</option>
             {usedBranches.map(b => <option key={b} value={b}>{b}</option>)}
@@ -870,13 +868,9 @@ export default function LedgersPage({
             <option value="All">All Types</option>
             {COA_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
           </select>
-          <select className="coa-filter-select" style={{ flex: '1 1 200px', minWidth: 160 }}
-            value={soaCode} onChange={e => setSoaCode(e.target.value)}>
-            {soaCoaList.length === 0
-              ? <option value="">No accounts found</option>
-              : soaCoaList.map(a => <option key={a.id} value={a.code}>{a.code} — {a.name}</option>)
-            }
-          </select>
+          <SearchSelect className="coa-filter-select" style={{ flex: '1 1 200px', minWidth: 160 }} value={soaCode} ariaLabel="Account"
+            placeholder={soaCoaList.length === 0 ? 'No accounts found' : 'Search account…'}
+            onChange={v => setSoaCode(String(v))} options={soaCoaList.map(a => ({ value: a.code, label: a.name, hint: a.code }))}/>
           <div className="coa-date-range">
             <CalendarDays size={13} style={{ color: '#94a3b8', flexShrink: 0 }}/>
             <input max={fromMax(soaTo)} type="date" className="coa-date-range-input" value={soaFrom} onChange={e => setSoaFrom(clampFrom(e.target.value, soaTo))}/>
@@ -1051,10 +1045,8 @@ export default function LedgersPage({
                   {form.lines.map(l => (
                     <tr key={l.key}>
                       <td>
-                        <select value={l.coaCode} onChange={e => setLine(l.key, { coaCode: e.target.value })}>
-                          <option value="">— Select account —</option>
-                          {coaList.filter(a => a.active).map(a => <option key={a.id} value={a.code}>{a.code} — {a.name}</option>)}
-                        </select>
+                        <SearchSelect className="" value={l.coaCode} placeholder="Search account…" ariaLabel="Account"
+                          onChange={v => setLine(l.key, { coaCode: String(v) })} options={coaOptions}/>
                       </td>
                       <td><input type="number" min="0" step="0.01" value={l.debit} placeholder="0.00"
                         onChange={e => setLine(l.key, { debit: e.target.value, ...(Number(e.target.value) > 0 ? { credit: '' } : {}) })}/></td>

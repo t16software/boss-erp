@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect } from 'react'
 import {
   Plus, Search, Pencil, Trash2, ChevronLeft, ChevronRight,
-  X, Maximize2, Minimize2, ArrowLeft, Printer, Clock, ArrowRight, RotateCcw, CalendarDays,
+  X, Maximize2, Minimize2, ArrowLeft, Printer, Clock, ArrowRight, CalendarDays,
 } from 'lucide-react'
 import { statusOptions, formStatusOptions, isLocked, canDelete, lockedReason } from './salesFlow'
 import { SalesTable, SalesRow, DocCell, DateCell, ItemsCell, AmountCell, StatusCell, ActionsCell, RowAction, EmptyRow, TotalsRow } from './SalesTable'
@@ -19,6 +19,8 @@ import { logActivity, buildDiff, buildSummary } from '../../services/activity-lo
 import { localToday, fromMax, clampFrom, clampTo } from '../../services/dates'
 import { defaultBranch, canPickBranch, multiBranch } from '../../services/branchScope'
 import BranchTag from '../shared/BranchTag'
+import { InternalNotesField, InternalNotesView } from '../shared/InternalNotes'
+import SearchSelect from '../shared/SearchSelect'
 
 type PIStatus = 'Draft' | 'Sent' | 'Converted' | 'Cancelled'
 const PI_STATUSES: PIStatus[] = ['Draft', 'Sent', 'Converted', 'Cancelled']
@@ -49,6 +51,7 @@ export type ProformaDoc = {
   amount: number
   status: PIStatus
   notes: string
+  internalNotes?: string
   proposalId: number | null
   tenantId: number
   taxMode?: 'exclusive' | 'inclusive' | 'exempt'
@@ -93,6 +96,7 @@ type FormDraft = {
   branchCode: string
   status: PIStatus
   notes: string
+  internalNotes?: string
   taxMode: 'exclusive' | 'inclusive' | 'exempt'
   gstType: 'cgst_sgst' | 'igst'
   items: PIItem[]
@@ -100,7 +104,7 @@ type FormDraft = {
 
 const EMPTY_FORM: FormDraft = {
   partyId: 0, date: today(), branchCode: '',
-  status: 'Draft', notes: '', taxMode: 'exclusive',
+  status: 'Draft', notes: '', internalNotes: '', taxMode: 'exclusive',
   gstType: 'cgst_sgst', items: [],
 }
 
@@ -207,6 +211,7 @@ export default function ProformaTab({ customers, branches, products, tenantId, c
       branchCode: d.branchCode,
       status:     d.status,
       notes:      d.notes ?? '',
+      internalNotes: d.internalNotes ?? '',
       taxMode:    d.taxMode ?? 'exclusive',
       gstType:    d.gstType ?? 'cgst_sgst',
       items:      Array.isArray(d.items) ? d.items.map(i => ({ ...i })) : [],
@@ -269,6 +274,7 @@ export default function ProformaTab({ customers, branches, products, tenantId, c
       branchCode:    form.branchCode,
       status,
       notes:         form.notes,
+      internalNotes: form.internalNotes ?? '',
       taxMode:       form.taxMode,
       gstType:       form.gstType,
       items:         filledItems,
@@ -324,13 +330,6 @@ export default function ProformaTab({ customers, branches, products, tenantId, c
     } catch (e: unknown) { onError(e instanceof Error ? e.message : String(e)) }
   }
 
-  const handleRestore = async (d: ProformaDoc) => {
-    try {
-      await api.patch(`/sales-flow/proforma/${d.id}/restore`, {})
-      setDocs(prev => prev.filter(x => x.id !== d.id))
-      onSuccess(`${d.docNo} restored`)
-    } catch (e: unknown) { onError(e instanceof Error ? e.message : String(e)) }
-  }
 
   const handleStatusChange = async (d: ProformaDoc, status: PIStatus) => {
     if (status === 'Sent' && d.status !== 'Sent') {
@@ -413,11 +412,7 @@ export default function ProformaTab({ customers, branches, products, tenantId, c
           <option value="All">All Statuses</option>
           {PI_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
         </select>
-        <select className="coa-filter-select" value={customerFilter === 'All' ? 'All' : customerFilter}
-          onChange={e => { setCustFilter(e.target.value === 'All' ? 'All' : Number(e.target.value)); setPage(1) }}>
-          <option value="All">All Customers</option>
-          {tenantCustomers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
+        <SearchSelect className="coa-filter-select" style={{ minWidth: 200 }} emptyLabel="All Customers" value={customerFilter === 'All' ? '' : customerFilter} onChange={v => { setCustFilter(v === '' ? 'All' : Number(v)); setPage(1) }} options={tenantCustomers.map(c => ({ value: c.id, label: c.name, hint: c.code }))}/>
         <button
           className="coa-btn-outline"
           style={{ flexShrink: 0, color: showDeleted ? '#dc2626' : '#64748b', borderColor: showDeleted ? '#fca5a5' : '#e2e8f0', background: showDeleted ? '#fef2f2' : undefined }}
@@ -462,7 +457,7 @@ export default function ProformaTab({ customers, branches, products, tenantId, c
                 {canWrite && (
                   <ActionsCell>
                     {isDeleted ? (
-                      <RowAction icon={<RotateCcw size={13}/>} label="Restore" tone="success" onClick={() => handleRestore(d)}/>
+                      <span title="Deleted documents cannot be restored" style={{ fontSize: '0.72rem', fontWeight: 600, color: '#94a3b8' }}>Deleted</span>
                     ) : (
                       <>
                         {d.status !== 'Converted' && d.status !== 'Cancelled' && onConvertToInvoice && <RowAction icon={<ArrowRight size={13}/>} label="Convert to invoice" tone="accent" onClick={() => handleConvert(d)}/>}
@@ -567,6 +562,7 @@ export default function ProformaTab({ customers, branches, products, tenantId, c
                 {d.notes}
               </p>
             )}
+            <InternalNotesView text={d.internalNotes}/>
             <div style={{ marginTop: '1rem', padding: '0.6rem 0.75rem', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 6, fontSize: '0.75rem', color: '#92400e' }}>
               This is a Proforma Invoice and not a demand for payment.
             </div>
@@ -640,6 +636,7 @@ export default function ProformaTab({ customers, branches, products, tenantId, c
                   onChange={v => { setCustQuery(v); if (fe.errors.partyId) fe.clear('partyId') }}
                   onSelect={opt => handleCustomerChange(opt.id as number)}
                   selectedId={form.partyId || null}
+                  strict onClear={() => setForm(p => ({ ...p, partyId: 0 }))}
                   placeholder="Type to search customer…"
                   hasError={!!fe.errors.partyId}
                 />
@@ -716,6 +713,7 @@ export default function ProformaTab({ customers, branches, products, tenantId, c
                   <SearchCombo
                     options={tenantProducts.map(p => ({ id: p.id, primary: p.name, secondary: p.code }))}
                     value={it.productName}
+                    strict
                     onChange={v => { updateItem(idx, 'productName', v); if (fe.errors.items) fe.clear('items') }}
                     onSelect={opt => {
                       const match = tenantProducts.find(p => p.id === opt.id)
@@ -758,6 +756,7 @@ export default function ProformaTab({ customers, branches, products, tenantId, c
                 Notes
                 <textarea maxLength={2000} rows={2} value={form.notes} onChange={e => setForm(p => ({ ...p, notes: e.target.value }))}/>
               </label>
+              <InternalNotesField party="customer" value={form.internalNotes ?? ''} onChange={v => setForm(p => ({ ...p, internalNotes: v }))}/>
             </div>
           </div>
         )

@@ -7,6 +7,7 @@
  * Stored as "<page>.<event>" (e.g. "sales.invoice.payment"). Older roles hold "<area>:read|write".
  */
 import { useShellMaybe } from '../contexts/ShellContext'
+import { policyAllows } from './tenantPolicy'
 
 export type EventInfo = { key: string; label: string; hint: string; screen?: boolean }
 export type CatalogPage = { key: string; label: string; events: EventInfo[] }
@@ -198,6 +199,8 @@ const PAGE_LEGACY: Record<string, string[]> = {
 
 /** May this user do `event` on `page`? (Admins always; older roles by their module read / write) */
 export function canDo(role: string | undefined, perms: readonly string[] | undefined, page: string, event = 'view'): boolean {
+  // The organisation's policy (Super Admin) comes first — it limits Admins too
+  if (!policyAllows(page, event)) return false
   if (!role || UNLIMITED.includes(role)) return true
   const list = withSplits(perms ?? [])
   if (list.some(p => PERM_RE.test(p))) return list.includes(`${page}.${event}`)

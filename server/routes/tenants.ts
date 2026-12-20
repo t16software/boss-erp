@@ -10,6 +10,8 @@ import { toCamel, toSnake } from '../lib/transform.js'
 import { ensureTenantDatabase, dropTenantDatabase, syncTenantRow } from '../lib/tenant-db.js'
 import { checkSubdomain, uniqueSubdomain } from '../lib/subdomain.js'
 import { gstinStatus } from '../lib/gst.js'
+import { getPolicy, cleanPolicy, forgetPolicy, EMPTY_POLICY, FLOW_CHAINS, FLOW_RULES, APPROVAL_DOCS } from '../lib/tenantPolicy.js'
+import { CATALOG, EVENT_DEFS } from '../lib/permissionCatalog.js'
 import { parseTenantConfig, importTenantConfig, exportTenantConfig, ConfigImportError } from '../lib/tenantConfig.js'
 
 /**
@@ -473,6 +475,60 @@ router.post('/:id/config', SA, async (req, res, next) => {
     if (err instanceof ConfigImportError) { res.status(400).json({ error: 'The config file could not be imported.', details: [err.message] }); return }
     next(err)
   }
+})
+
+// ── Access policy (Tenant Management → Access & flow; lib/tenantPolicy.ts) ──────────────────────
+
+/** GET /api/tenants/me/policy — the signed-in organisation's policy (the app hides what it turns off) */
+router.get('/me/policy', async (req, res) => {
+  res.json(await getPolicy(req.user!.tenantId))
+})
+
+/** GET /api/tenants/:id/policy — Super Admin: the policy, what can be set, the plan's limits and current usage */
+router.get('/:id/policy', SA, async (req, res, next) => {
+  try {
+    const id = Number(req.params.id)
+    const { rows: [t] } = await pool.query(
+      `SELECT t.access_policy, p.name AS plan_name, p.max_users, p.max_branches, p.max_warehouses, p.max_products, p.max_invoices,
+              p.max_customers, p.max_vendors, p.document_storage_mb
+         FROM tenants t LEFT JOIN plans p ON p.id = t.plan_id WHERE t.id = $1`, [id])
+    if (!t) { res.status(404).json({ error: 'Organisation not found' }); return }
+    const db = poolForTenant(id)
+    const n = (sql: string) => db.query(sql, [id]).then(r => Number(r.rows[0]?.n ?? 0)).catch(() => 0)
+    const [users, branches, warehouses, products, customers, vendors, sInv, pInv, bytes] = await Promise.all([
+      n(`SELECT COUNT(*) n FROM app_users WHERE tenant_id = $1 AND status = 'Active'`), n('SELECT COUNT(*) n FROM branches WHERE tenant_id = $1'),
+      n('SELECT COUNT(*) n FROM warehouses WHERE tenant_id = $1'), n('SELECT COUNT(*) n FROM products WHERE tenant_id = $1 AND deleted_at IS NULL'),
+      n('SELECT COUNT(*) n FROM customers WHERE tenant_id = $1 AND deleted_at IS NULL'), n('SELECT COUNT(*) n FROM vendors WHERE tenant_id = $1 AND deleted_at IS NULL'),
+      n('SELECT COUNT(*) n FROM sales_invoices WHERE tenant_id = $1 AND deleted_at IS NULL'), n('SELECT COUNT(*) n FROM purchase_invoices WHERE tenant_id = $1 AND deleted_at IS NULL'),
+      n('SELECT COALESCE(SUM(bytes), 0) n FROM documents WHERE tenant_id = $1'),
+    ])
+    const lim = (v: unknown) => v === null || v === undefined ? -1 : Number(v)
+    res.json({
+      policy: t.access_policy ? cleanPolicy(t.access_policy) : EMPTY_POLICY,
+      catalog: CATALOG.map(m => ({ key: m.key, label: m.label, group: m.group, pages: m.pages.map(p => ({ key: p.key, label: p.label, events: p.events })) })),
+      events: Object.fromEntries(Object.entries(EVENT_DEFS).map(([k, e]) => [k, e.label])),
+      flow: { chains: FLOW_CHAINS, rules: FLOW_RULES, approval: Object.entries(APPROVAL_DOCS).map(([page, d]) => ({ page, label: d.label })) },
+      plan: {
+        name: t.plan_name ?? null,
+        limits: { users: lim(t.max_users), branches: lim(t.max_branches), warehouses: lim(t.max_warehouses), products: lim(t.max_products),
+                  customers: lim(t.max_customers), vendors: lim(t.max_vendors), invoices: lim(t.max_invoices), storageMb: lim(t.document_storage_mb) },
+      },
+      usage: { users, branches, warehouses, products, customers, vendors, invoices: sInv + pInv, storageMb: Math.round(bytes / 1024 / 1024 * 10) / 10 },
+    })
+  } catch (err) { next(err) }
+})
+
+/** PUT /api/tenants/:id/policy — Super Admin: save the organisation's policy (applies within a few seconds) */
+router.put('/:id/policy', SA, async (req, res, next) => {
+  try {
+    const id = Number(req.params.id)
+    if (id === PLATFORM_TENANT_ID) { res.status(400).json({ error: 'The platform organisation has no access policy.' }); return }
+    const policy = cleanPolicy((req.body as { policy?: unknown })?.policy)
+    const { rowCount } = await pool.query('UPDATE tenants SET access_policy = $2::jsonb WHERE id = $1', [id, JSON.stringify(policy)])
+    if (!rowCount) { res.status(404).json({ error: 'Organisation not found' }); return }
+    forgetPolicy(id)
+    res.json(policy)
+  } catch (err) { next(err) }
 })
 
 /** GET /api/tenants/:id/summary — users, plan and sign-in activity at a glance */

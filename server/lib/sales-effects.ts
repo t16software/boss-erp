@@ -17,7 +17,8 @@
  */
 
 import type { PoolClient } from 'pg'
-import { RuleError, isVoucherOpen, reverseVoucher, sqlDate } from './sales-rules.js'
+import { RuleError, isVoucherOpen, reverseVoucher, sqlDate, todayStr } from './sales-rules.js'
+import { platformDateRules } from './tenantPolicy.js'
 
 // ── Chart of accounts ─────────────────────────────────────────────────────────
 
@@ -169,6 +170,11 @@ export async function assertBooksOpen(client: Pick<PoolClient, 'query'>, tenantI
     what = what.replace(/^([A-Z]+)-\1-/, '$1-')   // voucher SINV-SINV-0019 → document SINV-0019
     throw new RuleError(`Books are locked up to ${lock} — ${what} is dated ${String(date).slice(0, 10)}. Use a later date or change the lock date in Settings.`)
   }
+  // The platform's rules for this organisation (Tenant Management → Access & flow)
+  const platform = await platformDateRules(tenantId)
+  const d = String(date).slice(0, 10)
+  if (platform.lockDate && d <= platform.lockDate) throw new RuleError(`Books are locked up to ${platform.lockDate} for your organisation — ${what} is dated ${d}. Use a later date.`)
+  if (!platform.backDated && d < todayStr()) throw new RuleError(`Back-dated entries are not allowed for your organisation — ${what} is dated ${d}.`)
 }
 
 export async function postVoucher(

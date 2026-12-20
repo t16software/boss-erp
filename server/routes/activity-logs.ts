@@ -28,6 +28,16 @@ const SERVER_DOC: Record<string, string> = {
   'warehouse-aisle': 'warehouse.aisles', 'warehouse-rack': 'warehouse.racks', 'warehouse-bin': 'warehouse.bins',
 }
 const SAME_MOMENT_MS = 15_000
+/** The kind of change of a screen entry ('created', 'updated', 'status_changed' …) or a server one ('Created', 'Edited' …) */
+const kindOf = (action: string) => {
+  const a = action.toLowerCase().replace(/_/g, ' ')
+  if (a.startsWith('creat')) return 'create'
+  if (a.startsWith('delet') || a === 'bulk deleted') return 'delete'
+  if (a.startsWith('restor')) return 'restore'
+  if (a.startsWith('updat') || a.startsWith('edit') || a.startsWith('status') || a === 'payment recorded') return 'edit'
+  return a
+}
+const sameKind = (a: string, b: string) => kindOf(a) === kindOf(b)
 
 /** GET /api/activity-logs?docType=invoice&docId=5 */
 router.get('/', async (req, res) => {
@@ -45,9 +55,11 @@ router.get('/', async (req, res) => {
          LIMIT 300`,
       [req.user!.tenantId, Number(docId), docType, server],
     )
-    // A change the screen also wrote (with its "what changed" notes) shows once: the screen's entry
+    // A change the screen also wrote (with its "what changed" notes) shows once: the screen's entry. Only the same
+    // kind of change counts — a restore right after a delete is its own entry, never hidden behind the delete.
     const app = rows.filter(r => r.source !== 'server')
     const list = rows.filter(r => r.source !== 'server' || !app.some(a =>
+      sameKind(String(a.action), String(r.action)) &&
       Math.abs(new Date(a.created_at).getTime() - new Date(r.created_at).getTime()) < SAME_MOMENT_MS))
     res.json(list.slice(0, 200).map(toCamel))
   } catch (e) {

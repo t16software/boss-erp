@@ -1,0 +1,8 @@
+/* Internal notes on documents (InternalNotes.tsx) — amber, with a lock: clearly not the printed notes */
+.inotes-field { display: flex; flex-direction: column; gap: 0.3rem; }
+.inotes-label { display: inline-flex; align-items: center; gap: 5px; font-size: 0.78rem; font-weight: 600; color: #92400e; flex-wrap: wrap; }
+.inotes-label em { font-style: normal; font-weight: 400; color: #b45309; font-size: 0.72rem; }
+.inotes-field textarea { width: 100%; box-sizing: border-box; border: 1px solid #fcd34d; border-radius: 8px; background: #fffbeb; padding: 0.5rem 0.6rem; font: inherit; font-size: 0.85rem; color: #1e293b; resize: vertical; }
+.inotes-field textarea:focus { outline: none; border-color: #f59e0b; box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.18); }
+.inotes-view { margin-top: 0.6rem; padding: 0.55rem 0.75rem; border: 1px dashed #fcd34d; border-radius: 9px; background: #fffbeb; }
+.inotes-view p { margin: 0.2rem 0 0; font-size: 0.82rem; color: #78350f; white-space: pre-line; overflow-wrap: anywhere; }

@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect } from 'react'
-import { Plus, Search, Pencil, Trash2, ChevronLeft, ChevronRight, X, Receipt, Maximize2, Minimize2, ArrowLeft, Printer, Clock, RotateCcw, CalendarDays } from 'lucide-react'
+import { Plus, Search, Pencil, Trash2, ChevronLeft, ChevronRight, X, Receipt, Maximize2, Minimize2, ArrowLeft, Printer, Clock, CalendarDays } from 'lucide-react'
 import { statusOptions, formStatusOptions, isLocked, canDelete, lockedReason } from './salesFlow'
 import { SalesTable, SalesRow, DocCell, DateCell, TextCell, ItemsCell, NumCell, StatusCell, ActionsCell, RowAction, EmptyRow } from './SalesTable'
 import { branchOf } from '../shared/BranchTag'
@@ -15,6 +15,8 @@ import { localToday, fromMax, clampFrom, clampTo } from '../../services/dates'
 import { defaultBranch, canPickBranch, multiBranch } from '../../services/branchScope'
 import { fromSource, lockedTip, LOCKED_FIELDS, type SourcedLine } from './lineSource'
 import BranchTag from '../shared/BranchTag'
+import { InternalNotesField, InternalNotesView } from '../shared/InternalNotes'
+import SearchSelect from '../shared/SearchSelect'
 
 type DVStatus = 'Draft' | 'In Transit' | 'Delivered' | 'Cancelled'
 const DV_STATUSES: DVStatus[] = ['Draft', 'In Transit', 'Delivered', 'Cancelled']
@@ -36,6 +38,7 @@ export type DVDoc = {
   branchCode: string
   deliveryAddress: string
   notes: string
+  internalNotes?: string
   status: DVStatus
   amount: number
   items: DVItem[]
@@ -51,6 +54,7 @@ export type DVSeed = {
   branchCode: string
   deliveryAddress: string
   notes: string
+  internalNotes?: string
   items: DVItem[]
 }
 
@@ -68,11 +72,12 @@ type FormDraft = {
   status: DVStatus
   items: DVItem[]
   notes: string
+  internalNotes?: string
 }
 
 const EMPTY_FORM: FormDraft = {
   customerId: 0, plRef: '', plId: null, date: today(), branchCode: '',
-  deliveryAddress: '', status: 'Draft', items: [], notes: '',
+  deliveryAddress: '', status: 'Draft', items: [], notes: '', internalNotes: '',
 }
 
 function currentUserEmail(): string {
@@ -209,6 +214,7 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
       status:          d.status,
       items:           Array.isArray(d.items) ? d.items.map(i => ({ ...i })) : [],
       notes:           d.notes,
+      internalNotes:   d.internalNotes ?? '',
     })
     fe.reset()
     setFullPage(false)
@@ -247,6 +253,7 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
       deliveryAddress: form.deliveryAddress,
       status:          form.status,
       notes:           form.notes,
+      internalNotes: form.internalNotes ?? '',
       items:           filledItems,
       updatedBy,
       tenantId,
@@ -297,15 +304,6 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
     }
   }
 
-  const handleRestore = async (d: DVDoc) => {
-    try {
-      await api.patch(`/sales-flow/delivery-vouchers/${d.id}/restore`, {})
-      setDocs(prev => prev.filter(x => x.id !== d.id))
-      onSuccess(`${d.dvNo} restored`)
-    } catch (e: unknown) {
-      onError(e instanceof Error ? e.message : String(e))
-    }
-  }
 
   const handleStatusChange = async (d: DVDoc, status: DVStatus) => {
     try {
@@ -363,10 +361,9 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
           <option value="All">All Statuses</option>
           {DV_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
         </select>
-        <select className="coa-filter-select" value={customerFilter === 'All' ? 'All' : customerFilter} onChange={e => setCustFilter(e.target.value === 'All' ? 'All' : Number(e.target.value))}>
-          <option value="All">All Customers</option>
-          {tenantCustomers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
+        <SearchSelect className="coa-filter-select" style={{ minWidth: 200 }} emptyLabel="All Customers" value={customerFilter === 'All' ? '' : customerFilter}
+          onChange={v => setCustFilter(v === '' ? 'All' : Number(v))}
+          options={tenantCustomers.map(c => ({ value: c.id, label: c.name, hint: c.code }))}/>
         <button
           className="coa-btn-outline"
           style={{ flexShrink: 0, color: showDeleted ? '#dc2626' : '#64748b', borderColor: showDeleted ? '#fca5a5' : '#e2e8f0', background: showDeleted ? '#fef2f2' : undefined }}
@@ -409,7 +406,7 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
                 {canWrite && (
                   <ActionsCell>
                     {isDeleted ? (
-                      <RowAction icon={<RotateCcw size={13}/>} label="Restore" tone="success" onClick={() => handleRestore(d)}/>
+                      <span title="Deleted documents cannot be restored" style={{ fontSize: '0.72rem', fontWeight: 600, color: '#94a3b8' }}>Deleted</span>
                     ) : (
                       <>
                         {d.status !== 'Cancelled' && onCreateInvoice && <RowAction icon={<Receipt size={13}/>} label="Create invoice" tone="accent" onClick={() => onCreateInvoice(d)}/>}
@@ -495,6 +492,7 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
             {d.notes && (
               <p style={{ fontSize: '0.8rem', color: '#64748b', fontStyle: 'italic', marginTop: '0.5rem' }}>{d.notes}</p>
             )}
+            <InternalNotesView text={d.internalNotes}/>
           </div>
         )
 
@@ -577,6 +575,7 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
                   onChange={v => { setCustQuery(v); if (fe.errors.customerId) fe.clear('customerId') }}
                   onSelect={opt => { handleCustomerChange(opt.id as number); fe.clear('customerId') }}
                   selectedId={form.customerId || null}
+                  strict onClear={() => setForm(p => ({ ...p, customerId: 0 }))}
                   placeholder="Type to search customer…"
                   hasError={!!fe.errors.customerId}
                 />
@@ -639,6 +638,7 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
                       <SearchCombo
                         options={tenantProducts.map(p => ({ id: p.id, primary: p.name, secondary: p.code }))}
                         value={it.productName}
+                        strict
                         onChange={v => updateItem(idx, 'productName', v)}
                         onSelect={opt => {
                           const match = tenantProducts.find(p => p.id === opt.id)
@@ -668,6 +668,7 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
                 Notes
                 <textarea maxLength={2000} rows={2} value={form.notes} onChange={e => setForm(p => ({ ...p, notes: e.target.value }))}/>
               </label>
+              <InternalNotesField party="customer" value={form.internalNotes ?? ''} onChange={v => setForm(p => ({ ...p, internalNotes: v }))}/>
             </div>
           </div>
         )

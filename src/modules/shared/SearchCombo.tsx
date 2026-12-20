@@ -47,6 +47,17 @@ type Props = {
   disabled?: boolean
   /** Show red error border on the input */
   hasError?: boolean
+  /**
+   * Only values from the list: when the field is left after typing, text that matches an option exactly picks
+   * that option; anything else is cleared (with `onClear`) — so a document can't keep a selection the text no
+   * longer shows (pick a customer, then type more → leave the field → cleared).
+   */
+  strict?: boolean
+  /** Strict: clear the selection (only the id — the text is handled here). Called as soon as typing stops matching
+   *  the chosen option, and again when the field is left with text that matches nothing. */
+  onClear?: () => void
+  /** Accessible name (defaults to the placeholder) */
+  ariaLabel?: string
 }
 
 export default function SearchCombo({
@@ -60,8 +71,24 @@ export default function SearchCombo({
   wrapperStyle,
   disabled,
   hasError,
+  strict = false,
+  onClear,
+  ariaLabel,
 }: Props) {
   const [open, setOpen] = useState(false)
+  // Typed since the last pick? Only then is the text checked on leaving (tabbing through changes nothing)
+  const typed = useRef(false)
+  const pick = (o: ComboOption) => { typed.current = false; onSelect(o); setOpen(false) }
+  const settle = () => {
+    if (!strict || !typed.current) return
+    typed.current = false
+    const t = value.trim().toLowerCase()
+    if (!t) { onClear?.(); return }
+    const exact = options.find(o => o.primary.trim().toLowerCase() === t)
+    if (!exact) { onChange(''); onClear?.(); return }
+    if (selectedId != null && exact.id === selectedId) { if (value !== exact.primary) onChange(exact.primary) }
+    else onSelect(exact)
+  }
   const [dropPos, setDropPos] = useState<{ top: number; left: number; width: number } | null>(null)
   const wrapRef  = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -100,15 +127,37 @@ export default function SearchCombo({
     return () => document.removeEventListener('mousedown', handler)
   }, [])
 
-  // Filter options by the typed query (searches both primary and secondary)
-  const q = value.toLowerCase().trim()
-  const filtered = q
-    ? options.filter(
-        o =>
-          o.primary.toLowerCase().includes(q) ||
-          o.secondary?.toLowerCase().includes(q),
-      )
+  // Filter by the typed words — every word must appear in the name or the code (e.g. "tyre 155" finds "Tyre 155/70")
+  const words = value.toLowerCase().trim().split(/\s+/).filter(Boolean)
+  const all = words.length
+    ? options.filter(o => { const hay = `${o.primary} ${o.secondary ?? ''}`.toLowerCase(); return words.every(w => hay.includes(w)) })
     : options
+  // Long lists: show the first ones; typing narrows them down
+  const LIMIT = 200
+  const filtered = all.slice(0, LIMIT)
+
+  // Keyboard: ↑ ↓ move, Enter picks, Esc closes
+  const [active, setActive] = useState(0)
+  const listRef = useRef<HTMLDivElement>(null)
+  const [seenQuery, setSeenQuery] = useState(value)
+  if (seenQuery !== value) { setSeenQuery(value); setActive(0) }
+  useEffect(() => {
+    if (!open) return
+    listRef.current?.querySelector<HTMLElement>(`[data-i="${active}"]`)?.scrollIntoView({ block: 'nearest' })
+  }, [active, open])
+  const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      if (!open) { openDropdown(); return }
+      setActive(i => e.key === 'ArrowDown' ? Math.min(filtered.length - 1, i + 1) : Math.max(0, i - 1))
+    } else if (e.key === 'Enter') {
+      if (open && filtered[active]) { e.preventDefault(); pick(filtered[active]) }
+      else if (strict && typed.current) { e.preventDefault(); setOpen(false); settle() }   // nothing to pick: drop the text now
+    } else if (e.key === 'Escape') {
+      if (open) { e.stopPropagation(); setOpen(false) }
+      settle()
+    }
+  }
 
   return (
     <div ref={wrapRef} style={{ position: 'relative', ...wrapperStyle }}>
@@ -120,6 +169,10 @@ export default function SearchCombo({
         value={value}
         autoComplete="off"
         disabled={disabled}
+        role="combobox"
+        aria-expanded={open}
+        aria-autocomplete="list"
+        aria-label={ariaLabel ?? placeholder}
         style={{
           width: '100%',
           boxSizing: 'border-box',
@@ -127,12 +180,23 @@ export default function SearchCombo({
         }}
         onFocus={openDropdown}
         onChange={e => {
+          typed.current = true
           onChange(e.target.value)
+          // Strict: the moment the text stops naming the chosen option, the choice is dropped (the text stays while
+          // typing; on leaving it either matches an option exactly or is removed) — a save can't use a stale pick
+          if (strict && selectedId != null && selectedId !== '' && selectedId !== 0) {
+            const sel = options.find(o => o.id === selectedId)
+            if (!sel || sel.primary.trim().toLowerCase() !== e.target.value.trim().toLowerCase()) onClear?.()
+          }
           openDropdown()
         }}
+        onKeyDown={onKeyDown}
+        onBlur={() => { setOpen(false); settle() }}
       />
       {open && !disabled && dropPos && (
         <div
+          ref={listRef}
+          role="listbox"
           style={{
             position: 'fixed',
             top: dropPos.top,
@@ -152,9 +216,13 @@ export default function SearchCombo({
               No matches
             </div>
           ) : (
-            filtered.map(o => (
+            filtered.map((o, i) => (
               <div
                 key={o.id}
+                data-i={i}
+                role="option"
+                aria-selected={i === active}
+                onMouseEnter={() => setActive(i)}
                 style={{
                   padding: '0.45rem 0.75rem',
                   cursor: 'pointer',
@@ -163,13 +231,10 @@ export default function SearchCombo({
                   gap: '0.5rem',
                   alignItems: 'center',
                   borderBottom: '1px solid #f1f5f9',
-                  background: selectedId != null && selectedId === o.id ? '#eff6ff' : undefined,
+                  background: i === active ? '#e0e7ff' : selectedId != null && selectedId === o.id ? '#eff6ff' : undefined,
                 }}
                 onMouseDown={e => e.preventDefault()} // prevent input blur before click fires
-                onClick={() => {
-                  onSelect(o)
-                  setOpen(false)
-                }}
+                onClick={() => pick(o)}
               >
                 {o.secondary && (
                   <span
@@ -192,6 +257,9 @@ export default function SearchCombo({
                 </span>
               </div>
             ))
+          )}
+          {all.length > LIMIT && (
+            <div style={{ padding: '0.4rem 0.75rem', color: '#94a3b8', fontSize: '0.75rem' }}>{all.length - LIMIT} more — type to narrow down</div>
           )}
         </div>
       )}

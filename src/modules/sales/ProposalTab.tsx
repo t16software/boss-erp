@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect } from 'react'
-import { Plus, Search, Pencil, Trash2, ChevronLeft, ChevronRight, X, FileText, Send, CheckCircle, XCircle, Maximize2, Minimize2, ArrowLeft, Package, Printer, Clock, RotateCcw, CalendarDays, Receipt } from 'lucide-react'
+import { Plus, Search, Pencil, Trash2, ChevronLeft, ChevronRight, X, FileText, Send, CheckCircle, XCircle, Maximize2, Minimize2, ArrowLeft, Package, Printer, Clock, CalendarDays, Receipt } from 'lucide-react'
 import { statusOptions, formStatusOptions, isLocked, canDelete, lockedReason } from './salesFlow'
 import { SalesTable, SalesRow, DocCell, DateCell, ItemsCell, AmountCell, StatusCell, ActionsCell, RowAction, EmptyRow, TotalsRow } from './SalesTable'
 import { branchOf } from '../shared/BranchTag'
@@ -16,6 +16,8 @@ import { logActivity, buildDiff, buildSummary } from '../../services/activity-lo
 import { localToday, fromMax, clampFrom, clampTo } from '../../services/dates'
 import { defaultBranch, canPickBranch, multiBranch } from '../../services/branchScope'
 import BranchTag from '../shared/BranchTag'
+import { InternalNotesField, InternalNotesView } from '../shared/InternalNotes'
+import SearchSelect from '../shared/SearchSelect'
 
 const STATUSES: SalesProposalStatus[] = ['Draft', 'Sent', 'Accepted', 'Rejected', 'Cancelled']
 
@@ -50,12 +52,13 @@ type FormDraft = {
   items: SalesProposalItem[]
   terms: string
   notes: string
+  internalNotes?: string
 }
 
 const EMPTY_FORM: FormDraft = {
   customerId: 0, email: '', date: today(), validUntil: in30(),
   branchCode: '', subject: '', introText: '', status: 'Draft',
-  items: [], terms: 'Payment due within 30 days. Prices valid until the validity date above.', notes: '',
+  items: [], terms: 'Payment due within 30 days. Prices valid until the validity date above.', notes: '', internalNotes: '',
 }
 
 type Props = {
@@ -160,7 +163,7 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
       customerId: p.customerId, email: p.email ?? '', date: p.date, validUntil: p.validUntil,
       branchCode: p.branchCode, subject: p.subject ?? '', introText: p.introText ?? '',
       status: p.status, items: Array.isArray(p.items) ? p.items.map(i => ({ ...i, description: lineText(i) })) : [],
-      terms: p.terms ?? '', notes: p.notes ?? '',
+      terms: p.terms ?? '', notes: p.notes ?? '', internalNotes: p.internalNotes ?? '',
     })
     const cust = customers.find(c => c.id === p.customerId)
     setCustQuery(cust?.name ?? '')
@@ -273,15 +276,6 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
     }
   }
 
-  const handleRestore = async (p: SalesProposal) => {
-    try {
-      await api.patch(`/sales-flow/proposals/${p.id}/restore`, {})
-      setProposals(prev => prev.filter(x => x.id !== p.id))
-      onSuccess(`${p.proposalNo} restored`)
-    } catch (e: unknown) {
-      onError(e instanceof Error ? e.message : String(e))
-    }
-  }
 
   const handleStatus = async (p: SalesProposal, status: SalesProposalStatus) => {
     if (status === 'Sent' && p.status !== 'Sent') {
@@ -375,10 +369,7 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
           <option value="All">All Statuses</option>
           {STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
         </select>
-        <select className="coa-filter-select" value={customerFilter === 'All' ? 'All' : customerFilter} onChange={e => { setCustomer(e.target.value === 'All' ? 'All' : Number(e.target.value)); setPage(1) }}>
-          <option value="All">All Customers</option>
-          {tenantCustomers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
+        <SearchSelect className="coa-filter-select" style={{ minWidth: 200 }} emptyLabel="All Customers" value={customerFilter === 'All' ? '' : customerFilter} onChange={v => { setCustomer(v === '' ? 'All' : Number(v)); setPage(1) }} options={tenantCustomers.map(c => ({ value: c.id, label: c.name, hint: c.code }))}/>
         <button
           className="coa-btn-outline"
           style={{ flexShrink: 0, color: showDeleted ? '#dc2626' : '#64748b', borderColor: showDeleted ? '#fca5a5' : '#e2e8f0', background: showDeleted ? '#fef2f2' : undefined }}
@@ -419,7 +410,7 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
                 {canWrite && (
                   <ActionsCell>
                     {isDeleted ? (
-                      <RowAction icon={<RotateCcw size={13}/>} label="Restore" tone="success" onClick={() => handleRestore(p)}/>
+                      <span title="Deleted documents cannot be restored" style={{ fontSize: '0.72rem', fontWeight: 600, color: '#94a3b8' }}>Deleted</span>
                     ) : (
                       <>
                         {onCreatePackingList && <RowAction icon={<Package size={13}/>} label="Create packing list" tone="accent" onClick={() => onCreatePackingList(p)}/>}
@@ -529,6 +520,7 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
             {p.notes && (
               <p style={{ marginTop: '0.5rem', fontSize: '0.8rem', color: '#64748b', fontStyle: 'italic' }}>{p.notes}</p>
             )}
+            <InternalNotesView text={p.internalNotes}/>
           </div>
         )
 
@@ -615,6 +607,7 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
                   onChange={(v) => { setCustQuery(v); if (fe.errors.customerId) fe.clear('customerId') }}
                   onSelect={(opt) => { handleCustomerChange(opt.id as number); fe.clear('customerId') }}
                   selectedId={form.customerId || null}
+                  strict onClear={() => setForm(p => ({ ...p, customerId: 0 }))}
                   placeholder="Type to search customer..."
                   hasError={!!fe.errors.customerId}
                 />
@@ -682,6 +675,7 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
                 <SearchCombo
                   options={tenantProducts.map(p => ({ id: p.id, primary: p.name, secondary: p.code }))}
                   value={it.description}
+                  strict
                   onChange={(v) => { updateItem(idx, 'description', v); if (fe.errors.items) fe.clear('items') }}
                   onSelect={(opt) => {
                     const match = tenantProducts.find(p => p.id === opt.id)
@@ -723,6 +717,7 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
                 Internal Notes
                 <textarea maxLength={2000} rows={2} value={form.notes} onChange={e => setForm(p => ({ ...p, notes: e.target.value }))}/>
               </label>
+              <InternalNotesField party="customer" value={form.internalNotes ?? ''} onChange={v => setForm(p => ({ ...p, internalNotes: v }))}/>
             </div>
           </div>
         )

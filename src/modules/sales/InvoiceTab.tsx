@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect } from 'react'
 import {
   Plus, Search, Pencil, Trash2, ChevronLeft, ChevronRight,
-  X, FileMinus, Maximize2, Minimize2, ArrowLeft, Printer, Clock, RotateCcw, CalendarDays,
+  X, FileMinus, Maximize2, Minimize2, ArrowLeft, Printer, Clock, CalendarDays,
 } from 'lucide-react'
 import { statusOptions, formStatusOptions, isLocked, canDelete, lockedReason, isPastDue } from './salesFlow'
 import type { InvoiceDefaults } from '../settings/InvoiceDefaultsTab'
@@ -20,6 +20,8 @@ import { localToday, fromMax, clampFrom, clampTo } from '../../services/dates'
 import { defaultBranch, canPickBranch, multiBranch } from '../../services/branchScope'
 import { fromSource, lockedTip, LOCKED_TAX_FIELDS, taxLocked, lockedGst, type SourcedLine } from './lineSource'
 import BranchTag from '../shared/BranchTag'
+import { InternalNotesField, InternalNotesView } from '../shared/InternalNotes'
+import SearchSelect from '../shared/SearchSelect'
 
 type InvStatus = 'Draft' | 'Posted' | 'Paid' | 'Cancelled'
 const INV_STATUSES: InvStatus[] = ['Draft', 'Posted', 'Paid', 'Cancelled']
@@ -52,6 +54,7 @@ export type InvoiceDoc = {
   dueDate: string
   status: InvStatus
   notes: string
+  internalNotes?: string
   dvId: number | null
   updatedBy: string
   tenantId: number
@@ -117,6 +120,7 @@ type FormDraft = {
   dueDate: string
   status: InvStatus
   notes: string
+  internalNotes?: string
   billTo: string
   shipTo: string
   taxMode: 'exclusive' | 'inclusive' | 'exempt'
@@ -128,7 +132,7 @@ type FormDraft = {
 
 const EMPTY_FORM: FormDraft = {
   partyId: 0, date: today(), branchCode: '',
-  dueDate: '', status: 'Draft', notes: '',
+  dueDate: '', status: 'Draft', notes: '', internalNotes: '',
   billTo: '', shipTo: '', taxMode: 'exclusive',
   gstType: 'cgst_sgst',
   recurringFrequency: 'none', recurringEndDate: '',
@@ -317,6 +321,7 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
       dueDate:    d.dueDate ?? '',
       status:     d.status,
       notes:      d.notes ?? '',
+      internalNotes: d.internalNotes ?? '',
       billTo:     d.billTo ?? '',
       shipTo:     d.shipTo ?? '',
       taxMode:    (d as InvoiceDoc & { taxMode?: 'exclusive' | 'inclusive' | 'exempt' }).taxMode ?? 'exclusive',
@@ -394,6 +399,7 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
       dueDate:       form.dueDate || null,
       status:        form.status,
       notes:         form.notes,
+      internalNotes: form.internalNotes ?? '',
       billTo:        form.billTo,
       shipTo:        form.shipTo,
       items:         filledItems,
@@ -453,13 +459,6 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
     } catch (e: unknown) { onError(e instanceof Error ? e.message : String(e)) }
   }
 
-  const handleRestore = async (d: InvoiceDoc) => {
-    try {
-      await api.patch(`/sales-flow/invoices/${d.id}/restore`, {})
-      setDocs(prev => prev.filter(x => x.id !== d.id))
-      onSuccess(`${d.docNo} restored`)
-    } catch (e: unknown) { onError(e instanceof Error ? e.message : String(e)) }
-  }
 
   const handleStatusChange = async (d: InvoiceDoc, status: InvStatus) => {
     try {
@@ -515,11 +514,7 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
           <option value="All">All Statuses</option>
           {INV_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
         </select>
-        <select className="coa-filter-select" value={customerFilter === 'All' ? 'All' : customerFilter}
-          onChange={e => { setCustFilter(e.target.value === 'All' ? 'All' : Number(e.target.value)); setPage(1); setIdFilter(null) }}>
-          <option value="All">All Customers</option>
-          {tenantCustomers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
+        <SearchSelect className="coa-filter-select" style={{ minWidth: 200 }} emptyLabel="All Customers" value={customerFilter === 'All' ? '' : customerFilter} onChange={v => { setCustFilter(v === '' ? 'All' : Number(v)); setPage(1); setIdFilter(null) }} options={tenantCustomers.map(c => ({ value: c.id, label: c.name, hint: c.code }))}/>
         <button
           className="coa-btn-outline"
           style={{ flexShrink: 0, color: showDeleted ? '#dc2626' : '#64748b', borderColor: showDeleted ? '#fca5a5' : '#e2e8f0', background: showDeleted ? '#fef2f2' : undefined }}
@@ -592,7 +587,7 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
                 {canWrite && (
                   <ActionsCell>
                     {isDeleted ? (
-                      <RowAction icon={<RotateCcw size={13}/>} label="Restore" tone="success" onClick={() => handleRestore(d)}/>
+                      <span title="Deleted documents cannot be restored" style={{ fontSize: '0.72rem', fontWeight: 600, color: '#94a3b8' }}>Deleted</span>
                     ) : (
                       <>
                         {d.status !== 'Cancelled' && d.status !== 'Draft' && onCreateCreditNote && <RowAction icon={<FileMinus size={13}/>} label="Create credit note" tone="accent" onClick={() => onCreateCreditNote(d)}/>}
@@ -710,6 +705,7 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
                 {d.notes}
               </p>
             )}
+            <InternalNotesView text={d.internalNotes}/>
           </div>
         )
 
@@ -779,6 +775,7 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
                   onChange={v => { setCustQuery(v); if (fe.errors.partyId) fe.clear('partyId') }}
                   onSelect={opt => handleCustomerChange(opt.id as number)}
                   selectedId={form.partyId || null}
+                  strict onClear={() => setForm(p => ({ ...p, partyId: 0 }))}
                   placeholder="Type to search customer…"
                   hasError={!!fe.errors.partyId}
                 />
@@ -889,6 +886,7 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
                   <SearchCombo
                     options={tenantProducts.map(p => ({ id: p.id, primary: p.name, secondary: p.code }))}
                     value={it.productName}
+                    strict
                     onChange={v => { updateItem(idx, 'productName', v); if (fe.errors.items) fe.clear('items') }}
                     onSelect={opt => {
                       const match = tenantProducts.find(p => p.id === opt.id)
@@ -932,6 +930,7 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
                 Notes
                 <textarea maxLength={2000} rows={2} value={form.notes} onChange={e => setForm(p => ({ ...p, notes: e.target.value }))}/>
               </label>
+              <InternalNotesField party="customer" value={form.internalNotes ?? ''} onChange={v => setForm(p => ({ ...p, internalNotes: v }))}/>
             </div>
           </div>
         )

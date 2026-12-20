@@ -208,6 +208,8 @@ export type SalesProposal = {
   grandTotal: number
   terms: string
   notes: string
+  /** For the team only — never printed or sent */
+  internalNotes?: string
   tenantId: number
   deletedAt?: string | null
 }

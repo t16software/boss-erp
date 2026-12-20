@@ -12,6 +12,7 @@
  * Files are stored on disk per organisation — see lib/fileStore.ts
  *   storage/tenants/<tenantId>/documents/<YYYY>/<MM>/<id>-<name>.<ext>
  */
+import { storageLimitMb } from '../middleware/planLimits.js'
 import { Router } from 'express'
 import pool from '../db.js'
 import { authenticate } from '../middleware/auth.js'
@@ -98,6 +99,12 @@ router.post('/', WRITE, async (req, res) => {
   if (!buf.length) throw new RuleError('Choose a file to upload — the file is empty.')
   if (buf.length > MAX_BYTES) throw new RuleError('Files can be up to 5 MB.')
   assertSafeUpload(buf, ext)
+  // Storage allowed for the organisation (its plan, or the Super Admin's override)
+  const limitMb = req.user!.role === 'Super Admin' ? -1 : await storageLimitMb(t)
+  if (limitMb !== -1) {
+    const { rows: [u] } = await pool.query('SELECT COALESCE(SUM(bytes), 0)::bigint AS used FROM documents WHERE tenant_id = $1', [t])
+    if (Number(u.used) + buf.length > limitMb * 1024 * 1024) throw new RuleError(`Document storage is full (${limitMb} MB for your organisation). Remove old files or ask for more storage.`)
+  }
   const folderId = optId(b.folderId)
   if (folderId) {
     const { rows: [f] } = await pool.query('SELECT 1 FROM doc_folders WHERE tenant_id = $1 AND id = $2', [t, folderId])

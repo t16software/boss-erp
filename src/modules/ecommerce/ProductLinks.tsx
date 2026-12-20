@@ -7,6 +7,7 @@ import { Badge, INR, Modal, Pagination, errMsg, fmtDateTime } from '../travel/tr
 import { PlatformMark } from './Channels'
 import { PLATFORMS, type Channel, type Link, type Product } from './ecomTypes'
 import { usePageSize } from '../shared/tableUtils'
+import SearchSelect from '../shared/SearchSelect'
 
 type Props = { channels: Channel[]; channelId: number | null; setChannelId: (id: number | null) => void; canWrite: boolean; onSuccess: (m: string) => void; onError: (m: string) => void; onChanged: () => void }
 
@@ -97,10 +98,8 @@ export default function ProductLinks({ channels, channelId, setChannelId, canWri
                   {l.lastError && <span style={{ fontSize: '0.7rem', color: '#b91c1c' }} title={l.lastError}>⚠ {l.lastError.slice(0, 70)}</span>}</div></div></td>
               <td style={{ minWidth: 200 }}>
                 {canWrite
-                  ? <select className="ec-prod-select" value={l.productId ?? ''} disabled={busy === `l${l.id}`} onChange={e => void setLink(l, { productId: Number(e.target.value) || null })}>
-                      <option value="">— Not linked —</option>
-                      {products.map(p => <option key={p.id} value={p.id}>{p.code} · {p.name}</option>)}
-                    </select>
+                  ? <SearchSelect className="ec-prod-select" value={l.productId ?? ''} disabled={busy === `l${l.id}`} emptyLabel="— Not linked —" ariaLabel="ERP product"
+                      onChange={v => void setLink(l, { productId: Number(v) || null })} options={products.map(p => ({ value: p.id, label: p.name, hint: p.code }))}/>
                   : l.productCode ? <span>{l.productCode} · {l.productName}</span> : <Badge s="Not linked"/>}
               </td>
               <td style={{ textAlign: 'right', fontSize: '0.8rem' }}>{l.productId ? <><b>{Number(l.stockQty ?? 0)}</b> → {l.pushedQty != null ? Number(l.pushedQty) : '—'}{l.pushedAt && <div style={{ fontSize: '0.68rem', color: '#94a3b8' }}>{fmtDateTime(l.pushedAt)}</div>}</> : <span style={{ color: '#cbd5e1' }}>—</span>}</td>
@@ -134,7 +133,8 @@ export default function ProductLinks({ channels, channelId, setChannelId, canWri
         <p className="trv-help" style={{ marginTop: 0 }}>Use this when the store SKU differs from the ERP product code.</p>
         <div className="coa-form-grid" style={{ gridTemplateColumns: '1fr' }}>
           <label>Store SKU <span className="req">*</span><input maxLength={120} className={skuFe.cls('sku')} value={addSku.sku} onChange={e => setAddSku({ ...addSku, sku: e.target.value })} placeholder="SKU exactly as on the store"/><FieldError msg={skuFe.errors.sku}/></label>
-          <label>ERP Product <span className="req">*</span><select className={skuFe.cls('productId')} value={addSku.productId} onChange={e => setAddSku({ ...addSku, productId: e.target.value })}><option value="">Choose…</option>{products.map(p => <option key={p.id} value={p.id}>{p.code} · {p.name}</option>)}</select><FieldError msg={skuFe.errors.productId}/></label>
+          <label>ERP Product <span className="req">*</span><SearchSelect className={skuFe.cls('productId')} value={addSku.productId} placeholder="Search product…" ariaLabel="ERP product"
+            onChange={v => setAddSku({ ...addSku, productId: String(v) })} options={products.map(p => ({ value: p.id, label: p.name, hint: p.code }))}/><FieldError msg={skuFe.errors.productId}/></label>
         </div>
       </Modal>
     )}
@@ -150,8 +150,8 @@ export default function ProductLinks({ channels, channelId, setChannelId, canWri
       </>}>
         <p className="trv-help" style={{ marginTop: 0 }}>Creates the product on {ch.name} with the ERP name, code as SKU, selling price and current stock{ch.settings.stockBuffer ? ` (minus ${ch.settings.stockBuffer} held back)` : ''}. Add photos and details in the store afterwards.</p>
         <div className="coa-form-grid" style={{ gridTemplateColumns: '1fr' }}>
-          <label>ERP Product<select value={publish} onChange={e => setPublish(e.target.value)}><option value="">Choose…</option>
-            {products.filter(p => !linkedIds.has(p.id)).map(p => <option key={p.id} value={p.id}>{p.code} · {p.name} · {INR(p.sellingPrice)} · {Number(p.stockQty)} in stock</option>)}</select></label>
+          <label>ERP Product<SearchSelect className="" value={publish} placeholder="Search product…" ariaLabel="ERP product"
+            onChange={v => setPublish(String(v))} options={products.filter(p => !linkedIds.has(p.id)).map(p => ({ value: p.id, label: p.name, hint: `${p.code} · ${INR(p.sellingPrice)} · ${Number(p.stockQty)} in stock` }))}/></label>
         </div>
       </Modal>
     )}

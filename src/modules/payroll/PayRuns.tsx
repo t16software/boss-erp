@@ -6,6 +6,7 @@ import { Badge, INR, Modal, errMsg, fmtDate } from '../travel/travelUi'
 import { monthLabel, shiftMonth, thisMonth } from '../hrm/hrTypes'
 import { lineAmt, type Adjustments, type Payslip, type Run } from './payTypes'
 import { usePagedRows } from '../shared/tableUtils'
+import SearchSelect from '../shared/SearchSelect'
 
 type Props = { canWrite: boolean; onSuccess: (m: string) => void; onError: (m: string) => void }
 
@@ -195,7 +196,8 @@ function RunDetail({ runId, canWrite, onBack, onSuccess, onError }: { runId: num
       </>}>
         <div className="coa-form-grid" style={{ gridTemplateColumns: '1fr 1fr' }}>
           <label>Payment Date<input type="date" value={pay.date} onChange={e => setPay({ ...pay, date: e.target.value })}/></label>
-          <label>Paid From<select value={pay.accountCode} onChange={e => setPay({ ...pay, accountCode: e.target.value })}>{pay.accounts.length === 0 && <option value="">Bank (created automatically)</option>}{pay.accounts.map(a => <option key={a.code} value={a.code}>{a.code} · {a.name}</option>)}</select></label>
+          <label>Paid From<SearchSelect className="" value={pay.accountCode} emptyLabel={pay.accounts.length === 0 ? 'Bank (created automatically)' : undefined} placeholder="Search account…" ariaLabel="Paid from"
+            onChange={v => setPay({ ...pay, accountCode: String(v) })} options={pay.accounts.map(a => ({ value: a.code, label: a.name, hint: a.code }))}/></label>
         </div>
         <p className="trv-help" style={{ marginTop: 8 }}>Posts Dr Salaries Payable, Cr the bank / cash account. Use the bank file to make the transfers.</p>
       </Modal>

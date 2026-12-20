@@ -10,6 +10,7 @@
  * Call window.print() to trigger browser print dialog.
  */
 import { useEffect, useRef, useState } from 'react'
+import { useFitPage, printPage } from '../../services/fitPage'
 import { ArrowLeft, Printer, Mail } from 'lucide-react'
 import EmailDocumentDialog from './EmailDocumentDialog'
 import { usePageAccess, DOC_PAGE } from '../../services/rolePermissions'
@@ -152,7 +153,7 @@ function StatusBadge({ status }: { status: string }) {
 
 function ItemsTable({ items }: { items: PurchasePdfItem[] }) {
   return (
-    <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: '0.75rem' }}>
+    <table className="pdf-items" style={{ width: '100%', borderCollapse: 'collapse', marginTop: '0.75rem' }}>
       <thead>
         <tr>
           <th style={{ ...TH, width: '3%' }}>#</th>
@@ -189,7 +190,7 @@ function Totals({ subtotal, totalTax, grandTotal, gstType, taxMode }: {
 }) {
   return (
     <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '0.75rem' }}>
-      <div style={{ minWidth: 240, fontSize: '0.83rem' }}>
+      <div className="pdf-totals" style={{ minWidth: 240, fontSize: '0.83rem' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', padding: '0.2rem 0', color: '#475569' }}>
           <span>Subtotal</span><span>{INR(subtotal)}</span>
         </div>
@@ -248,6 +249,9 @@ export default function PurchasePdfViewer({ doc, onClose, autoEmail, onEmailed }
   const tpl = useDocTemplate('purchase')
   const sheet = toInvoiceSheet(doc)
   const pageRef = useRef<HTMLDivElement>(null)
+  // The page is drawn at A4 width and scaled to fit narrow screens (printing / email stay full size)
+  const deskRef = useRef<HTMLDivElement>(null)
+  useFitPage(deskRef)
   const canPage = usePageAccess()
   const canPrint = canPage(DOC_PAGE[doc.type] ?? '', 'print'), canEmail = canPage(DOC_PAGE[doc.type] ?? '', 'email')
   const [emailing, setEmailing] = useState(!!autoEmail && canEmail)
@@ -259,7 +263,7 @@ export default function PurchasePdfViewer({ doc, onClose, autoEmail, onEmailed }
     <div style={{ position: 'fixed', inset: 0, zIndex: 1200, background: '#e2e8f0', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
 
       {/* Toolbar — screen only */}
-      <div className="pdf-no-print" style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.65rem 1.25rem', background: '#fff', borderBottom: '1px solid #e2e8f0', flexShrink: 0, boxShadow: '0 1px 4px rgba(0,0,0,0.06)' }}>
+      <div className="pdf-no-print pdf-toolbar" style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.65rem 1.25rem', background: '#fff', borderBottom: '1px solid #e2e8f0', flexShrink: 0, boxShadow: '0 1px 4px rgba(0,0,0,0.06)' }}>
         <button className="coa-btn-outline" style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }} onClick={onClose}>
           <ArrowLeft size={14}/> Back
         </button>
@@ -269,13 +273,13 @@ export default function PurchasePdfViewer({ doc, onClose, autoEmail, onEmailed }
         {canEmail && <button className="coa-btn-outline" style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }} onClick={() => setEmailing(true)}>
           <Mail size={14}/> Email
         </button>}
-        {canPrint && <button className="coa-btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }} onClick={() => window.print()}>
+        {canPrint && <button className="coa-btn-primary" style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }} onClick={() => printPage(pageRef.current, `${title} ${doc.docNo}`)}>
           <Printer size={14}/> Save PDF
         </button>}
       </div>
 
       {/* Scrollable page area */}
-      <div style={{ flex: 1, overflowY: 'auto', padding: '2rem max(1.5rem, calc(50vw - 430px))' }}>
+      <div ref={deskRef} className="pdf-desk" style={{ flex: 1, overflowY: 'auto', padding: '2rem max(1.5rem, calc(50vw - 430px))' }}>
         <div
           className="pdf-print-root"
           ref={pageRef}
@@ -309,7 +313,7 @@ export default function PurchasePdfViewer({ doc, onClose, autoEmail, onEmailed }
           </div>
 
           {/* Meta */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
+          <div className="pdf-parties" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
             <div>
               <div style={{ fontSize: '0.7rem', color: '#64748b', fontWeight: 700, textTransform: 'uppercase', marginBottom: '0.4rem' }}>{partyLabel}</div>
               <div style={{ fontWeight: 600, fontSize: '0.9rem', color: '#0f172a' }}>
@@ -335,7 +339,7 @@ export default function PurchasePdfViewer({ doc, onClose, autoEmail, onEmailed }
 
           {/* Notes */}
           {doc.notes && (
-            <div style={{ marginTop: '1rem', padding: '0.75rem', background: '#f8fafc', borderRadius: 6, fontSize: '0.8rem', color: '#475569' }}>
+            <div className="pdf-notes" style={{ marginTop: '1rem', padding: '0.75rem', background: '#f8fafc', borderRadius: 6, fontSize: '0.8rem', color: '#475569' }}>
               <strong style={{ color: '#1e293b' }}>Notes:</strong> {doc.notes}
             </div>
           )}

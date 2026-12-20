@@ -14,6 +14,7 @@ import { loadHostBranding } from '../../services/branding'
 import TenantUsersPanel, { type TenantSummary } from './TenantUsersPanel'
 import TenantControlsPanel from './TenantControlsPanel'
 import { TenantConfigPanel } from './TenantConfigFile'
+import TenantAccessPanel from './TenantAccessPanel'
 
 export type ModuleItem = { key: ModuleKey; label: string; category: string; icon?: React.ReactNode }
 
@@ -174,7 +175,7 @@ export default function TenantConfigPage({
   const TABS: { key: Tab; label: string; Icon: React.ElementType }[] = [
     { key: 'overview', label: 'Overview',       Icon: Building2    },
     { key: 'branding', label: 'Branding',        Icon: Tag          },
-    { key: 'modules',  label: 'Modules',         Icon: LayoutGrid   },
+    { key: 'modules',  label: 'Access & flow',   Icon: LayoutGrid   },
     { key: 'users',    label: 'Users',           Icon: Users        },
     { key: 'status',   label: 'Controls',        Icon: ShieldCheck  },
     { key: 'config',   label: 'Config file',     Icon: FileJson     },
@@ -432,7 +433,7 @@ export default function TenantConfigPage({
       )}
 
       {/* ── MODULES ──────────────────────────────────────────────────────── */}
-      {activeTab === 'modules' && (() => {
+      {activeTab === 'modules' && <TenantAccessPanel tenant={tenant} modulesDirty={modulesDirty} onSuccess={onSuccess} onError={onError} modules={(() => {
         const isLocked  = (k: ModuleKey) => lockedModules.includes(k)
         const isChanged = (k: ModuleKey) => overrides[k] !== undefined && overrides[k] !== baseline(k)
         const totalCount   = allModules.length
@@ -455,7 +456,7 @@ export default function TenantConfigPage({
           { key: 'changed', label: 'Changed', count: changedCount },
         ]
         return (
-          <div className="cfg-tab-panel tma">
+          <div className="tma">
             <div className="tma-head">
               <div>
                 <h3 className="cfg-panel-title">Module Access</h3>
@@ -545,7 +546,7 @@ export default function TenantConfigPage({
             </div>
           </div>
         )
-      })()}
+      })()}/>}
       {/* ── USERS ────────────────────────────────────────────────────────── */}
       {activeTab === 'users' && (
         <TenantUsersPanel tenant={tenant} summary={summary} onSummaryChange={loadSummary} onSuccess={onSuccess} onError={onError}/>

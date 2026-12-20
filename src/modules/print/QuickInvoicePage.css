@@ -465,6 +465,10 @@ select.qi-field { cursor: pointer; appearance: none; -webkit-appearance: none; }
    Printing hides the app (#root) and prints only the copy portalled to <body>. */
 .qi-viewer { position: fixed; inset: 0; z-index: 1200; min-height: 0; overflow: hidden; }
 .qi-viewer .qi-desk { overflow: auto; }
+/* Narrow screens: the whole A4 sheet fits the width (fitPage.ts sets --fit); print uses the full-size copy */
+.qi-viewer .qi-desk[data-fit] .qi-sheet { zoom: var(--fit, 1); }
+@media (max-width: 860px) { .qi-viewer .qi-desk { padding: 0.75rem 0.5rem 2rem; } }
+@media print { .qi-viewer .qi-desk[data-fit] .qi-sheet { zoom: 1; } }
 .qi-viewer .qi-items td.qi-strong { font-weight: 700; }
 .qi-print-copy { display: none; }
 @media print {

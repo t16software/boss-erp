@@ -7,6 +7,7 @@
 import type { PoolClient } from 'pg'
 import pool from '../db.js'
 import { RuleError, sqlDate, todayStr } from './sales-rules.js'
+import { platformDateRules } from './tenantPolicy.js'
 
 export type JournalLine = { coaCode: string; debit: number; credit: number; branchCode?: string; narration?: string }
 
@@ -38,6 +39,10 @@ export async function checkPostable(tenantId: number, date: string, lines: Journ
   const lock = cfg[0]?.posting_lock_date ? sqlDate(cfg[0].posting_lock_date) : ''
   if (lock && date <= lock) throw new RuleError(`Books are locked up to ${lock}. Choose a later date.`)
   if (cfg[0]?.back_dated_entries === false && date < todayStr()) throw new RuleError('Back-dated entries are switched off in Settings.')
+  // The platform's rules for this organisation (Tenant Management → Access & flow)
+  const platform = await platformDateRules(tenantId)
+  if (platform.lockDate && date <= platform.lockDate) throw new RuleError(`Books are locked up to ${platform.lockDate} for your organisation. Choose a later date.`)
+  if (!platform.backDated && date < todayStr()) throw new RuleError('Back-dated entries are not allowed for your organisation.')
 }
 
 /** Write the lines under one voucher number (inside the caller's transaction) */

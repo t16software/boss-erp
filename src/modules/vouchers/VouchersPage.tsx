@@ -340,6 +340,7 @@ export default function VouchersPage({ canWrite, coaList, tenantId, companyName,
               options={toOptions(mainOptions)} value={fMainText} selectedId={fMain || null}
               onChange={v => { setFMainText(v); setFMain('') }}
               onSelect={o => { setFMain(String(o.id)); setFMainText(o.primary) }}
+              strict onClear={() => setFMain('')}
               placeholder="Search account…" hasError={!!fe.errors.main}/>
             <FieldError msg={fe.errors.main}/>
           </label>
@@ -367,6 +368,7 @@ export default function VouchersPage({ canWrite, coaList, tenantId, companyName,
                 options={toOptions(lineOptions)} value={l.text} selectedId={l.coaCode || null}
                 onChange={v => setLine(i, { text: v, coaCode: '' })}
                 onSelect={o => setLine(i, { coaCode: String(o.id), text: o.primary })}
+                strict onClear={() => setLine(i, { coaCode: '' })}
                 placeholder="Search account…" inputClassName="po-item-input" wrapperStyle={{ flex: '2 1 200px' }}/>
               {isJournal ? (
                 <>

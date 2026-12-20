@@ -9,6 +9,7 @@
  */
 import type { Request, Response, NextFunction } from 'express'
 import pool, { masterPool } from '../db.js'
+import { getPolicy } from '../lib/tenantPolicy.js'
 
 interface PlanLimits {
   max_users:        number
@@ -32,11 +33,26 @@ async function getTenantPlanLimits(tenantId: number): Promise<PlanLimits> {
     [tenantId]
   )
   const row = rows[0]
-  if (!row || row.max_users === null) {
-    // No plan attached — allow unlimited (fallback for Super Admin tenant or legacy data)
-    return { max_users: -1, max_branches: -1, max_warehouses: -1, max_products: -1, max_invoices: -1, max_customers: -1, max_vendors: -1 }
+  // No plan attached — unlimited (Super Admin tenant or legacy data)
+  const base: PlanLimits = !row || row.max_users === null
+    ? { max_users: -1, max_branches: -1, max_warehouses: -1, max_products: -1, max_invoices: -1, max_customers: -1, max_vendors: -1 }
+    : row
+  // The Super Admin's overrides for this organisation (Tenant Management → Access & flow → Data)
+  const o = (await getPolicy(tenantId)).data.limits
+  return {
+    max_users: o.users ?? base.max_users, max_branches: o.branches ?? base.max_branches, max_warehouses: o.warehouses ?? base.max_warehouses,
+    max_products: o.products ?? base.max_products, max_invoices: o.invoices ?? base.max_invoices,
+    max_customers: o.customers ?? base.max_customers, max_vendors: o.vendors ?? base.max_vendors,
   }
-  return row
+}
+
+/** Document storage allowed (MB, -1 = unlimited): the organisation's override, else its plan's */
+export async function storageLimitMb(tenantId: number): Promise<number> {
+  const o = (await getPolicy(tenantId)).data.limits.storageMb
+  if (o !== undefined) return o
+  const { rows: [r] } = await masterPool.query(`SELECT p.document_storage_mb FROM tenants t LEFT JOIN plans p ON p.id = t.plan_id WHERE t.id = $1`, [tenantId])
+  const v = r?.document_storage_mb
+  return v === null || v === undefined ? -1 : Number(v)
 }
 
 /** Plan maximums for the master-data imports (-1 = unlimited) */

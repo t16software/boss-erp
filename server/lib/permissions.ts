@@ -11,7 +11,9 @@
  * permissions have been saved in the page × event editor (before that they keep their access).
  */
 import type { Request, Response, NextFunction } from 'express'
-import pool from '../db.js'
+import pool, { PLATFORM_TENANT_ID } from '../db.js'
+import { enforcePolicy } from './tenantPolicy.js'
+import { RuleError } from './sales-rules.js'
 import { CATALOG, ALL_PAGES, PAGE_BY_KEY, MODULE_BY_KEY, API_PREFIXES, PAGE_BY_DOCTYPE, EVENT_DEFS, type PageDef, SPLITS_MARK, splitsVersion, splitsAfter } from './permissionCatalog.js'
 
 export const FIXED_ROLES = ['Super Admin', 'Admin', 'Finance Manager', 'Branch Accountant', 'Auditor']
@@ -158,11 +160,23 @@ const refuse = (res: Response, role: string, ev: string, pageLabel: string) => {
  */
 export async function enforceRolePermissions(req: Request, res: Response, next: NextFunction): Promise<void> {
   const user = req.user!
-  if (UNLIMITED_ROLES.includes(user.role)) { next(); return }
   const path = req.originalUrl.split('?')[0]
   // Emailing a document = that page's email event
   const mailPage = path === '/api/mail/send' ? PAGE_BY_DOCTYPE.get(String((req.body as { docType?: unknown })?.docType ?? '')) : undefined
   const page = mailPage ?? pageFor(path)
+  // The organisation's access policy (Super Admin, Tenant Management): a ceiling for everyone in it, Admins too
+  if (user.tenantId !== PLATFORM_TENANT_ID && req.method !== 'OPTIONS') {
+    try {
+      let event = page ? (mailPage ? 'email' : eventOf(req.method, path, page)) : ''
+      if (page && !mailPage && (req.method === 'PUT' || req.method === 'PATCH')) event = (await statusEvent(page, path, req.body)) ?? event
+      const canApprove = page ? await roleMay(user.tenantId, user.role, page.key, 'approve') : true
+      await enforcePolicy(req, page, event, path, pool, () => canApprove)
+    } catch (err) {
+      if (err instanceof RuleError) { res.status(403).json({ error: err.message, code: 'TENANT_POLICY' }); return }
+      next(err); return
+    }
+  }
+  if (UNLIMITED_ROLES.includes(user.role)) { next(); return }
   if (!page) { next(); return }
   try {
     const perms = await rolePermissions(user.tenantId, user.role)
@@ -183,6 +197,17 @@ export async function enforceRolePermissions(req: Request, res: Response, next: 
     markPermitted(req)
     next()
   } catch (err) { next(err) }
+}
+
+/** May this role do the event on the page (for approvals)? Admins always; built-in staff roles by their saved
+ *  permissions, else Finance Manager; custom roles by their permissions */
+async function roleMay(tenantId: number, role: string, pageKey: string, event: string): Promise<boolean> {
+  if (UNLIMITED_ROLES.includes(role)) return true
+  const perms = await rolePermissions(tenantId, role)
+  if (!perms) return role === 'Finance Manager'
+  const { grants, eventBased } = grantsOf(perms)
+  if (!eventBased && FIXED_ROLES.includes(role)) return role === 'Finance Manager'
+  return !!grants.get(pageKey)?.has(event)
 }
 
 const markPermitted = (req: Request) => { (req as Request & { permitted?: boolean }).permitted = true }

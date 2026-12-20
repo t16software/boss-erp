@@ -1002,6 +1002,7 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
                     setMovProductQuery(opt.primary)
                   }}
                   selectedId={movForm.productId || null}
+                  strict onClear={() => setMovForm(f => ({ ...f, productId: 0 }))}
                   placeholder="Type to search product…"
                   hasError={!!movFe.errors.productId}
                 />

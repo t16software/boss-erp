@@ -9,6 +9,7 @@ import { n, isLive, methodLabel, type Asset, type AssetDetail, type Category, ty
 import { multiBranch } from '../../services/branchScope'
 import { usePagedRows } from '../shared/tableUtils'
 import BranchTag from '../shared/BranchTag'
+import SearchSelect from '../shared/SearchSelect'
 
 type Props = { canWrite: boolean; openId: number | null; setOpenId: (id: number | null) => void; onSuccess: (m: string) => void; onError: (m: string) => void }
 type Filter = 'live' | 'maint' | 'gone' | 'all'
@@ -111,9 +112,8 @@ export default function Register({ canWrite, openId, setOpenId, onSuccess, onErr
       <Segmented value={filter} onChange={setFilter} options={[
         { key: 'live', label: 'In use', count: live }, { key: 'maint', label: 'In maintenance', count: rows.filter(a => a.status === 'In Maintenance').length },
         { key: 'gone', label: 'Disposed', count: rows.length - live }, { key: 'all', label: 'All', count: rows.length }]}/>
-      <select value={catFilter} onChange={e => setCatFilter(e.target.value)} className="coa-select" style={{ maxWidth: 200 }}>
-        <option value="">All categories</option>{cats.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-      </select>
+      <SearchSelect className="coa-select" style={{ maxWidth: 200 }} value={catFilter} emptyLabel="All categories"
+        onChange={v => setCatFilter(String(v))} options={cats.map(c => ({ value: c.id, label: c.name }))}/>
       <div className="coa-search" style={{ flex: 1, minWidth: 180, display: 'flex', alignItems: 'center', gap: 6 }}>
         <Search size={14}/><input maxLength={100} value={q} onChange={e => setQ(e.target.value)} placeholder="Code, name, serial, location, custodian…" style={{ flex: 1 }}/>
       </div>
@@ -155,15 +155,15 @@ export default function Register({ canWrite, openId, setOpenId, onSuccess, onErr
         <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
           <label className="coa-form-full" style={{ gridColumn: 'span 2' }}>Asset name <span className="req">*</span><input maxLength={160} className={fe.cls('name')} value={form.name} onChange={e => set({ name: e.target.value })} placeholder="CNC lathe, Dell laptop, Tata Ace…"/><FieldError msg={fe.errors.name}/></label>
           <label>Asset code<input maxLength={30} value={form.assetCode} disabled={!!edit} onChange={e => set({ assetCode: e.target.value.toUpperCase() })} placeholder="Auto (AST0001)"/></label>
-          <label>Category <span className="req">*</span><select className={fe.cls('categoryId')} value={form.categoryId} onChange={e => setForm(pickCategory(form, e.target.value))}>
-            <option value="">Choose…</option>{cats.filter(c => c.active || String(c.id) === form.categoryId).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select><FieldError msg={fe.errors.categoryId}/></label>
+          <label>Category <span className="req">*</span><SearchSelect className={fe.cls('categoryId')} value={form.categoryId} placeholder="Search category…" ariaLabel="Category"
+            onChange={v => setForm(pickCategory(form, String(v)))} options={cats.filter(c => c.active || String(c.id) === form.categoryId).map(c => ({ value: c.id, label: c.name }))}/><FieldError msg={fe.errors.categoryId}/></label>
           <label>Make / model<input maxLength={120} value={form.makeModel} onChange={e => set({ makeModel: e.target.value })}/></label>
           <label>Serial no.<input maxLength={80} value={form.serialNo} onChange={e => set({ serialNo: e.target.value })}/></label>
           {multiBranch() && (<label>Branch<select value={form.branchCode} disabled={!!edit?.branchCode} onChange={e => set({ branchCode: e.target.value })} title={edit?.branchCode ? 'Use Transfer to move it to another branch' : undefined}>
             <option value="">—</option>{lk.branches.map(b => <option key={b.code} value={b.code}>{b.code} · {b.name}</option>)}</select></label>)}
           <label>Location<input maxLength={120} value={form.location} onChange={e => set({ location: e.target.value })} placeholder="Factory floor, 2nd floor…"/></label>
-          <label>Custodian<select value={form.custodianId} onChange={e => set({ custodianId: e.target.value })}>
-            <option value="">—</option>{lk.employees.map(x => <option key={x.id} value={x.id}>{x.name} ({x.empCode})</option>)}</select></label>
+          <label>Custodian<SearchSelect className="" value={form.custodianId} placeholder="Search employee…" ariaLabel="Custodian"
+            onChange={v => set({ custodianId: String(v) })} options={lk.employees.map(x => ({ value: x.id, label: x.name, hint: x.empCode }))}/></label>
 
           <label>Vendor<input maxLength={160} value={form.vendorName} onChange={e => set({ vendorName: e.target.value })}/></label>
           <label>Invoice no.<input maxLength={60} value={form.invoiceNo} onChange={e => set({ invoiceNo: e.target.value })}/></label>
@@ -190,9 +190,8 @@ export default function Register({ canWrite, openId, setOpenId, onSuccess, onErr
               <label>…charged up to<input className={fe.cls('openingUpto')} type="date" value={form.openingUpto} min={form.inUseDate} onChange={e => set({ openingUpto: e.target.value })}/><FieldError msg={fe.errors.openingUpto}/></label>
               <span/>
             </>) : (
-              <label style={{ gridColumn: 'span 2' }}>Paid from (posts the purchase voucher)<select value={form.paidFrom} onChange={e => set({ paidFrom: e.target.value })}>
-                <option value="">Don't post — I'll record the purchase myself</option>
-                {lk.moneyAccounts.map(a => <option key={a.code} value={a.code}>{a.code} · {a.name}</option>)}</select></label>
+              <label style={{ gridColumn: 'span 2' }}>Paid from (posts the purchase voucher)<SearchSelect className="" value={form.paidFrom} emptyLabel="Don't post — I'll record the purchase myself" ariaLabel="Paid from"
+                onChange={v => set({ paidFrom: String(v) })} options={lk.moneyAccounts.map(a => ({ value: a.code, label: a.name, hint: a.code }))}/></label>
             )}
           </>)}
           <label className="coa-form-full" style={{ gridColumn: '1 / -1' }}>Notes<input maxLength={1000} value={form.notes} onChange={e => set({ notes: e.target.value })}/></label>
@@ -323,7 +322,8 @@ function TransferModal({ a, lk, onClose, onDone, onError }: { a: AssetDetail; lk
         <label>Date<input type="date" value={f.date} max={today()} onChange={e => setF({ ...f, date: e.target.value })}/></label>
         {multiBranch() && (<label>To branch<select value={f.toBranch} onChange={e => setF({ ...f, toBranch: e.target.value })}><option value="">—</option>{lk.branches.map(b => <option key={b.code} value={b.code}>{b.code} · {b.name}</option>)}</select></label>)}
         <label>To location<input maxLength={120} value={f.toLocation} onChange={e => setF({ ...f, toLocation: e.target.value })}/></label>
-        <label>New custodian<select value={f.toCustodianId} onChange={e => setF({ ...f, toCustodianId: e.target.value })}><option value="">—</option>{lk.employees.map(x => <option key={x.id} value={x.id}>{x.name} ({x.empCode})</option>)}</select></label>
+        <label>New custodian<SearchSelect className="" value={f.toCustodianId} placeholder="Search employee…" ariaLabel="New custodian"
+          onChange={v => setF({ ...f, toCustodianId: String(v) })} options={lk.employees.map(x => ({ value: x.id, label: x.name, hint: x.empCode }))}/></label>
         <label className="coa-form-full">Reason<input maxLength={300} value={f.reason} onChange={e => setF({ ...f, reason: e.target.value })}/></label>
       </div>
     </Modal>
@@ -356,7 +356,8 @@ function DisposeModal({ a, lk, onClose, onDone, onError }: { a: AssetDetail; lk:
         <label className="trv-check coa-form-full"><input type="checkbox" checked={f.writeOff} onChange={e => setF({ ...f, writeOff: e.target.checked })}/> Write off (scrapped, lost or stolen — no money received)</label>
         <label>Date<input className={fe.cls('date')} type="date" value={f.date} min={a.depreciatedUpto ?? a.purchaseDate} max={today()} onChange={e => setF({ ...f, date: e.target.value })}/><FieldError msg={fe.errors.date}/></label>
         {!f.writeOff && <label>Sale amount (₹)<input className={fe.cls('amount')} type="number" min={0} value={f.amount} onChange={e => setF({ ...f, amount: e.target.value })}/><FieldError msg={fe.errors.amount}/></label>}
-        {!f.writeOff && <label className="coa-form-full">Received in<select className={fe.cls('receivedIn')} value={f.receivedIn} onChange={e => setF({ ...f, receivedIn: e.target.value })}><option value="">Choose…</option>{lk.moneyAccounts.map(x => <option key={x.code} value={x.code}>{x.code} · {x.name}</option>)}</select><FieldError msg={fe.errors.receivedIn}/></label>}
+        {!f.writeOff && <label className="coa-form-full">Received in<SearchSelect className={fe.cls('receivedIn')} value={f.receivedIn} placeholder="Search account…" ariaLabel="Received in"
+          onChange={v => setF({ ...f, receivedIn: String(v) })} options={lk.moneyAccounts.map(x => ({ value: x.code, label: x.name, hint: x.code }))}/><FieldError msg={fe.errors.receivedIn}/></label>}
         <label className="coa-form-full">Notes<input maxLength={1000} value={f.notes} onChange={e => setF({ ...f, notes: e.target.value })} placeholder="Buyer, reason…"/></label>
       </div>
       {pv && (

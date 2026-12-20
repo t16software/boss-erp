@@ -6,6 +6,7 @@ import { useFieldErrors, FieldError, type FieldErrorMap } from '../shared/fieldE
 import { Badge, CodeCell, Modal, Pagination, Segmented, errMsg, fmtDate } from '../travel/travelUi'
 import type { Balance, Employee, Leave, LeaveType } from './hrTypes'
 import { usePageSize } from '../shared/tableUtils'
+import SearchSelect from '../shared/SearchSelect'
 
 type Props = { employees: Employee[]; canWrite: boolean; onChanged?: () => void; onSuccess: (m: string) => void; onError: (m: string) => void }
 type Filter = 'Pending' | 'Approved' | 'all'
@@ -104,7 +105,8 @@ export function LeaveForm({ types, balances, value, onChange, showEmployee, empl
   const bal = balances?.find(b => b.leaveTypeId === Number(value.leaveTypeId))
   return (<>
     <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
-      {showEmployee && <label className="coa-form-full">Employee <span className="req">*</span><select className={cls('employeeId')} value={value.employeeId} onChange={e => onChange({ ...value, employeeId: e.target.value })}><option value="">Choose…</option>{(employees ?? []).filter(e => e.status !== 'Exited').map(e => <option key={e.id} value={e.id}>{e.name} · {e.empCode}</option>)}</select><FieldError msg={errors.employeeId}/></label>}
+      {showEmployee && <label className="coa-form-full">Employee <span className="req">*</span><SearchSelect className={cls('employeeId')} value={value.employeeId} placeholder="Search employee…" ariaLabel="Employee"
+        onChange={v => onChange({ ...value, employeeId: String(v) })} options={(employees ?? []).filter(e => e.status !== 'Exited').map(e => ({ value: e.id, label: e.name, hint: e.empCode }))}/><FieldError msg={errors.employeeId}/></label>}
       <label className="coa-form-full">Leave Type <span className="req">*</span><select className={cls('leaveTypeId')} value={value.leaveTypeId} onChange={e => onChange({ ...value, leaveTypeId: e.target.value })}>{types.filter(t => t.active).map(t => <option key={t.id} value={t.id}>{t.name}{t.paid ? '' : ' (unpaid)'}</option>)}</select><FieldError msg={errors.leaveTypeId}/></label>
       <label>From <span className="req">*</span><input className={cls('fromDate')} type="date" value={value.fromDate} onChange={e => onChange({ ...value, fromDate: e.target.value, toDate: value.toDate < e.target.value ? e.target.value : value.toDate })}/><FieldError msg={errors.fromDate}/></label>
       <label>To <span className="req">*</span><input className={cls('toDate')} type="date" value={value.toDate} min={value.fromDate} disabled={value.halfDay} onChange={e => onChange({ ...value, toDate: e.target.value })}/><FieldError msg={errors.toDate}/></label>

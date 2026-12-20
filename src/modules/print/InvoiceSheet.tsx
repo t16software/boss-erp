@@ -11,6 +11,7 @@ import { api } from '../../services/api'
 import { loadTemplateData, templateFor, clearTemplateCache, peekTemplate, appPrimary, FONT_STACK, fontScale, type TemplateConfig } from '../../services/docTemplates'
 import EmailDocumentDialog from '../shared/EmailDocumentDialog'
 import { documentHtml } from '../../services/mailDoc'
+import { useFitPage } from '../../services/fitPage'
 import './QuickInvoicePage.css'
 import { Watermark } from '../shared/DocTemplateParts'
 import { usePageAccess, DOC_PAGE } from '../../services/rolePermissions'
@@ -355,6 +356,8 @@ export function InvoiceSheetViewer({ data, onClose, toolbarTitle, kind = 'sales'
 }) {
   const branding = useInvoiceBranding(kind)
   const deskRef = useRef<HTMLElement>(null)
+  // Phones / narrow windows: the A4 sheet is scaled to the screen width (printing stays full A4)
+  useFitPage(deskRef)
   // Roles & Permissions: Print / Email only when the role has those events on this document's page
   const canPage = usePageAccess()
   const page = DOC_PAGE[docType ?? '']

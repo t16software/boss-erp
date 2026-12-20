@@ -6,6 +6,7 @@ import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import { Badge, Modal, errMsg } from '../travel/travelUi'
 import { n, methodLabel, type Category, type Lookups } from './assetTypes'
 import { usePagedRows } from '../shared/tableUtils'
+import SearchSelect from '../shared/SearchSelect'
 
 type Props = { canWrite: boolean; onSuccess: (m: string) => void; onError: (m: string) => void }
 const blank = { name: '', method: 'SLM', usefulLifeMonths: '60', wdvRatePct: '', salvagePct: '5', assetCoaCode: '', active: true }
@@ -78,8 +79,8 @@ export default function Categories({ canWrite, onSuccess, onError }: Props) {
           <label>Useful life (months)<input className={fe.cls('usefulLifeMonths')} type="number" min={0} value={form.usefulLifeMonths} onChange={e => setForm({ ...form, usefulLifeMonths: e.target.value })}/><FieldError msg={fe.errors.usefulLifeMonths}/></label>
           <label>WDV rate (% a year)<input className={fe.cls('wdvRatePct')} type="number" min={0} max={100} step="0.01" value={form.wdvRatePct} onChange={e => setForm({ ...form, wdvRatePct: e.target.value })}/><FieldError msg={fe.errors.wdvRatePct}/></label>
           <label>Salvage (% of cost)<input className={fe.cls('salvagePct')} type="number" min={0} max={100} value={form.salvagePct} onChange={e => setForm({ ...form, salvagePct: e.target.value })}/><FieldError msg={fe.errors.salvagePct}/></label>
-          <label className="coa-form-full">Ledger account<select value={form.assetCoaCode} onChange={e => setForm({ ...form, assetCoaCode: e.target.value })}>
-            <option value="">Other Fixed Assets (created automatically)</option>{accounts.map(a => <option key={a.code} value={a.code}>{a.code} · {a.name}</option>)}</select></label>
+          <label className="coa-form-full">Ledger account<SearchSelect className="" value={form.assetCoaCode} emptyLabel="Other Fixed Assets (created automatically)" ariaLabel="Ledger account"
+            onChange={v => setForm({ ...form, assetCoaCode: String(v) })} options={accounts.map(a => ({ value: a.code, label: a.name, hint: a.code }))}/></label>
           <label>Status<select value={form.active ? 'Active' : 'Inactive'} onChange={e => setForm({ ...form, active: e.target.value === 'Active' })}><option>Active</option><option>Inactive</option></select></label>
         </div>
       </Modal>

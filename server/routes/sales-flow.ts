@@ -27,6 +27,8 @@ import {
   postSalesReturn, reverseSalesReturn, stockedProducts,
   assertWithinCreditLimit,
 } from '../lib/sales-effects.js'
+import { limitInvoices } from '../middleware/planLimits.js'
+import { keepInternalNotes } from '../lib/internalNotes.js'
 import {
   RuleError, assertTransition, nextDocNo, reverseVoucher, isVoucherOpen,
   sqlDate, todayStr, assertDate, termsToDays, addDays, computeTotals,
@@ -38,6 +40,9 @@ const jsonList = (s: string): unknown[] => { try { const v: unknown = JSON.parse
 
 const router = Router()
 router.use(authenticate)
+// Internal notes (team only — never on the PDF / email): kept whichever route saves the document
+for (const [path, table] of [['/proposals', 'proposals'], ['/proforma', 'proforma_invoices'], ['/packing-lists', 'packing_lists'],
+  ['/delivery-vouchers', 'delivery_vouchers'], ['/invoices', 'sales_invoices'], ['/credit-notes', 'credit_notes']] as const) router.use(path, keepInternalNotes(table))
 
 // ── Generic routes (no side effects) ─────────────────────────────────────────
 
@@ -77,6 +82,7 @@ router.post('/proposals', salesDiscountGuard('proposals'))
 router.put('/proposals/:id', salesDiscountGuard('proposals'))
 router.post('/proforma', salesDiscountGuard('proforma_invoices'))
 router.put('/proforma/:id', salesDiscountGuard('proforma_invoices'))
+router.post('/invoices', limitInvoices())   // the plan's (or the organisation's) invoice limit
 router.post('/invoices', salesDiscountGuard('sales_invoices'))
 router.put('/invoices/:id', salesDiscountGuard('sales_invoices'))
 
@@ -87,7 +93,7 @@ router.use('/proforma',         crudRouter({ table: 'proforma_invoices', preCrea
 // ── Delivery Vouchers (custom — triggers stock movement on "Delivered") ───────
 
 const DV_COLS = `id, tenant_id, dv_no, date, pl_id, customer_id, branch_code,
-                 delivery_address, notes, status, items, updated_by, deleted_at, created_at`
+                 delivery_address, notes, internal_notes, status, items, updated_by, deleted_at, created_at`
 
 async function fetchDv(tenantId: number, id: number) {
   const { rows } = await pool.query(
@@ -444,7 +450,7 @@ router.get('/delivery-vouchers/:id/invoice-seed', async (req: Request, res: Resp
 
 const SINV_COLS = `id, tenant_id, sinv_no AS doc_no, date, due_date, dv_id,
                    customer_id AS party_id, branch_code,
-                   subtotal, total_discount, total_tax, grand_total AS amount, notes,
+                   subtotal, total_discount, total_tax, grand_total AS amount, notes, internal_notes,
                    status, items, bill_to, ship_to, updated_by, tax_mode, gst_type,
                    recurring_frequency, recurring_end_date, pos_order_id, deleted_at, created_at`
 
@@ -754,7 +760,7 @@ router.patch('/invoices/:id/restore', async (req: Request, res: Response, next) 
 // ── Credit Notes (custom — ledger while Issued/Settled, reversal on "Cancelled") ──
 
 const CN_COLS = `id, tenant_id, cn_no AS doc_no, date, sinv_id, customer_id, branch_code,
-                 reason, amount, subtotal, notes, status, items,
+                 reason, amount, subtotal, notes, internal_notes, status, items,
                  total_discount, total_tax, gst_type, restock, updated_by, deleted_at, created_at`
 
 async function fetchCn(tenantId: number, id: number) {

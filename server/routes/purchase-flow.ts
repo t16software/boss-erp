@@ -25,6 +25,8 @@ import {
   postDebitNoteLedger, postDebitNoteRefund, reverseDebitNoteRefund,
 } from '../lib/purchase-effects.js'
 import { stockedProducts } from '../lib/sales-effects.js'
+import { limitInvoices } from '../middleware/planLimits.js'
+import { keepInternalNotes } from '../lib/internalNotes.js'
 import {
   RuleError, assertTransition, nextDocNo, reverseVoucher, isVoucherOpen,
   sqlDate, todayStr, assertDate, termsToDays, addDays, computeTotals,
@@ -32,6 +34,9 @@ import {
 
 const router = Router()
 router.use(authenticate)
+// Internal notes (team only — never on the PDF / email): kept whichever route saves the document
+for (const [path, table] of [['/requests', 'purchase_requests'], ['/quotations', 'purchase_quotations'], ['/orders', 'purchase_flow_orders'],
+  ['/grns', 'grns'], ['/invoices', 'purchase_invoices'], ['/debit-notes', 'debit_notes']] as const) router.use(path, keepInternalNotes(table))
 
 router.use('/requests',    crudRouter({ table: 'purchase_requests',    preCreate: assignDocNo('purchase_requests', 'pr_no', 'docNo', 'PR-'), softDelete: true, orderBy: 'date DESC', searchColumns: ['pr_no'],    columnMap: { pr_no: 'docNo', requested_by: 'requester', branch_code: 'branchCode', total_tax: 'totalTax', grand_total: 'grandTotal', gst_type: 'gstType' } }))
 router.use('/quotations',  crudRouter({ table: 'purchase_quotations',  preCreate: assignDocNo('purchase_quotations', 'pq_no', 'docNo', 'RFQ-'), softDelete: true, orderBy: 'date DESC', searchColumns: ['pq_no'],    columnMap: { pq_no: 'docNo', vendor_id: 'vendorId', branch_code: 'branchCode', total_tax: 'totalTax', grand_total: 'grandTotal', gst_type: 'gstType' } }))
@@ -369,6 +374,7 @@ function docRoutes(path: string, kind: Kind) {
 }
 
 docRoutes('/grns', GRN)
+router.post('/invoices', limitInvoices())   // the plan's (or the organisation's) invoice limit
 docRoutes('/invoices', PINV)
 docRoutes('/debit-notes', DN)
 

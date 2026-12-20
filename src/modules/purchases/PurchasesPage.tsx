@@ -2,8 +2,7 @@
 import {
   Plus, Search, Pencil, Trash2, X, Clock, Printer,
   Maximize2, Minimize2, ArrowLeft,
-  ChevronLeft, ChevronRight, ChevronDown, RotateCcw,
-  Send, ShoppingCart, Truck, Receipt, FileMinus, CalendarDays,
+  ChevronLeft, ChevronRight, ChevronDown, Send, ShoppingCart, Truck, Receipt, FileMinus, CalendarDays,
 } from 'lucide-react'
 import type { Vendor, Branch, Product } from '../../types'
 import { api } from '../../services/api'
@@ -18,6 +17,8 @@ import { useTableSort, applySortFilter, SortTh, usePageSize, RowsSelect } from '
 import BranchTag, { branchOf } from '../shared/BranchTag'
 import { localToday, fromMax, clampFrom, clampTo } from '../../services/dates'
 import { defaultBranch, canPickBranch, multiBranch } from '../../services/branchScope'
+import { InternalNotesField, InternalNotesView } from '../shared/InternalNotes'
+import SearchSelect from '../shared/SearchSelect'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -46,6 +47,7 @@ type PurchaseDoc = {
   /** Debit note: the goods went back to the vendor (stock out); false = price-only note */
   returnStock?: boolean
   notes: string
+  internalNotes?: string
   gstType: 'cgst_sgst' | 'igst'
   taxMode: 'exclusive' | 'inclusive' | 'exempt'
   items: PurchaseItem[]
@@ -78,6 +80,7 @@ type FormDraft = {
   receiver: string
   returnStock: boolean
   notes: string
+  internalNotes?: string
   gstType: 'cgst_sgst' | 'igst'
   taxMode: 'exclusive' | 'inclusive' | 'exempt'
   items: PurchaseItem[]
@@ -277,7 +280,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
       branchCode: defaultBranch(branches),
       status: tab.defaultStatus,
       requester: '', department: '', receiver: '', returnStock: true,
-      notes: '', gstType: 'cgst_sgst', taxMode: 'exclusive', items: [], linkId: 0,
+      notes: '', internalNotes: '', gstType: 'cgst_sgst', taxMode: 'exclusive', items: [], linkId: 0,
     }
   }
 
@@ -375,6 +378,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
       receiver:   '',
       returnStock: true,
       notes:      pr.notes      ?? '',
+      internalNotes: pr.internalNotes ?? '',
       gstType:    pr.gstType    ?? 'cgst_sgst',
       taxMode:    pr.taxMode    ?? 'exclusive',
       items: Array.isArray(pr.items)
@@ -404,6 +408,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
       receiver:   d.receiver   ?? '',
       returnStock: d.returnStock !== false,
       notes:      d.notes      ?? '',
+      internalNotes: d.internalNotes ?? '',
       gstType:    d.gstType    ?? 'cgst_sgst',
       taxMode:    d.taxMode    ?? 'exclusive',
       items:      Array.isArray(d.items) ? d.items.map(i => ({ ...i })) : [],
@@ -476,6 +481,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
         ...(tab.key === 'debit-note' ? { returnStock: form.returnStock } : {}),
         ...(link ? { [link.key]: form.linkId || null } : {}),
         notes:      form.notes,
+        internalNotes: form.internalNotes ?? '',
         gstType:    form.gstType,
         taxMode:    form.taxMode,
         items:      filledItems,
@@ -529,14 +535,6 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
     } catch (e: unknown) { onError(e instanceof Error ? e.message : String(e)) }
   }
 
-  const handleRestore = async (d: PurchaseDoc) => {
-    try {
-      await api.patch(`${tab.endpoint}/${d.id}/restore`, {})
-      void logActivity({ tenantId, docType: DOC_TYPE_MAP[tab.key], docId: d.id, docNo: d.docNo, action: 'updated', notes: 'Restored' })
-      setDocs(prev => prev.filter(x => x.id !== d.id))
-      onSuccess(`${d.docNo} restored`)
-    } catch (e: unknown) { onError(e instanceof Error ? e.message : String(e)) }
-  }
 
   const handleStatusChange = async (d: PurchaseDoc, status: string) => {
     if (status === 'Sent' && d.status !== 'Sent') {
@@ -590,6 +588,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
                 <SearchCombo
                   options={tenantProducts.map(p => ({ id: p.id, primary: p.name, secondary: p.code }))}
                   value={it.productName}
+                  strict
                   onChange={v => { updateItem(idx, 'productName', v); if (fe.errors.items) fe.clear('items') }}
                   onSelect={opt => {
                     const match = tenantProducts.find(p => p.id === opt.id)
@@ -649,6 +648,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
               onChange={v => { setVendorQuery(v); if (fe.errors.vendorId) fe.clear('vendorId') }}
               onSelect={opt => handleVendorChange(opt.id as number)}
               selectedId={form.vendorId || null}
+              strict onClear={() => setForm(p => ({ ...p, vendorId: 0 }))}
               placeholder="Type to search vendor…"
               hasError={!!fe.errors.vendorId}
             />
@@ -747,6 +747,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
           Notes
           <textarea maxLength={2000} rows={2} value={form.notes} onChange={e => setForm(p => ({ ...p, notes: e.target.value }))}/>
         </label>
+        <InternalNotesField party="vendor" value={form.internalNotes ?? ''} onChange={v => setForm(p => ({ ...p, internalNotes: v }))}/>
       </div>
       {itemsForm}
     </div>
@@ -786,11 +787,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
           {tab.statuses.map(s => <option key={s} value={s}>{s}</option>)}
         </select>
         {tab.hasVendor && (
-          <select className="coa-filter-select" value={vendorFilter === 'All' ? 'All' : vendorFilter}
-            onChange={e => { setVendor(e.target.value === 'All' ? 'All' : Number(e.target.value)); setPage(1) }}>
-            <option value="All">All Vendors</option>
-            {activeVendors.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
-          </select>
+          <SearchSelect className="coa-filter-select" style={{ minWidth: 200 }} emptyLabel="All Vendors" value={vendorFilter === 'All' ? '' : vendorFilter} onChange={v => { setVendor(v === '' ? 'All' : Number(v)); setPage(1) }} options={activeVendors.map(v => ({ value: v.id, label: v.name, hint: v.code }))}/>
         )}
         <button
           className="coa-btn-outline"
@@ -889,7 +886,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
                   {canWrite && (
                     <td className="coa-actions" style={{ justifyContent: 'center' }} onClick={e => e.stopPropagation()}>
                       {isDeleted ? (
-                        <button className="coa-btn-edit" style={{ color: '#16a34a' }} onClick={() => handleRestore(d)} title="Restore"><RotateCcw size={13}/></button>
+                        <span title="Deleted documents cannot be restored" style={{ fontSize: '0.72rem', fontWeight: 600, color: '#94a3b8' }}>Deleted</span>
                       ) : (
                         <>
                           <button className="coa-btn-edit" title="Edit" onClick={() => openEdit(d)}><Pencil size={13}/></button>
@@ -1011,6 +1008,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
                 {d.notes}
               </p>
             )}
+            <InternalNotesView text={d.internalNotes}/>
           </div>
         )
 
