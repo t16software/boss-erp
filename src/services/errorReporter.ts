@@ -35,7 +35,7 @@ export function reportError(r: ErrorReport) {
     void fetch(`${BASE}/errors/client`, {
       method: 'POST', keepalive: true,
       headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-      body: JSON.stringify({ ...r, message, url: location.pathname + location.search, release: import.meta.env.VITE_APP_VERSION ?? '' }),
+      body: JSON.stringify({ ...r, message, url: location.pathname + location.search, release: typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '' }),
     }).catch(() => { /* offline — nothing to do */ })
   } catch { /* reporting must never fail the page */ }
 }

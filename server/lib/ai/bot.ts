@@ -244,7 +244,7 @@ async function handoffEmail(db: Q, tenantId: number, s: BotSettings, conv: J, re
     const mail = await loadEmail(tenantId)
     if (!isMailReady(mail)) return
     await makeTransport(mail).sendMail({ from: mailFrom(mail), to: s.handoffEmail, subject: `Chat needs a reply — ${conv.name || conv.phone || 'website visitor'}`,
-      text: `A ${conv.channel} chat was handed over by ${s.botName}.\n\nReason: ${reason}\nVisitor: ${[conv.name, conv.phone, conv.email].filter(Boolean).join(' · ') || 'unknown'}\n\nOpen BOSS ERP → AI Chatbot → Conversations to reply.` })
+      text: `A ${conv.channel} chat was handed over by ${s.botName}.\n\nReason: ${reason}\nVisitor: ${[conv.name, conv.phone, conv.email].filter(Boolean).join(' · ') || 'unknown'}\n\nOpen BOSS Cloud → AI Chatbot → Conversations to reply.` })
   } catch (e) { console.error('[ai] handoff email', (e as Error).message) }
   void db
 }

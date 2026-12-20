@@ -28,7 +28,7 @@ function createTransporter() {
   })
 }
 
-const FROM = process.env.SMTP_FROM ?? 'BOSS ERP <noreply@freerp.app>'
+const FROM = process.env.SMTP_FROM ?? 'BOSS Cloud <noreply@freerp.app>'
 
 /** The platform's own SMTP (.env SMTP_*) for system notifications, or null when it isn't set */
 export function platformMailer(): { transport: nodemailer.Transporter; from: string } | null {
@@ -57,11 +57,11 @@ export async function sendPlatformTestEmail(to: string) {
   const s = platformMailStatus()
   await transporter.sendMail({
     from: FROM, to,
-    subject: 'BOSS ERP — platform email test',
+    subject: 'BOSS Cloud — platform email test',
     html: `
       <div style="font-family:sans-serif;max-width:520px;margin:auto">
         <h2 style="color:#1e1b6e">Platform email works</h2>
-        <p>This test came from your BOSS ERP server. Sign-up welcome emails and password resets will be sent the same way.</p>
+        <p>This test came from your BOSS Cloud server. Sign-up welcome emails and password resets will be sent the same way.</p>
         <table style="font-size:0.9em;color:#374151">
           <tr><td style="padding:2px 12px 2px 0">Server</td><td>${s.host}:${s.port}${s.secure ? ' (TLS)' : ' (STARTTLS)'}</td></tr>
           <tr><td style="padding:2px 12px 2px 0">From</td><td>${FROM.replace(/</g, '&lt;')}</td></tr>
@@ -81,7 +81,7 @@ export async function sendWelcomeEmail(opts: {
 
   const html = `
     <div style="font-family:sans-serif;max-width:480px;margin:0 auto">
-      <h2 style="color:#1e1b6e">Welcome to BOSS ERP, ${adminName}!</h2>
+      <h2 style="color:#1e1b6e">Welcome to BOSS Cloud, ${adminName}!</h2>
       <p>Your organisation <strong>${orgName}</strong> has been created successfully.</p>
       <p>Here are your login credentials:</p>
       <table style="border-collapse:collapse;width:100%;margin:1rem 0">
@@ -97,7 +97,7 @@ export async function sendWelcomeEmail(opts: {
       <p style="color:#6b7280;font-size:0.9em">
         Please log in and change your password from your profile settings.
       </p>
-      <p style="color:#9ca3af;font-size:0.8em">— The BOSS ERP Team</p>
+      <p style="color:#9ca3af;font-size:0.8em">— The BOSS Cloud Team</p>
     </div>
   `
 
@@ -116,7 +116,7 @@ export async function sendWelcomeEmail(opts: {
   await transporter.sendMail({
     from: FROM,
     to,
-    subject: `Welcome to BOSS ERP — your login details for ${orgName}`,
+    subject: `Welcome to BOSS Cloud — your login details for ${orgName}`,
     html,
   })
 }
@@ -130,7 +130,7 @@ export async function sendPasswordResetEmail(opts: {
 
   const html = `
     <div style="font-family:sans-serif;max-width:480px;margin:0 auto">
-      <h2 style="color:#1e1b6e">Password Reset — BOSS ERP</h2>
+      <h2 style="color:#1e1b6e">Password Reset — BOSS Cloud</h2>
       <p>Hi <strong>${name}</strong>,</p>
       <p>Your password has been reset by an administrator. Use the credentials below to log in:</p>
       <table style="border-collapse:collapse;width:100%;margin:1rem 0">
@@ -146,7 +146,7 @@ export async function sendPasswordResetEmail(opts: {
       <p style="color:#6b7280;font-size:0.9em">
         Please log in and change your password from your profile settings.
       </p>
-      <p style="color:#9ca3af;font-size:0.8em">— The BOSS ERP Team</p>
+      <p style="color:#9ca3af;font-size:0.8em">— The BOSS Cloud Team</p>
     </div>
   `
 
@@ -163,7 +163,7 @@ export async function sendPasswordResetEmail(opts: {
   await transporter.sendMail({
     from: FROM,
     to,
-    subject: 'Your BOSS ERP password has been reset',
+    subject: 'Your BOSS Cloud password has been reset',
     html,
   })
 }

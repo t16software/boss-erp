@@ -14,7 +14,7 @@
  * Environment (read on the run that creates them):
  *   SUPERADMIN_EMAIL     default root@freerp.io
  *   SUPERADMIN_PASSWORD  required with NODE_ENV=production (min 10 chars); dev default Admin@123
- *   PLATFORM_ORG_NAME    default BOSS ERP
+ *   PLATFORM_ORG_NAME    default BOSS Cloud
  *   PLATFORM_ORG_CODE    default ACME
  *   PLATFORM_CURRENCY    default INR
  *   PLATFORM_TIMEZONE    default Asia/Kolkata
@@ -43,7 +43,7 @@ export async function up(client: pg.PoolClient) {
   if (platform.length === 0) {
     await client.query(
       `INSERT INTO tenants (id, code, name, currency, timezone, status) VALUES ($1, $2, $3, $4, $5, 'Active')`,
-      [PLATFORM_TENANT_ID, process.env.PLATFORM_ORG_CODE ?? 'ACME', process.env.PLATFORM_ORG_NAME ?? 'BOSS ERP', currency, timezone]
+      [PLATFORM_TENANT_ID, process.env.PLATFORM_ORG_CODE ?? 'ACME', process.env.PLATFORM_ORG_NAME ?? 'BOSS Cloud', currency, timezone]
     )
     await client.query(`SELECT setval('tenants_id_seq', GREATEST((SELECT MAX(id) FROM tenants), 1))`)
 

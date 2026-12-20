@@ -212,7 +212,7 @@ export async function userPermissions(db: Q, tenantId: number, role: string): Pr
   return new Set<string>(rows[0]?.permissions ?? [])
 }
 
-const GUIDE = `BOSS ERP — where things are (sidebar):
+const GUIDE = `BOSS Cloud — where things are (sidebar):
 Dashboard · Sales (quotations, sales orders, deliveries, invoices, credit notes, receipts) · Customers · POS · CRM (leads, deals, capture) ·
 Purchases (orders, goods receipts, purchase invoices, debit notes, payments) · Vendors · Products · Inventory (stock, movements, adjustments, transfers) · Warehouse ·
 Accounts (chart of accounts, ledgers, journals, accounting vouchers) · Documents · GST (returns, reports) · Reports · Settings / Business Control (company, branches, users, roles, email, branding) ·
@@ -228,7 +228,7 @@ export async function assistantReply(db: Q, tenantId: number, user: { name: stri
     defs.push(d)
   }
   const handlers: Record<string, ToolHandler> = Object.fromEntries(defs.map(d => [d.tool.name, (i: J) => d.run(db, tenantId, i, tz)]))
-  const system = `You are the BOSS ERP assistant for ${await orgName(db, tenantId)}. You help ${user.name} (role: ${user.role}). Today is ${dayIn(new Date(), tz)} (${tz}).
+  const system = `You are the BOSS Cloud assistant for ${await orgName(db, tenantId)}. You help ${user.name} (role: ${user.role}). Today is ${dayIn(new Date(), tz)} (${tz}).
 - Answer questions about the organisation's data with the tools; always use a tool rather than guessing numbers. Amounts are ₹ (INR); format like ₹1,23,456.00.
 - You are read-only: you cannot create, change or delete anything. For changes, tell the user which screen to use.
 - If a question needs data you have no tool for (or no permission for), say so plainly.

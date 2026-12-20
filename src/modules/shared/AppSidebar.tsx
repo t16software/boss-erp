@@ -29,6 +29,7 @@ import { BC_GROUPS, BC_MODULES, useBusinessControl } from './businessControl'
 import type { CustomerTab, VendorTab, CrmTab, FleetTab, TravelTab, HrTab, PayTab, MfgTab, EcomTab, ChatTab, WaTab, WarehouseTab, PurchaseTab, SalesTab, ProductTab, InventoryTab, ReportTab, GstTab } from '../../contexts/ShellContext'
 import type { ModuleKey } from '../../types'
 import { usePageAccess, SALES_TAB_PAGE, PURCHASE_TAB_PAGE, REPORT_TAB_PAGE, GST_TAB_PAGE, LEDGER_TAB_PAGE, INVENTORY_TAB_PAGE, WAREHOUSE_TAB_PAGE } from '../../services/rolePermissions'
+import { VersionTag } from './WhatsNew'
 
 /** Convert hyphenated module key to camelCase nav translation key */
 function navKey(key: string) {
@@ -771,6 +772,7 @@ export function AppSidebar() {
         </button>
       </div>
       )}
+      <div className="sidebar-version"><VersionTag prefix="BOSS " icon/></div>
     </aside>
     </>
   )

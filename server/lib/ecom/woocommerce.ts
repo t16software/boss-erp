@@ -125,7 +125,7 @@ export const woocommerce: Connector = {
     const have = new Set(data.filter(w => w.delivery_url === deliveryUrl && w.status === 'active').map(w => w.topic))
     const topics = ['order.created', 'order.updated']
     for (const topic of topics.filter(t => !have.has(t))) {
-      await call(ch, '/webhooks', { method: 'POST', body: { name: `BOSS ERP ${topic}`, topic, delivery_url: deliveryUrl, secret, status: 'active' } })
+      await call(ch, '/webhooks', { method: 'POST', body: { name: `BOSS Cloud ${topic}`, topic, delivery_url: deliveryUrl, secret, status: 'active' } })
     }
     return topics
   },

@@ -23,12 +23,12 @@ async function seed() {
     // ── Tenant ────────────────────────────────────────────────────────────────
     const tenantRes = await client.query<{ id: number }>(`
       INSERT INTO tenants (code, name, currency, timezone, gst_no, status)
-      VALUES ('ACME', 'BOSS ERP', 'INR', 'Asia/Kolkata', '33AABCU9603R1ZU', 'Active')
+      VALUES ('ACME', 'BOSS Cloud', 'INR', 'Asia/Kolkata', '33AABCU9603R1ZU', 'Active')
       ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name
       RETURNING id
     `)
     const tenantId = tenantRes.rows[0].id
-    console.log(`✓ Tenant "BOSS ERP" — id=${tenantId}`)
+    console.log(`✓ Tenant "BOSS Cloud" — id=${tenantId}`)
 
     // ── Super Admin ───────────────────────────────────────────────────────────
     const passwordHash = await bcrypt.hash('Admin@123', 12)

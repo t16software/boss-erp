@@ -46,7 +46,7 @@ export function applyInstallBranding(brand: HostBranding | null, pathname = wind
   const manifest = {
     name: 'BOSS',
     short_name: 'BOSS',
-    description: org ? `${org.name} on BOSS — Business OS Suite` : 'BOSS — Business OS Suite',
+    description: org ? `${org.name} on BOSS — Business Operating System Software` : 'BOSS — Business Operating System Software',
     id: absolute('/'),
     start_url: absolute(start),
     scope: absolute('/'),

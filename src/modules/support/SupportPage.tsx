@@ -1,7 +1,7 @@
 /**
- * Support Portal — tickets between an organisation and the BOSS ERP support team (/api/support).
+ * Support Portal — tickets between an organisation and the BOSS Cloud support team (/api/support).
  * Organisations see their own tickets; the platform (Super Admin) sees every organisation's,
- * replies as "BOSS ERP Support" and sets the status.
+ * replies as "BOSS Cloud Support" and sets the status.
  */
 import { useEffect, useState } from 'react'
 import {

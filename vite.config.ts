@@ -1,5 +1,6 @@
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
+import { readFileSync } from 'node:fs'
 
 /**
  * Every build has its own id, built into the app and published as /version.json. The app compares the two
@@ -7,18 +8,27 @@ import react from '@vitejs/plugin-react'
  * to a new deploy even where the page itself was cached.
  */
 const BUILD_ID = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+/** The release number people see (Major.Minor.Patch) — package.json's version; its notes are in src/releases.ts */
+const APP_VERSION: string = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf-8')).version
 const versionFile = (): Plugin => ({
   name: 'boss-version-file',
   apply: 'build',
+  buildStart() {
+    // A release always ships with its notes: package.json's version must be listed in src/releases.ts
+    const notes = readFileSync(new URL('./src/releases.ts', import.meta.url), 'utf-8')
+    if (!notes.includes(`version: '${APP_VERSION}'`)) {
+      this.error(`Version ${APP_VERSION} (package.json) has no entry in src/releases.ts — add its release notes at the top of RELEASES.`)
+    }
+  },
   generateBundle() {
-    this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ build: BUILD_ID, builtAt: new Date().toISOString() }) })
+    this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ version: APP_VERSION, build: BUILD_ID, builtAt: new Date().toISOString() }) })
   },
 })
 
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), versionFile()],
-  define: { __BUILD_ID__: JSON.stringify(BUILD_ID) },
+  define: { __BUILD_ID__: JSON.stringify(BUILD_ID), __APP_VERSION__: JSON.stringify(APP_VERSION) },
   server: {
     port: 3000,
     strictPort: true,

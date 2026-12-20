@@ -1,5 +1,5 @@
 /**
- * Migration 0054 — Support Portal tickets (organisation ↔ BOSS ERP support).
+ * Migration 0054 — Support Portal tickets (organisation ↔ BOSS Cloud support).
  * Used from the master DB only (routes/support.ts reads and writes via masterPool),
  * so the platform team sees every organisation's tickets in one place.
  */

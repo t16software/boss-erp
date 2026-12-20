@@ -200,7 +200,7 @@ function excelCell(v: unknown): Cell {
 export async function toXlsx(data: Record<string, unknown>, sections: string[], labels: SectionLabels): Promise<Blob> {
   const Excel = await loadExcel()
   const wb = new Excel.Workbook()
-  wb.creator = 'BOSS ERP'
+  wb.creator = 'BOSS Cloud'
   for (const key of sections) {
     const table = sectionToTable(key, data[key])
     const name = (labels.find(([k]) => k === key)?.[1] ?? key).slice(0, 31)
@@ -277,7 +277,7 @@ export async function saveTable(table: Cell[][], base: string, format: 'xlsx' | 
 export async function saveWorkbook(sheets: { name: string; table: Cell[][] }[], base: string) {
   const Excel = await loadExcel()
   const wb = new Excel.Workbook()
-  wb.creator = 'BOSS ERP'
+  wb.creator = 'BOSS Cloud'
   for (const { name, table } of sheets) {
     const ws = wb.addWorksheet(name.replace(/[\\/?*[\]:]/g, ' ').slice(0, 31), { views: [{ state: 'frozen', ySplit: 1 }] })
     for (const r of table) ws.addRow(r)

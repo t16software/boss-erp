@@ -113,6 +113,7 @@ import { PageSkeleton, skeletonVariant } from './modules/shared/PageSkeleton'
 import { ShellContext } from './contexts/ShellContext'
 import type { LedgersTab, PurchaseTab, SalesTab, CustomerTab, VendorTab, CrmTab, FleetTab, TravelTab, HrTab, PayTab, MfgTab, EcomTab, ChatTab, WaTab, WarehouseTab, ProductTab, InventoryTab, ReportTab, GstTab, SettingsTab } from './contexts/ShellContext'
 import { AppSidebar } from './modules/shared/AppSidebar'
+import { WhatsNewOnUpdate } from './modules/shared/WhatsNew'
 import { AppTopbar }  from './modules/shared/AppTopbar'
 import { ErrorBoundary } from './modules/shared/ErrorBoundary'
 
@@ -1374,7 +1375,7 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
   const activeTenantTheme = { ...DEFAULT_CONFIG.theme, ...sysConfig.theme,...tenants.find(t => t.id === activeUser.tenantId)?.theme }
   // The platform organisation shows the BOSS wordmark unless it uploaded its own logo
   const sidebarLogoUrl   = activeTenantTheme.logoUrl || (activeUser.tenantId === 1 ? '/brand/boss-wordmark.png' : undefined)
-  const sidebarBrandName = activeTenantTheme.brandName || tenants.find(t => t.id === activeUser.tenantId)?.name || 'BOSS ERP'
+  const sidebarBrandName = activeTenantTheme.brandName || tenants.find(t => t.id === activeUser.tenantId)?.name || 'BOSS Cloud'
   const sidebarLogoText  = activeTenantTheme.logoText  || (activeUser.tenantId === 1 ? 'BE' : sidebarBrandName.slice(0, 2).toUpperCase())
 
   const shellContextValue = {
@@ -1479,6 +1480,7 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
     <div className={`app-shell${sidebarHidden ? ' sidebar-hidden' : ''}${isSidebarCollapsed ? ' sidebar-collapsed' : ''}${effectiveModule === 'pos' || pathKey === 'pos' ? ' pos-mode' : ''}${effectiveModule === 'documents' ? ' drive-mode' : ''}${effectiveModule === 'extensions' ? ' extensions-mode' : ''}${workspaceMode && SIDEBAR_TAB_MODULES.includes(effectiveModule) ? ' workspace-mode' : ''}${uiPrefs.showSummary ? '' : ' hide-summaries'}`}>
       <div className={isSidebarOpen ? 'sidebar-overlay show' : 'sidebar-overlay'} onClick={() => setIsSidebarOpen(false)} />
       <SupportBanner user={activeUser}/>
+      <WhatsNewOnUpdate/>
 
       <div className="app-body">
       <AppSidebar />

@@ -1,4 +1,4 @@
-# BOSS ERP — Docker Compose
+# BOSS Cloud — Docker Compose
 #
 # Two-server deployment:
 #   Server A (frontend): docker compose up frontend

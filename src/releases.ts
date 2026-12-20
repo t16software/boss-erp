@@ -1,0 +1,103 @@
+/**
+ * Release notes — what users see under "What's new" (login page, sidebar, and once after each update).
+ *
+ * To release a new version:
+ *   1. Raise the version in package.json — Major.Minor.Patch:
+ *        npm version patch --no-git-tag-version   fixes only            1.4.0 → 1.4.1
+ *        npm version minor --no-git-tag-version   new features          1.4.1 → 1.5.0
+ *        npm version major --no-git-tag-version   big / breaking change 1.5.0 → 2.0.0
+ *   2. Add an entry at the TOP of RELEASES below with the same version.
+ * The build stops if package.json's version has no entry here, so a release never ships without notes.
+ *
+ * Write for the people using BOSS: what they can now do, in plain words — not file names or code.
+ */
+export type Release = {
+  version: string
+  /** YYYY-MM-DD */
+  date: string
+  /** One line shown next to the version */
+  title: string
+  added?: string[]
+  improved?: string[]
+  fixed?: string[]
+}
+
+export const RELEASES: Release[] = [
+  {
+    version: '1.4.0',
+    date: '2026-12-20',
+    title: 'Access & flow controls, internal notes and searchable lists',
+    added: [
+      'Access & flow (Tenant Management): choose which pages and actions an organisation can use, which steps of a flow are on, which step must come first, and which documents need approval before posting.',
+      'Data rules per organisation: import / export, delete rules, back-dated entries with a lock date, and record and storage limits.',
+      'Internal notes on sales and purchase documents — for your team only, never printed or sent to customers.',
+      'The app version is shown on the sign-in page and at the bottom of the menu, with this "What\'s new" list.',
+    ],
+    improved: [
+      'BOSS is now BOSS Cloud — the Business Operating System Software.',
+      'A new sign-in page: it fits every screen without scrolling and stays steady when a sign-in error appears.',
+      'Every list that picks a customer, vendor, product, account or employee is now a search box: type to filter, use ↑ ↓ and Enter to pick.',
+      'Text that matches nothing in a list is removed when you press Enter or Esc or leave the field, so a document can\'t keep the wrong pick.',
+      'PDF views fit phone and tablet screens; printed documents keep the date and section borders.',
+      'Restoring a deleted record is now recorded in the activity log.',
+    ],
+    fixed: [
+      'Saving a new journal voucher no longer fails with "The request body must be a JSON object".',
+      'Restore is no longer offered for documents deleted permanently.',
+    ],
+  },
+  {
+    version: '1.3.0',
+    date: '2026-12-19',
+    title: 'Activity log, GST returns and organisation plans',
+    added: [
+      'Activity log: who changed what and when, with the history of each record.',
+      'GST: returns, GSTR-2B matching and filing status — switched off automatically for months the business was not registered.',
+      'Billing & Plan: Super Admin can change an organisation\'s plan; monthly bills are marked paid by the Super Admin, and the organisation\'s Admin can see its plan and bills.',
+      'Reports → Data explorer: products and customers with Excel-style filters and charts.',
+      'POS: "Hide out of stock" switch at the counter.',
+    ],
+    improved: [
+      'The installed app (Home Screen) always moves to the latest release.',
+      'POS product search also looks in the description, word by word.',
+    ],
+    fixed: ['Dashboard revenue now matches the sales reports.'],
+  },
+  {
+    version: '1.2.0',
+    date: '2026-12-17',
+    title: 'Roles for every page, stock movements and POS shifts',
+    added: [
+      'Roles and page permissions cover every page, including Warehouse; users can be given a custom role.',
+      'Stock movements, a Receive goods page and "keep me signed in".',
+      'POS shifts can close automatically at a set time; dark POS theme and POS settings.',
+      'Number series, bank accounts and discount policy settings.',
+      'GST rate slabs, bulk delete with re-upload, and pull to refresh in the installed app.',
+    ],
+    improved: [
+      'Phones and tablets: no zoom on forms, no sideways shake, and the app opens on the Workspace.',
+      'Branding: logo upload, theme presets and a cleaner sign-in form.',
+    ],
+    fixed: ['Signing out clears the whole session.'],
+  },
+  {
+    version: '1.1.0',
+    date: '2026-12-15',
+    title: 'Branches, organisation set-up files and ledger checks',
+    added: [
+      'Branch scoping: records belong to a branch and users see their own branches.',
+      'Organisation configuration import / export, with page data files.',
+      'Document storage and a check of sent e-mails.',
+    ],
+    improved: [
+      'Ledger integrity checks and locking of sales stages once a later document exists.',
+      'POS product cards and CRM board columns redesigned.',
+    ],
+  },
+  {
+    version: '1.0.0',
+    date: '2026-12-08',
+    title: 'First release of BOSS',
+    added: ['Sales, purchases, inventory, POS, accounts, HR, payroll, CRM and the other modules, for many organisations on one platform.'],
+  },
+]

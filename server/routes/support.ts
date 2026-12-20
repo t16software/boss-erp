@@ -1,5 +1,5 @@
 /**
- * Support Portal — tickets between an organisation and the BOSS ERP support team.
+ * Support Portal — tickets between an organisation and the BOSS Cloud support team.
  * Stored in the master DB so the platform (Super Admin) sees every organisation's tickets.
  *
  *   GET   /api/support/tickets              own organisation's tickets (Super Admin: all)
@@ -99,7 +99,7 @@ router.post('/tickets/:id/replies', async (req, res) => {
   if (t.status === 'Closed' && !isPlatform(req)) throw new RuleError('This ticket is closed. Please raise a new ticket.')
   const side = isPlatform(req) ? 'support' : 'tenant'
   await masterPool.query(`INSERT INTO support_replies (ticket_id, from_side, author, message) VALUES ($1, $2, $3, $4)`,
-    [t.id, side, side === 'support' ? 'BOSS ERP Support' : (req.user!.name || req.user!.email), message])
+    [t.id, side, side === 'support' ? 'BOSS Cloud Support' : (req.user!.name || req.user!.email), message])
   // A customer writing back on a resolved ticket reopens it; a support reply moves a new ticket to In Progress
   const status = side === 'tenant' && t.status === 'Resolved' ? 'Open'
                : side === 'support' && t.status === 'Open' ? 'In Progress' : t.status

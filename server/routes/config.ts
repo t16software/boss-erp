@@ -349,9 +349,9 @@ router.post('/email/test', requireRole('Super Admin', 'Admin'), async (req, res)
     await transport.sendMail({
       from: mailFrom(s),
       to,
-      subject: 'BOSS ERP — test email',
-      text: 'This is a test email from BOSS ERP. Your SMTP settings work.',
-      html: '<p>This is a test email from <b>BOSS ERP</b>.</p><p>Your SMTP settings work.</p>',
+      subject: 'BOSS Cloud — test email',
+      text: 'This is a test email from BOSS Cloud. Your SMTP settings work.',
+      html: '<p>This is a test email from <b>BOSS Cloud</b>.</p><p>Your SMTP settings work.</p>',
     })
     res.json({ ok: true, message: `Test email sent to ${to}` })
   } catch (err) {

@@ -110,7 +110,7 @@ router.post('/settings/test', ADMINS, async (req, res) => {
   if (!waId) throw new RuleError('Enter a mobile number, e.g. 98400 12345 or +971 50 123 4567.')
   const contact = await contactFor(pool, t, waId)
   if (within24h(contact)) {
-    const r = await sendToContact(pool, t, s, contact, { text: `Test message from ${s.verifiedName || 'us'} — WhatsApp is connected to BOSS ERP. ✅`, source: 'inbox', author: me(req) })
+    const r = await sendToContact(pool, t, s, contact, { text: `Test message from ${s.verifiedName || 'us'} — WhatsApp is connected to BOSS Cloud. ✅`, source: 'inbox', author: me(req) })
     if (!r.ok) throw new RuleError(r.error ?? 'Could not send')
   } else {
     const r = await wa(() => sendTemplate(s.creds, waId, { name: 'hello_world', language: 'en_US', vars: [] }))
@@ -187,7 +187,7 @@ router.post('/templates/:id/submit', ADMINS, async (req, res) => {
   if (!tp) { res.status(404).json({ error: 'Not found' }); return }
   if (!['DRAFT', 'REJECTED'].includes(tp.status)) throw new RuleError(`This template is already ${tp.status.toLowerCase()}.`)
   // Document headers need a sample file for Meta's review
-  const sample = tp.header_type === 'DOCUMENT' ? await htmlToPdf(`<!DOCTYPE html><html><body style="font-family:Arial;padding:40px"><h1>Sample document</h1><p>Invoice / quotation / receipt shared from BOSS ERP.</p></body></html>`).catch(() => undefined) : undefined
+  const sample = tp.header_type === 'DOCUMENT' ? await htmlToPdf(`<!DOCTYPE html><html><body style="font-family:Arial;padding:40px"><h1>Sample document</h1><p>Invoice / quotation / receipt shared from BOSS Cloud.</p></body></html>`).catch(() => undefined) : undefined
   const r = await wa(() => createTemplate(s.creds, { name: tp.name, language: tp.language, category: tp.category, headerType: tp.header_type, headerText: tp.header_text, body: tp.body, footer: tp.footer, examples: tp.examples ?? [] }, sample))
   const { rows } = await pool.query(`UPDATE wa_templates SET status = $3, meta_id = $4, rejected_reason = '', updated_at = NOW() WHERE id = $1 AND tenant_id = $2 RETURNING *`, [tp.id, t, r.status.toUpperCase(), r.id])
   res.json(toCamel(rows[0]))

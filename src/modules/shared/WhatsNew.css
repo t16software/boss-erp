@@ -1,0 +1,40 @@
+/* Version tag + What's new (WhatsNew.tsx) */
+.wn-tag {
+  border: 0; background: none; padding: 0; cursor: pointer;
+  font: inherit; font-size: 0.72rem; color: #94a3b8; letter-spacing: 0.02em;
+}
+.wn-tag:has(.wn-tag-icon) { display: inline-flex; align-items: center; gap: 0.35rem; }
+.wn-tag-icon { width: 14px; height: 14px; flex-shrink: 0; }
+.wn-tag:hover, .wn-tag:focus-visible { color: var(--primary, #2563eb); text-decoration: underline; }
+
+.wn-title-ver { font-size: 0.78rem; font-weight: 600; opacity: 0.85; margin-left: 0.35rem; }
+.wn-list { display: flex; flex-direction: column; gap: 0.9rem; }
+.wn-release { border: 1px solid var(--border, #e2e8f0); border-radius: 10px; padding: 0.8rem 1rem; }
+.wn-release.is-current { border-color: #c7d2fe; background: #f8faff; }
+.wn-release header { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.wn-ver { font-weight: 700; font-size: 0.9rem; color: #1e293b; }
+.wn-badge { font-size: 0.68rem; font-weight: 600; color: #3730a3; background: #e0e7ff; border-radius: 999px; padding: 1px 8px; }
+.wn-date { margin-left: auto; font-size: 0.75rem; color: #64748b; }
+.wn-release h5 { margin: 0.3rem 0 0.5rem; font-size: 0.86rem; font-weight: 600; color: #334155; }
+.wn-group + .wn-group { margin-top: 0.45rem; }
+.wn-group-head { display: flex; align-items: center; gap: 0.3rem; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; }
+.wn-group.is-added .wn-group-head { color: #047857; }
+.wn-group.is-improved .wn-group-head { color: #1d4ed8; }
+.wn-group.is-fixed .wn-group-head { color: #b45309; }
+.wn-group ul { margin: 0.25rem 0 0; padding-left: 1.15rem; }
+.wn-group li { font-size: 0.82rem; line-height: 1.5; color: #334155; overflow-wrap: anywhere; }
+
+/* Sign-in page: in the footer line under the brand panel; on phones (footer hidden) under the form instead */
+.lpx-copy .wn-tag.lpx-copy-version { font-size: inherit; color: inherit; }
+.wn-tag.lpx-version-phone { display: none; }
+@media (max-width: 768px) {
+  .wn-tag.lpx-version-phone { display: block; position: absolute; right: 1rem; bottom: 0.55rem; z-index: 2; margin: 0; font-size: 0.66rem; }
+}
+
+/* Sidebar: bottom line; the icon rail shows the number only */
+.sidebar-version { flex-shrink: 0; display: flex; align-items: center; justify-content: center; padding: 0.35rem 0.5rem; border-top: 1px solid #E5E7EB; }
+.sidebar-collapsed .sidebar-version .wn-tag { font-size: 0.62rem; }
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .wn-release.is-current { background: transparent; }
+}

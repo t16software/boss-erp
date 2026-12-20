@@ -1,5 +1,5 @@
 /**
- * BOSS ERP API Server
+ * BOSS Cloud API Server
  * Entry point: server/index.ts
  *
  * Start:  npx tsx server/index.ts
@@ -263,7 +263,7 @@ app.use((err: Error & { status?: number; code?: string; detail?: string }, req: 
 })
 
 app.listen(PORT, () => {
-  console.log(`✓ BOSS ERP API running on http://localhost:${PORT}`)
+  console.log(`✓ BOSS Cloud API running on http://localhost:${PORT}`)
   console.log(BASE_DOMAIN
     ? `✓ Organisation addresses: <subdomain>.${BASE_DOMAIN}${process.env.APP_BASE_DOMAIN ? '' : ' (from CORS_ORIGIN)'}`
     : '! APP_BASE_DOMAIN is not set — organisation addresses use <subdomain>.localhost (development only)')

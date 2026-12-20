@@ -267,7 +267,10 @@ export default function OnboardPage({ onBackToLogin, onLogin }: Props) {
         <div className="lp-left-noise" />
         <div className="lp-left-top">
           <div className="lp-brand">
-            <img src="/brand/boss-logo.png" className="lp-brand-logo" alt="BOSS — Business OS Suite" />
+            <div className="boss-brand boss-brand--onboard" role="img" aria-label="BOSS — Business Operating System Software">
+              <img src="/brand/boss-wordmark.png" alt="" />
+              <span className="boss-brand-tag">Business Operating System Software</span>
+            </div>
           </div>
         </div>
         <div className="lp-left-body">
@@ -298,7 +301,7 @@ export default function OnboardPage({ onBackToLogin, onLogin }: Props) {
           </div>
         </div>
         <div className="lp-left-bottom">
-          <p className="lp-copyright">&copy; {new Date().getFullYear()} BOSS ERP · Business <span className="lp-badge-highlight">OS</span> Suite · All rights reserved</p>
+          <p className="lp-copyright">&copy; {new Date().getFullYear()} BOSS Cloud · Business Operating System Software · All rights reserved</p>
         </div>
       </div>
 

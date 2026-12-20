@@ -59,7 +59,7 @@ const SECTION_SUB: Record<string, string> = {
   finance:  'Financial year, currency, accounting method, GST and posting controls.',
   invoice:  'Numbering, due dates and tax defaults for new invoices.',
   branding: 'Logo, brand name and app colours for your organisation.',
-  billing:  'Your BOSS ERP plan, bills and payments.',
+  billing:  'Your BOSS Cloud plan, bills and payments.',
 }
 
 export default function SettingsPage({ config, onChange, activeUser, onSuccess, onError, tenants, onTenantUpdated, onUpgrade }: Props) {
@@ -123,7 +123,7 @@ export default function SettingsPage({ config, onChange, activeUser, onSuccess, 
   const [tCustomPrimary, setTCustomPrimary] = useState(tenantTheme.primaryColor)
   const [tCustomAccent,  setTCustomAccent]  = useState(tenantTheme.accentColor)
   const [tLogoText,  setTLogoText]  = useState(tenantTheme.logoText  ?? selectedTenant?.name.slice(0, 2).toUpperCase() ?? 'BE')
-  const [tBrandName, setTBrandName] = useState(tenantTheme.brandName ?? selectedTenant?.name ?? 'BOSS ERP')
+  const [tBrandName, setTBrandName] = useState(tenantTheme.brandName ?? selectedTenant?.name ?? 'BOSS Cloud')
   const activeTenantPreset = THEME_PRESETS.find(p => p.theme.primaryColor === tenantTheme.primaryColor)
   const [brandSaving, setBrandSaving] = useState(false)
 
@@ -595,7 +595,7 @@ export default function SettingsPage({ config, onChange, activeUser, onSuccess, 
                 <small>Due {payBill.dueDate?.slice(0, 10)}</small>
               </div>
               {!payTo ? <p className="billing-howto-note">Loading payment details…</p>
-                : payTo.accounts.length === 0 ? <p className="billing-howto-note">Payment details are not set up yet — please contact the {payTo.payee || 'BOSS ERP'} team to pay this bill.</p>
+                : payTo.accounts.length === 0 ? <p className="billing-howto-note">Payment details are not set up yet — please contact the {payTo.payee || 'BOSS Cloud'} team to pay this bill.</p>
                 : payTo.accounts.map((a, i) => (
                   <dl key={i} className="billing-howto-acc">
                     {a.upiId && <><dt>UPI ID</dt><dd className="mono">{a.upiId}</dd></>}

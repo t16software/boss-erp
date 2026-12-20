@@ -121,7 +121,7 @@ router.post('/send', SENDERS, async (req, res) => {
     <tr><td style="padding:22px 24px;font-size:14px">${paragraphs}
       ${attachment ? `<p style="margin:16px 0 0;padding:10px 12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;font-size:13px;color:#475569">📎 <b>${esc(attachment.filename)}</b> — ${isPdf ? 'PDF attached' : 'open it in your browser to view or print'}.</p>` : ''}
     </td></tr>
-    <tr><td style="padding:12px 24px;border-top:1px solid #e2e8f0;font-size:11px;color:#94a3b8">Sent by ${esc(org)} using BOSS ERP</td></tr>
+    <tr><td style="padding:12px 24px;border-top:1px solid #e2e8f0;font-size:11px;color:#94a3b8">Sent by ${esc(org)} using BOSS Cloud</td></tr>
   </table></body></html>`
 
   const transport = makeTransport(s)

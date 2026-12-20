@@ -1,6 +1,6 @@
 /**
  * Topbar "Website": open the organisation's saved website, save its address, or request a new
- * website from the BOSS ERP team. A request is raised as a Support ticket (category
+ * website from the BOSS Cloud team. A request is raised as a Support ticket (category
  * "Website Request"), so the platform team answers it in the Support Portal.
  */
 import { useEffect, useState } from 'react'

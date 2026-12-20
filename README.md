@@ -1,4 +1,4 @@
-# BOSS ERP Admin Panel
+# BOSS Cloud Admin Panel
 
 Admin panel for maintaining:
 

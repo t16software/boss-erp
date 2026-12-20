@@ -93,7 +93,7 @@ export async function fetchPage(rawUrl: string): Promise<{ title: string; text: 
     const timer = setTimeout(() => ctrl.abort(), 15_000)
     let res: Response
     try {
-      res = await fetch(url, { redirect: 'manual', signal: ctrl.signal, headers: { 'User-Agent': 'BOSS-ERP-Chatbot/1.0 (+knowledge import)', Accept: 'text/html,text/plain;q=0.9,*/*;q=0.1' } })
+      res = await fetch(url, { redirect: 'manual', signal: ctrl.signal, headers: { 'User-Agent': 'BOSS-Cloud-Chatbot/1.0 (+knowledge import)', Accept: 'text/html,text/plain;q=0.9,*/*;q=0.1' } })
     } catch (e) { clearTimeout(timer); throw new Error((e as Error).name === 'AbortError' ? 'The page took too long to load.' : `Could not load the page: ${(e as Error).message}`) }
     if (res.status >= 300 && res.status < 400 && res.headers.get('location')) { clearTimeout(timer); url = new URL(res.headers.get('location')!, url); continue }
     if (!res.ok) { clearTimeout(timer); throw new Error(`The page answered ${res.status}.`) }

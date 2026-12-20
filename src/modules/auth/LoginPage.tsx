@@ -1,12 +1,13 @@
 import { useState, useEffect } from 'react'
 import type { FormEvent, CSSProperties } from 'react'
-import { Eye, EyeOff, ArrowRight, Mail, Lock, ShieldCheck, TrendingUp, Clock3, Wallet, Rocket, AlertTriangle, CheckCircle2 } from 'lucide-react'
+import { Eye, EyeOff, ArrowRight, Mail, Lock, ShieldCheck, TrendingUp, Clock3, Wallet, Rocket, AlertTriangle, CheckCircle2, Cloud, ShoppingCart, Truck, Boxes, BookOpen, Users, Store, Percent, BarChart3 } from 'lucide-react'
 import type { AppUser } from '../../types'
 import { api, setToken } from '../../services/api'
 import { isInstalledApp } from '../../services/pullToRefresh'
 import { fetchLook } from '../../services/lookCache'
 import { DEMO_CREDENTIALS, USERS } from '../../services/store'
 import { loadHostBranding, storedHostBranding, platformUrl, type HostBranding } from '../../services/branding'
+import { VersionTag } from '../shared/WhatsNew'
 
 type Props = {
   onLogin:  (user: AppUser) => void
@@ -14,6 +15,13 @@ type Props = {
 }
 
 const KEEP_KEY = 'boss_keep_signed_in'
+
+/** Modules shown travelling round the cloud in the sign-in graphic */
+const ORBIT = [
+  { icon: ShoppingCart, label: 'Sales' }, { icon: Truck, label: 'Purchases' }, { icon: Boxes, label: 'Inventory' },
+  { icon: BookOpen, label: 'Accounts' }, { icon: Users, label: 'HR & Payroll' }, { icon: Store, label: 'POS' },
+  { icon: Percent, label: 'GST' }, { icon: BarChart3, label: 'Reports' },
+]
 
 export default function LoginPage({ onLogin, onSignup }: Props) {
   const [email, setEmail]       = useState('')
@@ -95,11 +103,29 @@ export default function LoginPage({ onLogin, onSignup }: Props) {
 
       {/* ── Left brand panel: BOSS — the same on every address (the form on the right is the organisation's) ── */}
       <div className="lpx-left">
-        <div className="lpx-rings" aria-hidden="true"><span /><span /><span /><span /></div>
+        <div className="lpx-rings" aria-hidden="true">
+          <span /><span /><span /><span />
+          {/* The cloud in the main circle, and the modules travelling round it */}
+          <div className="lpx-core"><Cloud size={44} strokeWidth={2.2} /></div>
+          <div className="lpx-orbit">
+            {ORBIT.map(({ icon: Icon, label }, i) => (
+              <div key={label} className="lpx-orbit-item" style={{ '--a': `${(360 / ORBIT.length) * i}deg` } as CSSProperties} title={label}>
+                <span className="lpx-orbit-chip"><Icon size={15} strokeWidth={2.2} /></span>
+              </div>
+            ))}
+          </div>
+        </div>
         <div className="lpx-glow" aria-hidden="true" />
 
         <div className="lpx-top">
-          <img src="/brand/boss-logo.png" className="lpx-logo" alt="BOSS — Business OS Suite" />
+          {/* Wordmark + the tagline as text (readable at any size, unlike the tagline drawn into boss-logo.png) */}
+          <div className="boss-brand" role="img" aria-label="BOSS Cloud — Business Operating System Software">
+            <span className="boss-brand-row">
+              <img src="/brand/boss-wordmark.png" alt="" />
+              <span className="lpx-cloud-badge" title="Cloud-based"><Cloud size={18} strokeWidth={2.4} aria-hidden="true" /></span>
+            </span>
+            <span className="boss-brand-tag">Business Operating System Software</span>
+          </div>
         </div>
 
         <div className="lpx-body">
@@ -108,8 +134,10 @@ export default function LoginPage({ onLogin, onSignup }: Props) {
             on <span className="lpx-accent">one operating system.</span>
           </h1>
           <p className="lpx-sub">
-            <b>BOSS — the Business OS Suite</b> — brings everything your business runs on into one
-            secure place. It takes care of the routine work, keeps every number up to date and shows
+            <b>BOSS <span className="lpx-cloud-word">Cloud</span> — the Business Operating System Software</b> — a{' '}
+            <b className="lpx-cloud-word">cloud-based application</b> that brings
+            everything your business runs on into one secure place, ready on any device with nothing to install.
+            It takes care of the routine work, keeps every number up to date and shows
             you, every day, where you stand — so your time goes into customers and growth, not paperwork.
           </p>
 
@@ -118,12 +146,12 @@ export default function LoginPage({ onLogin, onSignup }: Props) {
             <ul className="lpx-why-list">
               {[
                 'GST-ready from day one',
-                'Works on desktop, tablet and phone',
                 'Your own logo, colours and web address',
                 'The right access for every team member',
                 'A private database for your business',
                 'Starts simple, grows with you',
               ].map(t => <li key={t}><CheckCircle2 size={15} aria-hidden="true" /> {t}</li>)}
+              <li className="lpx-why-cloud"><Cloud size={15} aria-hidden="true" /> In the cloud — nothing to install, works on desktop, tablet and phone</li>
             </ul>
           </div>
 
@@ -151,9 +179,12 @@ export default function LoginPage({ onLogin, onSignup }: Props) {
           </div>
         </div>
 
+        {/* Phones: the footer below (with the version) is hidden — the version sits in the header instead */}
+        <VersionTag className="lpx-version-phone" prefix="BOSS "/>
+
         <div className="lpx-bottom">
           <p className="lpx-trust"><ShieldCheck size={14} /> Secure sign-in · your data is never shared with other businesses</p>
-          <p className="lpx-copy">&copy; {new Date().getFullYear()} BOSS · Business OS Suite</p>
+          <p className="lpx-copy">&copy; {new Date().getFullYear()} <VersionTag className="lpx-copy-version" prefix="BOSS "/> · Business Operating System Software</p>
         </div>
       </div>
 
@@ -236,9 +267,12 @@ export default function LoginPage({ onLogin, onSignup }: Props) {
               <input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)}/>
               <span>Keep me signed in on this device <small>for 7 days</small></span>
             </label>
-            <p className="lp-remember-hint">Don't tick this on a shared or public computer.</p>
-
-            {error && <div className="lp-error" role="alert">{error}</div>}
+            {/* One fixed spot for the hint or a sign-in error: an error never changes the page's height */}
+            <div className="lp-msg-slot">
+              {error
+                ? <div className="lp-error" role="alert">{error}</div>
+                : <p className="lp-remember-hint">Don't tick this on a shared or public computer.</p>}
+            </div>
 
             <button type="submit" className="lp-btn" disabled={loading || blocked}>
               {loading
