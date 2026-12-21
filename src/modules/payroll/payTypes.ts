@@ -2,6 +2,8 @@
 export type Run = {
   id: number; runNo: string; month: string; status: 'Draft' | 'Finalised' | 'Paid'; payDate: string | null
   gross: number; deductions: number; net: number; employerCost: number; voucherNo: string; paymentVoucherNo: string; employees?: number; createdBy: string
+  /** When the bank file went to the bank (Bank File → Send to bank) */
+  bankSentAt?: string | null; bankSentTo?: string
 }
 export type Line = { code: string; name: string; amount: number }
 export type Adjustments = { bonus?: number; otherEarning?: number; otherEarningLabel?: string; advanceRecovery?: number; otherDeduction?: number; otherDeductionLabel?: string; tdsOverride?: number | null; note?: string }

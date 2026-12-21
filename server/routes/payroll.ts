@@ -4,7 +4,7 @@
  *   /settings                 PF / ESI / Professional Tax / TDS rules (+ the state PT slab list)
  *   /runs                     monthly runs: create → recalculate / adjust → finalise (posts SAL-…)
  *                             → mark paid (posts SALP-…); reopen steps back one stage with a reversal
- *   /runs/:id/bank-file       salary transfer CSV
+ *   /runs/:id/bank-file       salary transfer CSV  (/view: on screen · /email: to the bank with the request letter PDF)
  *   /runs/:id/email|whatsapp  send payslip PDFs
  *   /runs/:id/statutory       PF (ECR), ESI, PT and TDS figures for the month
  *   /payslips/:id/pdf         one payslip as PDF
@@ -18,7 +18,8 @@ import { toCamel } from '../lib/transform.js'
 import { RuleError, sqlDate } from '../lib/sales-rules.js'
 import { tenantToday } from '../lib/tenantTime.js'
 import { htmlToPdf } from '../lib/pdf.js'
-import { loadEmail, isMailReady, makeTransport, mailFrom, mailErrorMessage } from '../lib/orgMailer.js'
+import { loadEmail, isMailReady, makeTransport, mailFrom, mailErrorMessage, EMAIL_RE } from '../lib/orgMailer.js'
+import { bankRows, bankAdviceHtml } from '../lib/hr/bankAdvice.js'
 import { loadWa, connected, sendDocumentPdf } from '../lib/whatsapp/service.js'
 import { isMonth } from '../lib/hr/hrCore.js'
 import { PT_STATES, TAX, normaliseSettings, ptSlabsFor } from '../lib/hr/statutory.js'
@@ -43,6 +44,18 @@ const READ = can('payroll:read'), WRITE = can('payroll:write')
 
 const id = (v: unknown) => { const n = Number(v); if (!Number.isInteger(n) || n <= 0) throw new RuleError('Not found.'); return n }
 const who = (req: { user?: { name?: string; email: string } }) => req.user!.name ?? req.user!.email
+/**
+ * A run's payslips for the bank: the employee's current bank details (added or corrected after the run was made)
+ * over the copy kept on the payslip — they don't change the pay, only where it goes.
+ */
+async function bankSlips(runId: number) {
+  const { rows } = await pool.query(
+    `SELECT p.*, e.bank_name AS cur_bank, e.account_holder AS cur_holder, e.account_no AS cur_account, e.ifsc AS cur_ifsc
+     FROM payslips p LEFT JOIN employees e ON e.id = p.employee_id WHERE p.run_id = $1 ORDER BY p.employee->>'code'`, [runId])
+  return rows.map(r => r.cur_account || r.cur_ifsc
+    ? { ...r, employee: { ...r.employee, bankName: r.cur_bank || r.employee.bankName, accountHolder: r.cur_holder || r.employee.accountHolder, accountNo: r.cur_account || r.employee.accountNo, ifsc: r.cur_ifsc || r.employee.ifsc } }
+    : r)
+}
 const withTx = async <T>(fn: (c: PoolClient) => Promise<T>) => {
   const c = await pool.connect()
   try { await c.query('BEGIN'); const r = await fn(c); await c.query('COMMIT'); return r } catch (e) { await c.query('ROLLBACK'); throw e } finally { c.release() }
@@ -200,12 +213,101 @@ router.get('/runs/:rid/bank-file', READ, async (req, res) => {
   const { rows: [r] } = await pool.query('SELECT * FROM pay_runs WHERE tenant_id = $1 AND id = $2', [t, id(req.params.rid)])
   if (!r) { res.status(404).json({ error: 'Pay run not found' }); return }
   if (r.status === 'Draft') throw new RuleError('Finalise the run before downloading the bank file.')
-  const { rows } = await pool.query(`SELECT * FROM payslips WHERE run_id = $1 ORDER BY employee->>'code'`, [r.id])
+  const rows = await bankSlips(r.id)
   const missing = rows.filter(p => Number(p.net) > 0 && (!p.employee.accountNo || !p.employee.ifsc)).map(p => p.employee.name)
   res.setHeader('Content-Type', 'text/csv; charset=utf-8')
   res.setHeader('Content-Disposition', `attachment; filename="salary-${r.month}.csv"`)
   if (missing.length) res.setHeader('X-Missing-Bank', encodeURIComponent(missing.join(', ')))
   res.send('﻿' + bankCsv(r.month, rows))
+})
+
+/**
+ * The bank file on screen: who is paid, to which account, the total, who has no bank details,
+ * the organisation's bank accounts to debit, and when it last went to the bank.
+ */
+async function bankFileData(t: number, runId: number) {
+  const { rows: [r] } = await pool.query('SELECT * FROM pay_runs WHERE tenant_id = $1 AND id = $2', [t, runId])
+  if (!r) return null
+  const rows = bankRows(await bankSlips(r.id))
+  const { rows: accounts } = await pool.query(
+    `SELECT id, label, bank_name, branch_name, account_name, account_no, ifsc, account_type, is_default FROM bank_accounts
+     WHERE tenant_id = $1 AND deleted_at IS NULL AND status = 'Active' ORDER BY is_default DESC, id`, [t]).catch(() => ({ rows: [] }))
+  // The banker's address used last time (any month), offered again
+  const { rows: [last] } = await pool.query(
+    `SELECT bank_sent_to, bank_account_id FROM pay_runs WHERE tenant_id = $1 AND bank_sent_at IS NOT NULL ORDER BY bank_sent_at DESC LIMIT 1`, [t])
+  return { run: r, rows, accounts, last }
+}
+
+router.get('/runs/:rid/bank-file/view', READ, async (req, res) => {
+  const t = req.user!.tenantId
+  const d = await bankFileData(t, id(req.params.rid))
+  if (!d) { res.status(404).json({ error: 'Pay run not found' }); return }
+  if (d.run.status === 'Draft') throw new RuleError('Finalise the run before viewing the bank file.')
+  const total = Math.round(d.rows.reduce((s, x) => s + x.amount, 0) * 100) / 100
+  res.json({
+    month: d.run.month, status: d.run.status, rows: d.rows, total,
+    missing: d.rows.filter(x => !x.accountNo || !x.ifsc).map(x => x.name),
+    accounts: d.accounts.map(a => toCamel(a)),
+    lastTo: d.last?.bank_sent_to ?? '', lastAccountId: d.last?.bank_account_id ?? null,
+    sent: d.run.bank_sent_at ? { at: d.run.bank_sent_at, to: d.run.bank_sent_to, by: d.run.bank_sent_by } : null,
+    mailReady: isMailReady(await loadEmail(t)),
+  })
+})
+
+/** Send the bank file (CSV) and the transfer request letter (PDF) to the bank for processing */
+router.post('/runs/:rid/bank-file/email', WRITE, async (req, res) => {
+  const t = req.user!.tenantId
+  const b = (req.body ?? {}) as { to?: unknown; cc?: unknown; accountId?: unknown; note?: unknown }
+  const list = (v: unknown) => String(v ?? '').split(/[,;\s]+/).map(s => s.trim()).filter(Boolean)
+  const to = list(b.to), cc = list(b.cc)
+  if (!to.length) throw new RuleError('Enter the bank’s email address.')
+  const bad = [...to, ...cc].filter(e => !EMAIL_RE.test(e))
+  if (bad.length) throw new RuleError(`Not a valid email address: ${bad.join(', ')}`)
+  if (to.length + cc.length > 10) throw new RuleError('Send to at most 10 addresses.')
+  const d = await bankFileData(t, id(req.params.rid))
+  if (!d) { res.status(404).json({ error: 'Pay run not found' }); return }
+  if (d.run.status === 'Draft') throw new RuleError('Finalise the run before sending the bank file.')
+  if (!d.rows.length) throw new RuleError('Nobody is paid in this run — there is nothing to send.')
+  const missing = d.rows.filter(x => !x.accountNo || !x.ifsc).map(x => x.name)
+  if (missing.length) throw new RuleError(`Add the bank account and IFSC for ${missing.join(', ')} (HRMS → Employees) before sending — the bank can’t pay a blank row.`)
+  const acc = d.accounts.find(a => a.id === Number(b.accountId))
+  if (!acc) throw new RuleError('Choose the account the salaries are paid from (Business Control → Bank Accounts).')
+  const s = await loadEmail(t)
+  if (!isMailReady(s)) throw new RuleError('Email is not set up yet — an Admin can set it up in Business Control → Email.')
+
+  const design = await payslipDesign(pool, t)
+  const co = { name: design.companyName, address: design.address, gstNumber: design.gstNumber }
+  const label = monthLabel(d.run.month)
+  const total = d.rows.reduce((x, r) => x + r.amount, 0)
+  const today = await tenantToday(pool, t)
+  const note = String(b.note ?? '').trim().slice(0, 1000)
+  const pdf = await htmlToPdf(bankAdviceHtml({
+    company: co,
+    month: d.run.month, date: new Date(`${today}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }),
+    account: { bankName: acc.bank_name, branchName: acc.branch_name, accountName: acc.account_name, accountNo: acc.account_no, ifsc: acc.ifsc, accountType: acc.account_type },
+    rows: d.rows, note,
+  }))
+  const csv = '﻿' + bankCsv(d.run.month, d.rows.map(r => ({ net: r.amount, employee: { code: r.code, name: r.name, accountHolder: r.holder, accountNo: r.accountNo, ifsc: r.ifsc, bankName: r.bank } })))
+  const subject = `Salary transfer — ${label} — ${co.name} — ₹${total.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
+  const transport = makeTransport(s)
+  let error = ''
+  try {
+    await transport.sendMail({
+      from: mailFrom(s), to, cc: cc.length ? cc : undefined, replyTo: s.fromEmail, subject,
+      text: `Dear Sir / Madam,\n\nPlease debit our account No. ${acc.account_no} and credit the salary for ${label} to ${d.rows.length} employee(s), total ₹${total.toLocaleString('en-IN', { minimumFractionDigits: 2 })}.\n`
+        + `The signed request (PDF) and the transfer file for upload (CSV) are attached.${note ? `\n\n${note}` : ''}\n\nRegards,\n${s.fromName || co.name}`,
+      attachments: [
+        { filename: `Salary-transfer-request-${d.run.month}.pdf`, content: pdf, contentType: 'application/pdf' },
+        { filename: `salary-${d.run.month}.csv`, content: csv, contentType: 'text/csv; charset=utf-8' },
+      ],
+    })
+  } catch (err) { error = mailErrorMessage(err) } finally { transport.close() }
+  await pool.query(`INSERT INTO mail_log (tenant_id, doc_type, doc_no, to_addrs, subject, status, error, sent_by) VALUES ($1,'Salary bank file',$2,$3,$4,$5,$6,$7)`,
+    [t, `SAL-${d.run.month}`, [...to, ...cc].join(', '), subject, error ? 'Failed' : 'Sent', error, req.user!.userId])
+  if (error) throw new RuleError(`The bank file was not sent: ${error}`)
+  await pool.query('UPDATE pay_runs SET bank_sent_at = NOW(), bank_sent_to = $2, bank_sent_by = $3, bank_account_id = $4 WHERE id = $1',
+    [d.run.id, [...to, ...cc].join(', '), who(req), acc.id])
+  res.json({ sentTo: [...to, ...cc], employees: d.rows.length, total })
 })
 
 async function runSlips(tenantId: number, runId: number, ids: unknown) {

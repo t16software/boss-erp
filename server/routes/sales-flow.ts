@@ -29,6 +29,7 @@ import {
 } from '../lib/sales-effects.js'
 import { limitInvoices } from '../middleware/planLimits.js'
 import { keepInternalNotes } from '../lib/internalNotes.js'
+import { refreshRecurring, makeDueInvoices } from '../lib/recurringInvoices.js'
 import {
   RuleError, assertTransition, nextDocNo, reverseVoucher, isVoucherOpen,
   sqlDate, todayStr, assertDate, termsToDays, addDays, computeTotals,
@@ -452,7 +453,8 @@ const SINV_COLS = `id, tenant_id, sinv_no AS doc_no, date, due_date, dv_id,
                    customer_id AS party_id, branch_code,
                    subtotal, total_discount, total_tax, grand_total AS amount, notes, internal_notes,
                    status, items, bill_to, ship_to, updated_by, tax_mode, gst_type,
-                   recurring_frequency, recurring_end_date, pos_order_id, deleted_at, created_at`
+                   recurring_frequency, recurring_end_date, recurring_mode, recurring_next_date, recurring_paused,
+                   recurring_parent_id, recurring_last_error, pos_order_id, deleted_at, created_at`
 
 async function fetchSinv(tenantId: number, id: number) {
   const { rows } = await pool.query(
@@ -568,6 +570,53 @@ router.get('/invoices', async (req: Request, res: Response, next) => {
   } catch (err) { next(err) }
 })
 
+// ── Recurring invoices (lib/recurringInvoices.ts) ──────────────────────────────
+const recurringMode = (v: unknown) => v === 'email' ? 'email' : 'draft'
+
+/** Every recurring schedule: customer, cycle, next date, end, how many made, the last one and any problem */
+router.get('/invoices/recurring', async (req: Request, res: Response, next) => {
+  try {
+    const t = req.user!.tenantId
+    const { rows } = await pool.query(
+      `SELECT s.id, s.sinv_no, s.date, s.grand_total, s.status, s.recurring_frequency, s.recurring_end_date, s.recurring_mode,
+              s.recurring_next_date, s.recurring_paused, s.recurring_count, s.recurring_last_error, c.name AS customer_name, c.email AS customer_email,
+              last.sinv_no AS last_no, last.date AS last_date, last.status AS last_status
+         FROM sales_invoices s
+         LEFT JOIN customers c ON c.id = s.customer_id
+         LEFT JOIN LATERAL (SELECT sinv_no, date, status FROM sales_invoices m WHERE m.recurring_parent_id = s.id AND m.deleted_at IS NULL ORDER BY m.date DESC LIMIT 1) last ON TRUE
+        WHERE s.tenant_id = $1 AND s.deleted_at IS NULL AND s.recurring_parent_id IS NULL
+          AND s.recurring_frequency IN ('weekly','monthly','quarterly','yearly')
+        ORDER BY (s.recurring_next_date IS NULL), s.recurring_next_date, s.id`, [t])
+    res.json(rows.map(r => toCamel(r)))
+  } catch (err) { next(err) }
+})
+
+/** Pause / resume / stop a schedule (stop: no more invoices; the ones made stay); draft / email: what the next ones do */
+router.put('/invoices/recurring/:id/:action(pause|resume|stop|draft|email)', async (req: Request, res: Response, next) => {
+  try {
+    const t = req.user!.tenantId, id = Number(req.params.id), action = req.params.action
+    if (action === 'draft' || action === 'email') {
+      const { rowCount } = await pool.query(`UPDATE sales_invoices SET recurring_mode = $3 WHERE tenant_id = $1 AND id = $2 AND recurring_parent_id IS NULL AND recurring_frequency <> 'none'`, [t, id, action])
+      if (!rowCount) { res.status(404).json({ error: 'Recurring invoice not found' }); return }
+      res.json({ ok: true }); return
+    }
+    const sql = action === 'stop'
+      ? `UPDATE sales_invoices SET recurring_frequency = 'none', recurring_next_date = NULL, recurring_paused = FALSE WHERE tenant_id = $1 AND id = $2 AND recurring_parent_id IS NULL`
+      : `UPDATE sales_invoices SET recurring_paused = $3 WHERE tenant_id = $1 AND id = $2 AND recurring_parent_id IS NULL AND recurring_frequency <> 'none'`
+    const { rowCount } = await pool.query(sql, action === 'stop' ? [t, id] : [t, id, action === 'pause'])
+    if (!rowCount) { res.status(404).json({ error: 'Recurring invoice not found' }); return }
+    res.json({ ok: true })
+  } catch (err) { next(err) }
+})
+
+/** Make the due invoices now (all schedules, or one) instead of waiting for the hourly run */
+router.post('/invoices/recurring/run', async (req: Request, res: Response, next) => {
+  try {
+    const only = Number((req.body as { id?: unknown })?.id) || undefined
+    res.json({ made: await makeDueInvoices(req.user!.tenantId, only) })
+  } catch (err) { next(err) }
+})
+
 router.get('/invoices/:id', async (req: Request, res: Response, next) => {
   try {
     const row = await fetchSinv(req.user!.tenantId, Number(req.params.id))
@@ -612,6 +661,10 @@ export async function insertSalesInvoice(client: PoolClient, tenantId: number, b
   )
   const sinvId = rows[0].id as number
   await applyInvoiceEffects(client, tenantId, sinvNo, null, status, row)
+  if ((b.recurringFrequency ?? b.recurring_frequency ?? 'none') !== 'none') {
+    await client.query('UPDATE sales_invoices SET recurring_mode = $2 WHERE id = $1', [sinvId, recurringMode(b.recurringMode)])
+    await refreshRecurring(client, tenantId, sinvId)
+  }
   return { id: sinvId, sinvNo }
 }
 
@@ -715,6 +768,8 @@ router.put('/invoices/:id', async (req: Request, res: Response, next) => {
        b.recurringEndDate ?? b.recurring_end_date ?? prev.recurring_end_date ?? null,
       ],
     )
+    if (b.recurringMode !== undefined) await client.query('UPDATE sales_invoices SET recurring_mode = $2 WHERE id = $1', [sinvId, recurringMode(b.recurringMode)])
+    await refreshRecurring(client, tenantId, sinvId)
 
     if (newStatus !== prevStatus || SINV_BOOKED.includes(newStatus)) {
       await applyInvoiceEffects(client, tenantId, sinvNo, prevStatus, newStatus, v)

@@ -1,6 +1,6 @@
 /** Payroll → Pay Runs: list of months, a new run, and one run's payslips with every action */
 import { useEffect, useMemo, useState } from 'react'
-import { Plus, ArrowLeft, RefreshCw, CheckCircle2, Banknote, RotateCcw, Download, Mail, MessageCircle, FileText, Pencil, Trash2, AlertTriangle, Search } from 'lucide-react'
+import { Landmark, Send, Plus, ArrowLeft, RefreshCw, CheckCircle2, Banknote, RotateCcw, Download, Mail, MessageCircle, FileText, Pencil, Trash2, AlertTriangle, Search } from 'lucide-react'
 import { api, downloadFile } from '../../services/api'
 import { Badge, INR, Modal, errMsg, fmtDate } from '../travel/travelUi'
 import { monthLabel, shiftMonth, thisMonth } from '../hrm/hrTypes'
@@ -96,6 +96,7 @@ function RunDetail({ runId, canWrite, onBack, onSuccess, onError }: { runId: num
   const [confirm, setConfirm] = useState<'finalise' | 'reopen' | 'delete' | null>(null)
   const [pay, setPay] = useState<{ date: string; accountCode: string; accounts: { code: string; name: string }[] } | null>(null)
   const [edit, setEdit] = useState<Payslip | null>(null)
+  const [bankOpen, setBankOpen] = useState(false)
 
   if (!run) return <p className="trv-help">Loading…</p>
   const draft = run.status === 'Draft'
@@ -103,12 +104,6 @@ function RunDetail({ runId, canWrite, onBack, onSuccess, onError }: { runId: num
     const r = await api.post<{ sent: number; failed: string[]; skipped: string[] }>(`/payroll/runs/${runId}/${channel}`, {})
     if (r.failed.length) onError(`Not sent: ${r.failed.slice(0, 3).join('; ')}${r.failed.length > 3 ? ` … and ${r.failed.length - 3} more` : ''}`)
     return `${r.sent} payslip(s) sent by ${channel === 'email' ? 'email' : 'WhatsApp'}${r.skipped.length ? ` · skipped: ${r.skipped.join(', ')}` : ''}`
-  })
-  const bankFile = () => doAction('bank', async () => {
-    const h = await downloadFile(`/payroll/runs/${runId}/bank-file`, `salary-${run.month}.csv`)
-    const missing = h.get('X-Missing-Bank')
-    if (missing) onError(`No bank details for: ${decodeURIComponent(missing)} — they are in the file with blanks; add the details in HRMS.`)
-    return 'Bank file downloaded'
   })
 
   return (<>
@@ -138,7 +133,7 @@ function RunDetail({ runId, canWrite, onBack, onSuccess, onError }: { runId: num
     <div className="coa-toolbar" style={{ flexWrap: 'wrap' }}>
       <div className="coa-search-wrap" style={{ flex: '1 1 180px', minWidth: 140 }}><Search size={14} className="coa-search-icon"/><input maxLength={100} className="coa-search" placeholder="Search employee…" value={search} onChange={e => setSearch(e.target.value)}/></div>
       {!draft && <>
-        <button className="coa-btn-outline" disabled={!!busy} onClick={() => void bankFile()}><Download size={14}/> Bank File</button>
+        <button className="coa-btn-outline" disabled={!!busy} onClick={() => setBankOpen(true)}><Landmark size={14}/> Bank File{run.bankSentAt ? ' ✓' : ''}</button>
         {canWrite && <button className="coa-btn-outline" disabled={!!busy} onClick={() => void send('email')}><Mail size={14}/> {busy === 'email' ? 'Sending…' : 'Email Payslips'}</button>}
         {canWrite && <button className="coa-btn-outline" disabled={!!busy} onClick={() => void send('whatsapp')}><MessageCircle size={14}/> {busy === 'whatsapp' ? 'Sending…' : 'WhatsApp Payslips'}</button>}
       </>}
@@ -202,6 +197,7 @@ function RunDetail({ runId, canWrite, onBack, onSuccess, onError }: { runId: num
         <p className="trv-help" style={{ marginTop: 8 }}>Posts Dr Salaries Payable, Cr the bank / cash account. Use the bank file to make the transfers.</p>
       </Modal>
     )}
+    {bankOpen && <BankFileWindow runId={runId} canWrite={canWrite} onClose={() => setBankOpen(false)} onSent={async m => { setBankOpen(false); await load(); onSuccess(m) }} onError={onError}/>}
     {edit && <SlipWindow slip={edit} month={run.month} editable={draft && canWrite} onClose={() => setEdit(null)} onSaved={async () => { setEdit(null); await load(); onSuccess('Payslip updated') }} onError={onError}/>}
   </>)
 }
@@ -250,6 +246,98 @@ function SlipWindow({ slip, month, editable, onClose, onSaved, onError }: { slip
         </div>
         <p className="trv-help" style={{ marginTop: 6 }}>Advance recovery reduces Employee Advances in the accounts. Leave TDS Override empty to use the calculated amount.</p>
       </>)}
+    </Modal>
+  )
+}
+
+type BankRow = { code: string; name: string; holder: string; accountNo: string; ifsc: string; bank: string; amount: number }
+type BankAcc = { id: number; label: string; bankName: string; branchName: string; accountName: string; accountNo: string; ifsc: string; isDefault: boolean }
+type BankView = { month: string; rows: BankRow[]; total: number; missing: string[]; accounts: BankAcc[]; lastTo: string; lastAccountId: number | null; sent: { at: string; to: string; by: string } | null; mailReady: boolean }
+
+/**
+ * Bank File: the salary transfer list on screen (who, which account, how much), download it, or send it to the bank —
+ * the email carries a transfer request letter (PDF: debit our account …, credit these employees) and the CSV for upload.
+ */
+function BankFileWindow({ runId, canWrite, onClose, onSent, onError }: { runId: number; canWrite: boolean; onClose: () => void; onSent: (m: string) => Promise<void>; onError: (m: string) => void }) {
+  const [v, setV] = useState<BankView | null>(null)
+  const [f, setF] = useState({ to: '', cc: '', accountId: 0, note: '' })
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  useEffect(() => {
+    api.get<BankView>(`/payroll/runs/${runId}/bank-file/view`).then(d => {
+      setV(d)
+      const acc = d.accounts.find(a => a.id === d.lastAccountId) ?? d.accounts[0]
+      const last = d.lastTo.split(',').map(x => x.trim()).filter(Boolean)
+      setF(x => ({ ...x, to: last[0] ?? '', cc: last.slice(1).join(', '), accountId: acc?.id ?? 0 }))
+    }).catch(e => { onError(errMsg(e, 'Could not load the bank file')); onClose() })
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [runId])
+  if (!v) return <Modal title="Bank File" width={520} onClose={onClose}><p className="trv-help">Loading…</p></Modal>
+  const download = () => void downloadFile(`/payroll/runs/${runId}/bank-file`, `salary-${v.month}.csv`).catch(e => onError(errMsg(e, 'Download failed')))
+  const send = async () => {
+    setErr('')
+    if (!f.to.trim()) { setErr('Enter the bank’s email address.'); return }
+    setBusy(true)
+    try {
+      const r = await api.post<{ sentTo: string[]; employees: number; total: number }>(`/payroll/runs/${runId}/bank-file/email`, f)
+      await onSent(`Bank file for ${monthLabel(v.month)} sent to ${r.sentTo.join(', ')} — ${r.employees} employee(s), ${INR(r.total)}`)
+    } catch (e) { setErr(errMsg(e, 'Could not send the bank file')) } finally { setBusy(false) }
+  }
+  const canSend = canWrite && v.mailReady && v.accounts.length > 0 && v.missing.length === 0 && v.rows.length > 0
+  return (
+    <Modal title={`Bank File — ${monthLabel(v.month)}`} width={880} onClose={() => !busy && onClose()} footer={<>
+      <button className="coa-btn-outline" onClick={onClose} disabled={busy}>Close</button>
+      <button className="coa-btn-outline" onClick={download} disabled={busy}><Download size={14}/> Download CSV</button>
+      {canWrite && <button className="coa-btn-primary" onClick={() => void send()} disabled={busy || !canSend}><Send size={14}/> {busy ? 'Sending…' : v.sent ? 'Send again' : 'Send to bank'}</button>}
+    </>}>
+      <div className="pr-bank">
+        <div className="pr-bank-sum">
+          <div><span>Employees</span><b>{v.rows.length}</b></div>
+          <div className="main"><span>Total to transfer</span><b>{INR(v.total)}</b></div>
+          <div><span>Sent to bank</span><b className={v.sent ? 'ok' : 'no'}>{v.sent ? `${fmtDate(v.sent.at)} · ${v.sent.to}` : 'Not yet'}</b></div>
+        </div>
+        {v.missing.length > 0 && <div className="hr-note warn"><AlertTriangle size={13}/> No bank account / IFSC for {v.missing.join(', ')} — add them in HRMS → Employees before sending.</div>}
+        <div className="coa-table-wrap pr-bank-table">
+          <table className="coa-table">
+            <thead><tr><th>#</th><th>Employee</th><th>Account holder</th><th>Account number</th><th>IFSC</th><th>Bank</th><th style={{ textAlign: 'right' }}>Amount</th></tr></thead>
+            <tbody>{v.rows.map((r, i) => {
+              const miss = !r.accountNo || !r.ifsc
+              return (
+                <tr key={r.code} className={miss ? 'pr-bank-miss' : undefined}>
+                  <td>{i + 1}</td>
+                  <td><b>{r.name}</b><div className="pr-bank-sub">{r.code}</div></td>
+                  <td>{r.holder}</td>
+                  <td className="pr-bank-mono">{r.accountNo || '— missing —'}</td>
+                  <td className="pr-bank-mono">{r.ifsc || '— missing —'}</td>
+                  <td>{r.bank}</td>
+                  <td style={{ textAlign: 'right', fontWeight: 700 }}>{INR(r.amount)}</td>
+                </tr>
+              )
+            })}</tbody>
+            <tfoot><tr><td colSpan={6}>Total</td><td style={{ textAlign: 'right' }}>{INR(v.total)}</td></tr></tfoot>
+          </table>
+        </div>
+
+        {canWrite && (
+          <section className="pr-bank-send">
+            <h4><Send size={14}/> Send to the bank for processing</h4>
+            {!v.mailReady && <div className="hr-note warn"><AlertTriangle size={13}/> Email is not set up yet — an Admin can set it up in Business Control → Email.</div>}
+            {v.accounts.length === 0 && <div className="hr-note warn"><AlertTriangle size={13}/> Add the account salaries are paid from in Business Control → Bank Accounts.</div>}
+            <div className="coa-form-grid pr-bank-form">
+              <label>Debit from (our account)
+                <select value={f.accountId} onChange={e => setF({ ...f, accountId: Number(e.target.value) })} disabled={!v.accounts.length} aria-label="Debit from">
+                  {v.accounts.map(a => <option key={a.id} value={a.id}>{a.bankName}{a.branchName ? `, ${a.branchName}` : ''} — {a.accountNo}{a.isDefault ? ' (default)' : ''}</option>)}
+                </select>
+              </label>
+              <label>Bank's email<input type="email" value={f.to} maxLength={200} placeholder="relationship.manager@bank.com" aria-label="Bank email" onChange={e => setF({ ...f, to: e.target.value })}/></label>
+              <label>CC (optional)<input value={f.cc} maxLength={400} placeholder="accounts@yourcompany.com" aria-label="CC" onChange={e => setF({ ...f, cc: e.target.value })}/></label>
+              <label>Note to the bank (optional)<input value={f.note} maxLength={1000} placeholder="e.g. Please credit by the 1st" aria-label="Note" onChange={e => setF({ ...f, note: e.target.value })}/></label>
+            </div>
+            <p className="trv-help">The email carries a transfer request letter (PDF: debit our account, credit these {v.rows.length} employees, total {INR(v.total)}) and the file for upload (CSV).</p>
+            {err && <div className="hr-note warn" role="alert"><AlertTriangle size={13}/> {err}</div>}
+          </section>
+        )}
+      </div>
     </Modal>
   )
 }

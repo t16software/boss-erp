@@ -13,7 +13,7 @@ import SearchCombo from './SearchCombo'
 
 export type SelectOption = { value: string | number; label: string; hint?: string }
 
-export default function SearchSelect({ value, onChange, options, placeholder = 'Type to search…', emptyLabel, className = 'coa-input', disabled, hasError, style, ariaLabel }: {
+export default function SearchSelect({ value, onChange, options, placeholder = 'Type to search…', emptyLabel, className = 'coa-input', disabled, hasError, style, ariaLabel, onCreate, createLabel }: {
   value: string | number | null | undefined
   onChange: (value: string | number) => void
   options: SelectOption[]
@@ -25,6 +25,9 @@ export default function SearchSelect({ value, onChange, options, placeholder = '
   hasError?: boolean
   style?: React.CSSProperties
   ariaLabel?: string
+  /** Offer "+ Add …" when the typed text names no option (e.g. add a contact right here) */
+  onCreate?: (text: string) => void
+  createLabel?: (text: string) => string
 }) {
   const chosen = value === null || value === undefined || value === '' || value === 0 ? undefined : options.find(o => String(o.value) === String(value))
   const [text, setText] = useState(chosen?.label ?? '')
@@ -49,6 +52,8 @@ export default function SearchSelect({ value, onChange, options, placeholder = '
       wrapperStyle={style}
       disabled={disabled}
       hasError={hasError}
+      onCreate={onCreate}
+      createLabel={createLabel}
     />
   )
 }

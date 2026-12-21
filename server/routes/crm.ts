@@ -22,6 +22,7 @@ import { toCamel } from '../lib/transform.js'
 import { RuleError } from '../lib/sales-rules.js'
 import { limitCustomers } from '../middleware/planLimits.js'
 import { captureRouter } from './crmCapture.js'
+import { SUPPORT_EMAIL } from '../lib/supportSession.js'
 
 const router = Router()
 router.use(authenticate)
@@ -34,6 +35,20 @@ const installed: RequestHandler = async (req, res, next) => {
 }
 router.use(installed)
 // Lead capture channels, capture log and CSV import (before the generic /:entity routes)
+/**
+ * The organisation's active users, to assign leads and deals to (searchable "Assigned to" lists).
+ * Under /leads, /deals and /channels too, so whoever may open that page can pick from it.
+ */
+const assignees: RequestHandler = async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT id, name, email, role FROM app_users WHERE tenant_id = $1 AND status = 'Active' AND LOWER(email) <> $2 ORDER BY name`,
+      [req.user!.tenantId, SUPPORT_EMAIL])
+    res.json(rows)
+  } catch (err) { next(err) }
+}
+router.get(['/assignees', '/leads/assignees', '/deals/assignees'], assignees)
+
 router.use(captureRouter)
 const WRITERS = requireRole('Super Admin', 'Admin', 'Finance Manager', 'Branch Accountant')
 

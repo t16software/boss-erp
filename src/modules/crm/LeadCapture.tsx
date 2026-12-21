@@ -13,6 +13,7 @@ import { api } from '../../services/api'
 import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import { usePageSize, RowsSelect } from '../shared/tableUtils'
 import { BrandIcon } from './brandIcons'
+import AssigneeSelect from './AssigneeSelect'
 import { useLatest } from '../../services/useLatest'
 import {
   type Lead, type LeadChannel, type ChannelKind, type CaptureEvent,
@@ -83,12 +84,11 @@ function CopyField({ label, value, k, copy, copied, mono = true }: { label: stri
 // ═════════════════════════════════════════════════════════════════════════════
 // Panel
 // ═════════════════════════════════════════════════════════════════════════════
-export function LeadCapturePanel({ canWrite, channels, setChannels, leads, owners, onLeadsChanged, onSuccess, onError }: {
+export function LeadCapturePanel({ canWrite, channels, setChannels, leads, onLeadsChanged, onSuccess, onError }: {
   canWrite: boolean
   channels: LeadChannel[]
   setChannels: (fn: (p: LeadChannel[]) => LeadChannel[]) => void
   leads: Lead[]
-  owners: string[]
   onLeadsChanged: () => void
   onSuccess: (m: string) => void
   onError: (m: string) => void
@@ -355,11 +355,11 @@ export function LeadCapturePanel({ canWrite, channels, setChannels, leads, owner
         )}
       </section>}
 
-      {form && <ChannelForm kind={form.kind} ch={form.ch} owners={owners} onClose={() => setForm(null)} onError={onError}
+      {form && <ChannelForm kind={form.kind} ch={form.ch} onClose={() => setForm(null)} onError={onError}
         onSaved={(c, isNew) => { setView('channels'); setChannels(p => (isNew ? [...p, c] : p.map(x => (x.id === c.id ? c : x)))); setForm(null); onSuccess(`${c.name} ${isNew ? 'connected' : 'saved'}.`); if (isNew) setSetupId(c.id) }}/>}
       {setup && <SetupGuide ch={setup} canWrite={canWrite} log={log.filter(e => e.channelId === setup.id)} onClose={() => setSetupId(null)} onError={onError} onSuccess={onSuccess}
         onChanged={c => setChannels(p => p.map(x => (x.id === c.id ? c : x)))} onTested={() => void loadLog()}/>}
-      {importing && <ImportCsv owners={owners} onClose={() => setImporting(false)} onError={onError}
+      {importing && <ImportCsv onClose={() => setImporting(false)} onError={onError}
         onDone={msg => { onSuccess(msg); onLeadsChanged(); void loadLog() }}/>}
       {delCh && (
         <div className="coa-modal-overlay">
@@ -377,8 +377,8 @@ export function LeadCapturePanel({ canWrite, channels, setChannels, leads, owner
 // ═════════════════════════════════════════════════════════════════════════════
 // Add / edit a channel
 // ═════════════════════════════════════════════════════════════════════════════
-function ChannelForm({ kind, ch, owners, onClose, onSaved, onError }: {
-  kind: ChannelKind; ch?: LeadChannel; owners: string[]; onClose: () => void; onSaved: (c: LeadChannel, isNew: boolean) => void; onError: (m: string) => void
+function ChannelForm({ kind, ch, onClose, onSaved, onError }: {
+  kind: ChannelKind; ch?: LeadChannel; onClose: () => void; onSaved: (c: LeadChannel, isNew: boolean) => void; onError: (m: string) => void
 }) {
   const [f, setF] = useState({ name: ch?.name ?? KINDS[kind].label, assignTo: ch?.assignTo ?? '', autoTask: ch?.autoTask ?? true, pageAccessToken: '', appSecret: '', defaultCampaign: ch?.defaultCampaign ?? '' })
   const [names, setNames] = useState<{ id: string; name: string }[]>(() => Object.entries(ch?.campaignNames ?? {}).map(([id, name]) => ({ id, name })))
@@ -402,7 +402,7 @@ function ChannelForm({ kind, ch, owners, onClose, onSaved, onError }: {
         <form className="coa-modal-body" onSubmit={e => { e.preventDefault(); void save() }}>
           <div className="coa-form-grid crm-form" style={{ gridTemplateColumns: 'repeat(2, 1fr)' }}>
             <label className="coa-label full">Channel name <span className="req">*</span><input maxLength={120} className={fe.cls('name', 'coa-input')} value={f.name} onChange={e => setF({ ...f, name: e.target.value })} placeholder="e.g. Diwali sale – Instagram" autoFocus/><FieldError msg={fe.errors.name}/></label>
-            <label className="coa-label">Assign new leads to<input maxLength={120} className="coa-input" list="crm-owners" value={f.assignTo} onChange={e => setF({ ...f, assignTo: e.target.value })} placeholder="Sales person (optional)"/></label>
+            <div className="coa-label">Assign new leads to<AssigneeSelect scope="channels" value={f.assignTo} onChange={v => setF({ ...f, assignTo: v })} placeholder="Sales person (optional)"/></div>
             <label className="crm-checkline" style={{ alignSelf: 'end', paddingBottom: '0.55rem' }}><input type="checkbox" checked={f.autoTask} onChange={e => setF({ ...f, autoTask: e.target.checked })}/> Create a "call this lead" task</label>
             <label className="coa-label full">Default campaign <span className="crm-sub">— used when a lead arrives without one</span>
               <input className="coa-input" value={f.defaultCampaign} onChange={e => setF({ ...f, defaultCampaign: e.target.value })} maxLength={160}
@@ -430,7 +430,6 @@ function ChannelForm({ kind, ch, owners, onClose, onSaved, onError }: {
                 <input maxLength={255} className="coa-input" type="password" autoComplete="off" value={f.appSecret} onChange={e => setF({ ...f, appSecret: e.target.value })} placeholder="From your Meta app → Settings → Basic"/></label>
               <p className="crm-note full"><KeyRound size={12}/> Tokens are stored encrypted and never shown again. You can add them later from Edit.</p>
             </>}
-            <datalist id="crm-owners">{owners.map(o => <option key={o} value={o}/>)}</datalist>
           </div>
           <button type="submit" style={{ display: 'none' }} aria-hidden tabIndex={-1}/>
         </form>
@@ -636,7 +635,7 @@ const FIELDS: { key: string; label: string; guess: RegExp }[] = [
   { key: 'message', label: 'Message', guess: /(message|comment|note|enquiry|inquiry|requirement)/i },
 ]
 
-function ImportCsv({ owners, onClose, onDone, onError }: { owners: string[]; onClose: () => void; onDone: (m: string) => void; onError: (m: string) => void }) {
+function ImportCsv({ onClose, onDone, onError }: { onClose: () => void; onDone: (m: string) => void; onError: (m: string) => void }) {
   const [file, setFile] = useState('')
   const [rows, setRows] = useState<string[][]>([])
   const [map, setMap] = useState<Record<string, number>>({})
@@ -699,8 +698,7 @@ function ImportCsv({ owners, onClose, onDone, onError }: { owners: string[]; onC
             <div className="coa-form-grid crm-form" style={{ gridTemplateColumns: 'repeat(3, 1fr)', marginTop: '0.9rem' }}>
               <label className="coa-label">Source<select className="coa-input" value={source} onChange={e => setSource(e.target.value)}>{SOURCES.map(s => <option key={s}>{s}</option>)}</select></label>
               <label className="coa-label">Campaign <span className="crm-sub">(if not in the file)</span><input maxLength={160} className="coa-input" value={campaign} onChange={e => setCampaign(e.target.value)} placeholder="e.g. Diwali sale"/></label>
-              <label className="coa-label">Assign to<input maxLength={120} className="coa-input" list="crm-owners-imp" value={assignTo} onChange={e => setAssignTo(e.target.value)} placeholder="Optional"/></label>
-              <datalist id="crm-owners-imp">{owners.map(o => <option key={o} value={o}/>)}</datalist>
+              <div className="coa-label">Assign to<AssigneeSelect scope="leads" value={assignTo} onChange={setAssignTo} placeholder="Optional"/></div>
             </div>
             <div className="crm-section-title" style={{ margin: '0.9rem 0 0.5rem' }}>Match columns</div>
             <div className="crm-map-grid">

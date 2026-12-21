@@ -21,6 +21,7 @@ import { defaultBranch, canPickBranch, multiBranch } from '../../services/branch
 import { fromSource, lockedTip, LOCKED_TAX_FIELDS, taxLocked, lockedGst, type SourcedLine } from './lineSource'
 import BranchTag from '../shared/BranchTag'
 import { InternalNotesField, InternalNotesView } from '../shared/InternalNotes'
+import RecurringInvoices from './RecurringInvoices'
 import SearchSelect from '../shared/SearchSelect'
 import { useQuickCustomer } from '../shared/QuickCustomer'
 
@@ -65,6 +66,9 @@ export type InvoiceDoc = {
   deletedAt?: string | null
   recurringFrequency?: string
   recurringEndDate?: string | null
+  recurringMode?: 'draft' | 'email'
+  recurringNextDate?: string | null
+  recurringParentId?: number | null
   gstType?: 'cgst_sgst' | 'igst'
   taxMode?: 'exclusive' | 'inclusive' | 'exempt'
 }
@@ -128,6 +132,8 @@ type FormDraft = {
   gstType: 'cgst_sgst' | 'igst'
   recurringFrequency: 'none' | 'weekly' | 'monthly' | 'quarterly' | 'yearly'
   recurringEndDate: string
+  /** What the next invoices do: saved as a draft to check, or posted and emailed to the customer */
+  recurringMode: 'draft' | 'email'
   items: InvItem[]
 }
 
@@ -136,7 +142,7 @@ const EMPTY_FORM: FormDraft = {
   dueDate: '', status: 'Draft', notes: '', internalNotes: '',
   billTo: '', shipTo: '', taxMode: 'exclusive',
   gstType: 'cgst_sgst',
-  recurringFrequency: 'none', recurringEndDate: '',
+  recurringFrequency: 'none', recurringEndDate: '', recurringMode: 'draft',
   items: [],
 }
 
@@ -209,6 +215,7 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
     return () => clearTimeout(t)
   }, [highlightId])
 
+  const [showRecurring, setShowRecurring] = useState(false)
   const loadDocs = (deleted = false) => {
     setLoading(true)
     const url = deleted ? '/sales-flow/invoices?deleted=true' : '/sales-flow/invoices'
@@ -329,6 +336,7 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
       gstType:    d.gstType ?? 'cgst_sgst',
       recurringFrequency: (d.recurringFrequency ?? 'none') as FormDraft['recurringFrequency'],
       recurringEndDate:   d.recurringEndDate ?? '',
+      recurringMode:      d.recurringMode === 'email' ? 'email' : 'draft',
       items:      Array.isArray(d.items) ? d.items.map(i => ({ ...i })) : [],
     })
     setFullPage(false); setShowForm(true)
@@ -414,6 +422,7 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
       gstType:       form.gstType,
       recurringFrequency: form.recurringFrequency,
       recurringEndDate:   form.recurringFrequency !== 'none' ? (form.recurringEndDate || null) : null,
+      recurringMode:      form.recurringMode,
     }
     setSaving(true)
     try {
@@ -527,8 +536,10 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
         >
           <Trash2 size={13}/> {showDeleted ? 'Hide Deleted' : 'Show Deleted'}
         </button>
+        <button className="coa-btn-outline" style={{ flexShrink: 0 }} onClick={() => setShowRecurring(true)} title="Invoices that repeat: next dates, pause, stop">↻ Recurring</button>
         {canWrite && <button className="coa-btn-primary" style={{ flexShrink: 0 }} onClick={openAdd}><Plus size={14}/> New Invoice</button>}
       </div>
+      {showRecurring && <RecurringInvoices canWrite={canWrite} onClose={() => setShowRecurring(false)} onChanged={() => loadDocs(showDeleted)} onSuccess={onSuccess} onError={onError}/>}
 
       {/* Active ID filter banner */}
       {idFilter !== null && (() => {
@@ -574,6 +585,7 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
                     {d.posOrderId && <span className="sl-tag sl-tag--warning">POS</span>}
                     {d.dvId && <span className="sl-tag sl-tag--success">From delivery</span>}
                     {d.recurringFrequency && d.recurringFrequency !== 'none' && <span className="sl-tag sl-tag--info">↻ {d.recurringFrequency}</span>}
+                    {d.recurringParentId && <span className="sl-tag sl-tag--info" title="Made automatically from a recurring invoice">↻ auto</span>}
                   </>}
                 />
                 <DateCell date={d.date}/>
@@ -843,12 +855,20 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
                   <option value="yearly">Yearly</option>
                 </select>
               </label>
-              {form.recurringFrequency !== 'none' && (
+              {form.recurringFrequency !== 'none' && (<>
                 <label>
                   Recurring End Date
                   <input type="date" value={form.recurringEndDate} onChange={e => setForm(p => ({ ...p, recurringEndDate: e.target.value }))} placeholder="Leave blank for indefinite"/>
                 </label>
-              )}
+                <label>
+                  Next invoices
+                  <select value={form.recurringMode} aria-label="Next invoices" onChange={e => setForm(p => ({ ...p, recurringMode: e.target.value as FormDraft['recurringMode'] }))}>
+                    <option value="draft">Save as draft for me to check</option>
+                    <option value="email">Post and email to the customer</option>
+                  </select>
+                  <small className="inv-def-hint">Made automatically on each due date once this invoice is posted — see ↻ Recurring.</small>
+                </label>
+              </>)}
             </div>
             <div className="coa-form-grid" style={{ gridTemplateColumns: '1fr 1fr', marginTop: '0.5rem' }}>
               <label>
