@@ -11310,6 +11310,13 @@ button.coa-btn-edit:hover:not(:disabled) { background: #f1f5f9; border-color: #9
   .topbar-user-menu { position: fixed; top: 60px; left: auto; right: 0.6rem; min-width: 220px; }
   .topbar-user-menu .topbar-menu-item { min-height: 42px; }
 }
+/* Phones: the ☰ button never gives way to the icons on the right (an Admin's branch picker makes the row full) */
+@media (max-width: 600px) {
+  .topbar-brand { overflow: hidden; }
+  .topbar-brand .topbar-menu-btn { flex-shrink: 0; }
+  .topbar-brand .topbar-logo-img { min-width: 0; flex-shrink: 1; object-fit: contain; }
+  .topbar-branch .topbar-fy-select { max-width: 5.5rem; text-overflow: ellipsis; }
+}
 @media (max-width: 360px) {
   .topbar-right { gap: 0.2rem; padding-right: 0.35rem; }
   .topbar-nav, .topbar-actions { gap: 0.2rem; }

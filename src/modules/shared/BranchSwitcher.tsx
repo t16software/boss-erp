@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, getWorkingBranch, setWorkingBranch } from '../../services/api'
 import { loadBranchScope, type BranchScopeInfo } from '../../services/branchScope'
 import type { Branch } from '../../types'
+import { usePhone } from '../../services/usePhone'
 
 /**
  * Top-bar branch indicator.
@@ -12,6 +13,7 @@ import type { Branch } from '../../types'
 export default function BranchSwitcher() {
   const [scope, setScope] = useState<BranchScopeInfo | null>(null)
   const [branches, setBranches] = useState<Branch[]>([])
+  const phone = usePhone()
 
   useEffect(() => {
     void loadBranchScope().then(s => {
@@ -36,12 +38,13 @@ export default function BranchSwitcher() {
     setWorkingBranch(code)
     window.location.reload()
   }
+  // Phones: short labels so the header keeps one row (☰, logo and avatar stay visible)
   return (
-    <div className="topbar-fy-wrap" title="Branch you are working in — limits what you see and where new records go">
+    <div className="topbar-fy-wrap topbar-branch" title="Branch you are working in — limits what you see and where new records go">
       <span className="topbar-fy-label">Branch</span>
-      <select className="topbar-fy-select" value={getWorkingBranch()} onChange={e => change(e.target.value)}>
-        <option value="">All branches</option>
-        {active.map(b => <option key={b.code} value={b.code}>{b.code}{b.isMain ? ' (Main)' : ''}</option>)}
+      <select className="topbar-fy-select" value={getWorkingBranch()} onChange={e => change(e.target.value)} aria-label="Branch">
+        <option value="">{phone ? 'All' : 'All branches'}</option>
+        {active.map(b => <option key={b.code} value={b.code}>{b.code}{b.isMain && !phone ? ' (Main)' : ''}</option>)}
       </select>
     </div>
   )

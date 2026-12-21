@@ -4,6 +4,7 @@ import WebsiteDialog from './WebsiteDialog'
 import MyHrDialog from '../hrm/MyHrDialog'
 import HeaderSearch from './HeaderSearch'
 import BranchSwitcher from './BranchSwitcher'
+import { usePhone } from '../../services/usePhone'
 import {
   Bell,
   Headphones,
@@ -115,6 +116,9 @@ export function AppTopbar() {
     }
   }
 
+  // Phones: "26-27" for 2026-27 so the header keeps one row with the branch picker
+  const phone = usePhone()
+  const shortFy = (fy: string) => phone ? fy.replace(/^20(\d\d)/, '$1') : fy
   return (
     <>
     <header className={`topbar${mobileSearch ? ' search-open' : ''}`}>
@@ -298,10 +302,10 @@ export function AppTopbar() {
               value={sysConfig.fiscalYear}
               onChange={e => onFiscalYearChange(e.target.value)}
             >
-              {fiscalYearOptions(sysConfig.fiscalYear).map(fy => <option key={fy} value={fy}>{fy}</option>)}
+              {fiscalYearOptions(sysConfig.fiscalYear).map(fy => <option key={fy} value={fy}>{shortFy(fy)}</option>)}
             </select>
           ) : (
-            <span className="topbar-fy-value">{sysConfig.fiscalYear}</span>
+            <span className="topbar-fy-value">{shortFy(sysConfig.fiscalYear)}</span>
           )}
         </div>
         <div
