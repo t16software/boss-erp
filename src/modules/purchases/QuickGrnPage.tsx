@@ -8,12 +8,13 @@
  * Against a purchase order the GRN is "Partial" when less than is due arrives, else "Received".
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, Check, CalendarDays, ChevronRight, ClipboardList, Minus, PackageCheck, PackageOpen, Plus, ScanLine, Search, Trash2, Truck, X } from 'lucide-react'
+import { ArrowLeft, Check, CalendarDays, ChevronRight, ClipboardList, Minus, PackageCheck, PackageOpen, Plus, ScanLine, Search, Trash2, Truck, UserPlus, X } from 'lucide-react'
 import { api, decodeJwt, getToken } from '../../services/api'
 import { defaultBranch, loadBranchScope } from '../../services/branchScope'
 import { localToday } from '../../services/dates'
 import type { Branch, Product } from '../../types'
 import './QuickGrnPage.css'
+import { QuickCustomerDialog } from '../shared/QuickCustomer'
 
 type Vendor = { id: number; code?: string; name: string; status?: string; deletedAt?: string | null }
 type DocItem = { productId?: number | null; productName: string; qty: number; unit?: string; unitPrice?: number; taxPct?: number }
@@ -79,6 +80,9 @@ export default function QuickGrnPage() {
   const [vendorQuery, setVendorQuery] = useState('')
   /** The vendor picker opens as soon as the page loads — the first thing to answer is who the delivery is from */
   const [pickerOpen, setPickerOpen] = useState(true)
+  /** "Add new vendor" from the picker: the short form, then the new vendor is chosen */
+  const [addVendor, setAddVendor] = useState<string | null>(null)
+  const tenantId = decodeJwt<{ tenantId?: number }>(getToken())?.tenantId ?? 0
   const [poId, setPoId] = useState<number | null>(null)
   const [date, setDate] = useState(localToday())
   const [vendorRef, setVendorRef] = useState('')
@@ -314,6 +318,7 @@ export default function QuickGrnPage() {
 
   // ── Form ───────────────────────────────────────────────────────────────────
   return (
+    <>
     <div className="qg">
       <header className="qg-hero">
         <div className="qg-hero-top">
@@ -495,17 +500,31 @@ export default function QuickGrnPage() {
         <VendorSheet
           vendors={vendorMatches} total={vendors.length} query={vendorQuery} onQuery={setVendorQuery}
           openPoCount={openPoCount} currentId={vendorId} onPick={pickVendor} onClose={() => { setPickerOpen(false); setVendorQuery('') }}
+          onAdd={name => setAddVendor(name)}
         />
       )}
     </div>
+    {addVendor !== null && (
+      // Outside .qg so the app's form styles apply
+      <QuickCustomerDialog kind="vendor" from="Quick GRN" name={addVendor} tenantId={tenantId} onClose={() => setAddVendor(null)}
+        onCreated={c => {
+          const v: Vendor = { id: c.id, code: c.code, name: c.name, status: c.status }
+          setVendors(prev => [...prev, v])
+          setAddVendor(null)
+          pickVendor(v)
+        }}/>
+    )}
+    </>
   )
 }
 
 /** Who the delivery is from — full screen on phones, a centred panel on wider screens */
-function VendorSheet({ vendors, total, query, onQuery, openPoCount, currentId, onPick, onClose }: {
+function VendorSheet({ vendors, total, query, onQuery, openPoCount, currentId, onPick, onClose, onAdd }: {
   vendors: Vendor[]; total: number; query: string; onQuery: (q: string) => void
   openPoCount: Map<number, number>; currentId: number | null
   onPick: (v: Vendor) => void; onClose: () => void
+  /** "Add new vendor" — the typed name, if it names no vendor */
+  onAdd: (name: string) => void
 }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
@@ -544,9 +563,20 @@ function VendorSheet({ vendors, total, query, onQuery, openPoCount, currentId, o
             onKeyDown={e => { if (e.key === 'Enter' && vendors.length === 1) onPick(vendors[0]) }}/>
           {query && <button type="button" className="qg-icon-btn" aria-label="Clear search" onClick={() => onQuery('')}><X size={16}/></button>}
         </label>
+        {(() => {
+          const typed = query.trim()
+          const isNew = !!typed && !vendors.some(v => norm(v.name) === norm(typed))
+          return (
+            <button type="button" className="qg-choose qg-add-vendor" onClick={() => onAdd(isNew ? typed : '')}>
+              <span className="qg-choose-icon"><UserPlus size={20}/></span>
+              <span className="qg-option-text"><span>{isNew ? `Add “${typed}” as a new vendor` : 'Add new vendor'}</span><small>Saved to your vendors — GSTIN can fill the details</small></span>
+              <ChevronRight size={20}/>
+            </button>
+          )
+        })()}
         <div className="qg-sheet-body">
           {vendors.length === 0 ? (
-            <p className="qg-sheet-empty">{total ? `No vendor matches "${query.trim()}"` : 'No vendors yet — add them on the Vendors page first.'}</p>
+            <p className="qg-sheet-empty">{total ? `No vendor matches "${query.trim()}" — add them above.` : 'No vendors yet — add your first one above.'}</p>
           ) : (
             <>
               {withPo.length > 0 && <p className="qg-label"><ClipboardList size={14}/> With open purchase orders</p>}

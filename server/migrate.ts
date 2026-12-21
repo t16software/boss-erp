@@ -11,43 +11,14 @@
 
 import 'dotenv/config'
 import { masterPool, poolForTenant, tenantDbName, MASTER_DB_NAME } from './db.js'
-import { migrateUp, migrateDown } from './lib/migrations.js'
-import { ensureTenantDatabase, listTenantIds, tenantDatabaseExists } from './lib/tenant-db.js'
+import { migrateDown } from './lib/migrations.js'
+import { migrateAll } from './lib/migrateAll.js'
+import { listTenantIds, tenantDatabaseExists } from './lib/tenant-db.js'
 
 const log = (msg: string) => console.log(msg)
 
 async function runUp() {
-  console.log(`\n[master] ${MASTER_DB_NAME}`)
-  const client = await masterPool.connect()
-  try {
-    const applied = await migrateUp(client, log)
-    if (applied.length === 0) console.log('  ✓ up to date')
-  } finally {
-    client.release()
-  }
-
-  // One organisation's failure must not leave the others un-migrated: carry on, then report and
-  // exit non-zero so the deploy stops (the failed migration was rolled back — that DB is unchanged)
-  const failed: { id: number; error: string }[] = []
-  const ids = await listTenantIds()
-  for (const id of ids) {
-    console.log(`\n[tenant ${id}] ${tenantDbName(id)}`)
-    try {
-      // Creates the DB if missing, migrates it and syncs the tenant row
-      let any = false
-      await ensureTenantDatabase(id, msg => { any = true; log(msg) })
-      if (!any) console.log('  ✓ up to date')
-    } catch (err) {
-      const error = err instanceof Error ? err.message : String(err)
-      console.error(`  ✗ ${error}`)
-      failed.push({ id, error })
-    }
-  }
-  if (failed.length) {
-    throw new Error(`${failed.length} of ${ids.length} organisation database(s) failed: ` +
-      failed.map(f => `tenant ${f.id} (${f.error})`).join('; '))
-  }
-  console.log(`\nMigration complete — master + ${ids.length} organisation database(s).\n`)
+  await migrateAll(log)
 }
 
 async function runDown() {

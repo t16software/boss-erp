@@ -6,6 +6,7 @@ import {
 import type { Plan, ModuleKey } from '../../types'
 import { localToday } from '../../services/dates'
 import { useFieldErrors, FieldError } from '../shared/fieldErrors'
+import { failed, type SyncResult } from '../../services/syncResult'
 
 const ALL_MODULES: { key: ModuleKey; label: string; category: string; desc: string }[] = [
   { key: 'dashboard',     label: 'Dashboard',       category: 'Core',           desc: 'KPI overview & analytics' },
@@ -95,7 +96,7 @@ const EMPTY_FORM: FormDraft = {
 
 type Props = {
   plans: Plan[]
-  onUpdate: (plans: Plan[]) => void
+  onUpdate: (plans: Plan[]) => void | Promise<SyncResult>
   onSuccess: (msg: string) => void
   onError: (msg: string) => void
 }
@@ -174,7 +175,7 @@ export default function PlansPage({ plans, onUpdate, onSuccess }: Props) {
     }
   }
 
-  const handleSave = () => {
+  const handleSave = async () => {
     const checks = {
       name:            !form.name.trim() && 'Plan name is required.',
       monthlyPrice:    form.monthlyPrice < 0 && 'Price cannot be negative.',
@@ -186,13 +187,11 @@ export default function PlansPage({ plans, onUpdate, onSuccess }: Props) {
       setActiveTab(checks.name ? 'basic' : checks.monthlyPrice || checks.annualPrice ? 'pricing' : 'access')
       return
     }
-    if (editId === null) {
-      onUpdate([...plans, { ...form, id: Date.now(), createdAt: localToday() }])
-      onSuccess(`Plan "${form.name}" created`)
-    } else {
-      onUpdate(plans.map(p => p.id === editId ? { ...p, ...form } : p))
-      onSuccess(`Plan "${form.name}" updated`)
-    }
+    const res = await onUpdate(editId === null
+      ? [...plans, { ...form, id: Date.now(), createdAt: localToday() }]
+      : plans.map(p => p.id === editId ? { ...p, ...form } : p))
+    if (failed(res)) return   // form stays open with what was typed
+    onSuccess(editId === null ? `Plan "${form.name}" created` : `Plan "${form.name}" updated`)
     closeForm()
   }
 

@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import {
   Building2, Calendar,
   Save, RotateCcw, Palette,
-  CreditCard, CheckCircle2, X, Zap, Upload, RefreshCw, Trash2,
+  CreditCard, CheckCircle2, Zap, Upload, RefreshCw, Trash2,
 } from 'lucide-react'
 import InvoiceDefaultsTab from './InvoiceDefaultsTab'
 import { BC_ITEMS } from '../shared/businessControl'
@@ -20,21 +20,8 @@ import { fiscalYearOptions } from '../../services/fiscalYear'
 import { readLogo, LOGO_SHAPE_HINT } from '../../services/logo'
 import { usePagedRows } from '../shared/tableUtils'
 import GstLookupSection from './GstLookupSection'
+import PayBillDialog, { type BillingInvoice, type PayTo } from './PayBillDialog'
 
-type BillingInvoice = {
-  id: number
-  invoiceNo: string
-  period: string
-  dueDate: string
-  amount: number
-  currency: string
-  status: 'Due' | 'Paid' | 'Cancelled'
-  paidAt: string | null
-  planName?: string
-  reference?: string
-}
-/** Where to pay the platform (GET /billing/pay-to) */
-type PayTo = { payee: string; accounts: { bankName: string; branchName: string; accountName: string; accountNo: string; ifsc: string; upiId: string }[] }
 
 type Props = {
   config: SystemConfig
@@ -112,6 +99,7 @@ export default function SettingsPage({ config, onChange, activeUser, onSuccess, 
   const [payBill, setPayBill] = useState<BillingInvoice | null>(null)
   const [payTo, setPayTo] = useState<PayTo | null>(null)
   const dueBills = billingInvoices.filter(b => b.status === 'Due')
+  const verifyingBills = billingInvoices.filter(b => b.status === 'Submitted')
   const openPay = (bill: BillingInvoice) => {
     setPayBill(bill)
     if (!payTo) api.get<PayTo>('/billing/pay-to').then(setPayTo).catch(() => setPayTo({ payee: '', accounts: [] }))
@@ -257,7 +245,7 @@ export default function SettingsPage({ config, onChange, activeUser, onSuccess, 
                 <span>Posting Lock Date</span>
                 <input
                   type="date"
-                  value={draft.postingLockDate}
+                  value={draft.postingLockDate ?? ''}
                   onChange={e => set('postingLockDate', e.target.value)}
                 />
               </label>
@@ -468,6 +456,9 @@ export default function SettingsPage({ config, onChange, activeUser, onSuccess, 
                             <CreditCard size={13}/> Pay bill · ₹{dueBills.reduce((t, b) => t + Number(b.amount), 0).toLocaleString('en-IN')}
                           </button>
                         )}
+                        {dueBills.length === 0 && verifyingBills.length > 0 && (
+                          <span className="billing-verifying"><CheckCircle2 size={13}/> Payment being verified</span>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -536,13 +527,20 @@ export default function SettingsPage({ config, onChange, activeUser, onSuccess, 
                       <td>{inv.dueDate?.slice(0, 10)}</td>
                       <td className="right"><span className="inv-amount">₹{inv.amount.toLocaleString('en-IN')}</span></td>
                       <td className="center">
-                        <span className={`badge ${inv.status === 'Paid' ? 'badge-ok' : inv.status === 'Cancelled' ? 'badge-err' : 'badge-warn'}`}>{inv.status}</span>
+                        <span className={`badge ${inv.status === 'Paid' ? 'badge-ok' : inv.status === 'Cancelled' ? 'badge-err' : inv.status === 'Submitted' ? 'badge-info' : 'badge-warn'}`}>{inv.status === 'Submitted' ? 'Verifying' : inv.status}</span>
                         {inv.status === 'Paid' && inv.paidAt && <div className="billing-inv-sub">{new Date(inv.paidAt).toLocaleDateString('en-IN')}{inv.reference ? ` · ${inv.reference}` : ''}</div>}
+                        {inv.status === 'Submitted' && <div className="billing-inv-sub">{inv.claimMethod}{inv.claimRef ? ` · ${inv.claimRef}` : ''}</div>}
+                        {inv.status === 'Due' && inv.rejectReason && <div className="billing-inv-sub billing-inv-reject" title={inv.rejectReason}>Not accepted: {inv.rejectReason}</div>}
                       </td>
                       <td>
                         {inv.status === 'Due' && (
                           <button type="button" className="billing-pay-btn billing-pay-btn-sm" onClick={() => openPay(inv)}>
-                            How to pay
+                            Pay
+                          </button>
+                        )}
+                        {inv.status === 'Submitted' && (
+                          <button type="button" className="billing-pay-btn billing-pay-btn-sm billing-pay-btn-ghost" onClick={() => openPay(inv)}>
+                            Details
                           </button>
                         )}
                       </td>
@@ -583,38 +581,15 @@ export default function SettingsPage({ config, onChange, activeUser, onSuccess, 
         <BankAccountsSection canEdit={['Super Admin', 'Admin', 'Finance Manager'].includes(activeUser.role)} onSuccess={onSuccess} onError={onError}/>
       )}
 
-      {/* ── How to pay a bill (bank transfer / UPI to the platform) ─────── */}
+      {/* ── Pay a bill: UPI / bank transfer, then "I've paid" (the platform confirms it) ─────── */}
       {payBill && (
-        <div className="coa-modal-overlay" onClick={() => setPayBill(null)}>
-          <div className="coa-modal billing-howto" onClick={e => e.stopPropagation()} role="dialog" aria-label="How to pay">
-            <div className="coa-modal-header">
-              <h2>Pay bill {payBill.invoiceNo}</h2>
-              <button type="button" className="coa-btn-icon" onClick={() => setPayBill(null)} aria-label="Close"><X size={16}/></button>
-            </div>
-            <div className="coa-modal-body">
-              <div className="billing-howto-amount">
-                <span>{payBill.period}{payBill.planName ? ` · ${payBill.planName} plan` : ''}</span>
-                <b>₹{Number(payBill.amount).toLocaleString('en-IN')}</b>
-                <small>Due {payBill.dueDate?.slice(0, 10)}</small>
-              </div>
-              {!payTo ? <p className="billing-howto-note">Loading payment details…</p>
-                : payTo.accounts.length === 0 ? <p className="billing-howto-note">Payment details are not set up yet — please contact the {payTo.payee || 'BOSS Cloud'} team to pay this bill.</p>
-                : payTo.accounts.map((a, i) => (
-                  <dl key={i} className="billing-howto-acc">
-                    {a.upiId && <><dt>UPI ID</dt><dd className="mono">{a.upiId}</dd></>}
-                    <dt>Account name</dt><dd>{a.accountName || payTo.payee}</dd>
-                    <dt>Bank</dt><dd>{a.bankName}{a.branchName ? `, ${a.branchName}` : ''}</dd>
-                    <dt>Account no.</dt><dd className="mono">{a.accountNo}</dd>
-                    {a.ifsc && <><dt>IFSC</dt><dd className="mono">{a.ifsc}</dd></>}
-                  </dl>
-                ))}
-              <p className="billing-howto-note">Write <b className="mono">{payBill.invoiceNo}</b> as the payment remark / reference. The bill shows as Paid once the payment reaches us.</p>
-            </div>
-            <div className="coa-modal-footer">
-              <button type="button" className="coa-btn-primary" onClick={() => setPayBill(null)}>Done</button>
-            </div>
-          </div>
-        </div>
+        <PayBillDialog bill={payBill} payTo={payTo} canReport={['Super Admin', 'Admin', 'Finance Manager'].includes(activeUser.role)}
+          onClose={() => setPayBill(null)}
+          onSubmitted={b => {
+            setBillingInvoices(list => list.map(x => x.id === b.id ? b : x))
+            setPayBill(null)
+            onSuccess(`Payment details for ${b.invoiceNo} sent — we'll confirm once it reaches us.`)
+          }}/>
       )}
     </div>
   )

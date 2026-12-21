@@ -7,6 +7,7 @@ import { Badge, INR, Modal, errMsg } from '../travel/travelUi'
 import { n, qtyFmt, type BomDetail, type BomLine, type BomOp, type BomRow, type Product, type WorkCentre } from './mfgTypes'
 import { usePagedRows } from '../shared/tableUtils'
 import SearchSelect from '../shared/SearchSelect'
+import { useLatest } from '../../services/useLatest'
 
 type Props = { canWrite: boolean; onSuccess: (m: string) => void; onError: (m: string) => void }
 
@@ -89,6 +90,8 @@ function BomEditor({ id, products, centres, boms, canWrite, onClose, onSaved, on
   const [meta, setMeta] = useState<BomDetail | null>(null)
   const [busy, setBusy] = useState(false)
   const fe = useFieldErrors(f)
+  // Loaded when the BOM opens — not again after a toast, which would reset the edits
+  const onErrorRef = useLatest(onError)
   useEffect(() => {
     if (!id) return
     api.get<BomDetail>(`/mfg/boms/${id}`).then(d => {
@@ -96,8 +99,8 @@ function BomEditor({ id, products, centres, boms, canWrite, onClose, onSaved, on
       setF({ productId: String(d.productId), name: d.name, outputQty: String(n(d.outputQty)), overheadPct: String(n(d.overheadPct)), status: d.status, notes: d.notes ?? '',
         lines: d.lines.map(l => ({ kind: l.kind, productId: l.productId, qty: String(n(l.qty)), scrapPct: String(n(l.scrapPct)), notes: l.notes ?? '' })),
         operations: d.operations.map(o => ({ seq: o.seq, name: o.name, workCentreId: o.workCentreId, setupHours: String(n(o.setupHours)), hoursPerUnit: String(n(o.hoursPerUnit)), notes: o.notes ?? '' })) })
-    }).catch(e => onError(errMsg(e, 'Could not load the BOM')))
-  }, [id, onError])
+    }).catch(e => onErrorRef.current(errMsg(e, 'Could not load the BOM')))
+  }, [id, onErrorRef])
   // Live estimate: components at current cost (sub-assemblies at their own BOM cost), routing, overhead
   const est = useMemo(() => {
     if (!f) return null

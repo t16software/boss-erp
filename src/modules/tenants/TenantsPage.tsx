@@ -8,6 +8,7 @@ import { api, setToken, clearSessionData } from '../../services/api'
 import { useFieldErrors, FieldError, GST_RE, EMAIL_RE } from '../shared/fieldErrors'
 import { usePageSize, RowsSelect } from '../shared/tableUtils'
 import { ConfigFilePicker, importConfig, summaryText, NewPasswords, type ConfigFile, type NewUserPassword } from './TenantConfigFile'
+import { failed, type SyncResult } from '../../services/syncResult'
 
 const TIMEZONES = ['Asia/Kolkata', 'America/New_York', 'Europe/London', 'Asia/Dubai', 'Asia/Singapore', 'America/Los_Angeles', 'Europe/Berlin', 'Asia/Tokyo']
 const CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'AED', 'SGD', 'JPY', 'CAD', 'AUD']
@@ -23,7 +24,7 @@ const SUB_RE = /^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/
 type Props = {
   tenants: Tenant[]
   /** onCreated: called with the saved row when a tenant was added */
-  onUpdate: (tenants: Tenant[], onCreated?: (saved: Tenant) => void) => void
+  onUpdate: (tenants: Tenant[], onCreated?: (saved: Tenant) => void) => void | Promise<SyncResult>
   /** Load the tenant list again from the server (e.g. after a config import changed a company profile) */
   onReload?: () => void
   canWrite: boolean
@@ -135,7 +136,7 @@ export default function TenantsPage({ tenants, onUpdate, onReload, canWrite, onE
     }
   }
 
-  const handleSave = () => {
+  const handleSave = async () => {
     // Empty = the server makes one from the code
     const sub = (form.subdomain ?? '').trim()
     if (!fe.validate({
@@ -156,7 +157,7 @@ export default function TenantsPage({ tenants, onUpdate, onReload, canWrite, onE
       return
     }
     const file = configFile
-    onUpdate(result.data, saved => {
+    const res = await onUpdate(result.data, saved => {
       const made = (saved as Tenant & { adminUser?: { email: string; tempPassword?: string } }).adminUser
       if (made) setAdminShown({ tenant: saved.name, email: made.email, password: made.tempPassword })
       if (!file) { onReload?.(); return }
@@ -174,16 +175,24 @@ export default function TenantsPage({ tenants, onUpdate, onReload, canWrite, onE
         })
         .finally(() => onReload?.())   // fresh rows from the server (profile from the file, no admin details kept)
     })
+    // Refused by the server (e.g. the admin's email is already used): the form stays open with everything typed
+    if (failed(res)) {
+      if (/email/i.test(res)) fe.setErrors({ adminEmail: res })
+      else if (/subdomain/i.test(res)) fe.setErrors({ subdomain: res })
+      else if (/code/i.test(res)) fe.setErrors({ code: res })
+      return
+    }
     onSuccess(`Tenant "${form.name}" added`)
     closeForm()
   }
 
-  const handleSuspend = () => {
+  const handleSuspend = async () => {
     if (!suspendTarget) return
     const updated = tenants.map(t =>
       t.id === suspendTarget.id ? { ...t, status: 'Suspended' as const } : t
     )
-    onUpdate(updated)
+    const res = await onUpdate(updated)
+    if (failed(res)) return   // the server's message is shown; the tenant stays as it was
     onSuccess(`Tenant "${suspendTarget.name}" suspended`)
     setSuspendTarget(null)
   }

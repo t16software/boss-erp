@@ -12264,3 +12264,131 @@ button.prod-bulk-all:hover { background: #fef2f2; border-color: #fca5a5; color: 
   .lp-input { height: 40px; }
   .lpx-secure { display: none; }
 }
+
+/* ── Pay a BOSS Cloud bill (settings/PayBillDialog.tsx) ───────────────────── */
+.paybill { width: min(580px, 95vw); }
+.paybill .coa-modal-body { display: flex; flex-direction: column; gap: 0.85rem; }
+.pb-summary { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; padding: 0.95rem 1.1rem; border-radius: 14px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--bp, #2563eb) 10%, #fff), color-mix(in srgb, var(--bp, #2563eb) 4%, #fff)); border: 1px solid color-mix(in srgb, var(--bp, #2563eb) 22%, #e2e8f0); }
+.pb-summary-label { display: block; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #64748b; }
+.pb-summary-amount { display: block; font-size: 1.9rem; font-weight: 800; line-height: 1.1; color: #0f172a; font-variant-numeric: tabular-nums; }
+.pb-summary-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 0.15rem; font-size: 0.8rem; color: #475569; text-align: right; }
+.pb-summary-meta .mono { font-weight: 700; color: #0f172a; }
+.pb-due { font-weight: 700; color: #b45309; }
+.pb-due.late { color: #dc2626; }
+.pb-reject { margin: 0; padding: 0.65rem 0.85rem; border-radius: 10px; background: #fff7ed; border: 1px solid #fed7aa; color: #9a3412; font-size: 0.82rem; line-height: 1.45; }
+.pb-steps { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 12px; background: #f1f5f9; }
+.pb-steps button { display: inline-flex; align-items: center; justify-content: center; gap: 0.45rem; min-height: 40px; border: 0; border-radius: 9px; background: transparent; font-weight: 700; font-size: 0.86rem; color: #475569; cursor: pointer; }
+.pb-steps button span { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: #e2e8f0; font-size: 0.72rem; }
+.pb-steps button.on { background: #fff; color: var(--bp, #2563eb); box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12); }
+.pb-steps button.on span { background: var(--bp, #2563eb); color: #fff; }
+.pb-card { padding: 0.9rem 1rem; border: 1px solid #e2e8f0; border-radius: 14px; background: #fff; }
+.pb-card h3 { display: flex; align-items: center; gap: 0.45rem; margin: 0 0 0.6rem; font-size: 0.88rem; font-weight: 700; color: #1e293b; }
+.pb-card h3 small { margin-left: auto; font-size: 0.7rem; font-weight: 600; color: #94a3b8; letter-spacing: 0.03em; }
+.pb-upi { background: linear-gradient(135deg, #f8faff, #f3fbff); border-color: #c7d2fe; }
+.pb-upi-row { display: flex; gap: 1rem; align-items: center; }
+.pb-qr { flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 0.35rem; padding: 0.5rem; border-radius: 12px; background: #fff; border: 1px solid #e2e8f0; box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06); }
+.pb-qr img { display: block; border-radius: 6px; }
+.pb-qr small { font-size: 0.72rem; font-weight: 700; color: #334155; }
+.pb-upi-side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.45rem; }
+.pb-upi-side p { margin: 0 0 0.15rem; font-size: 0.8rem; line-height: 1.45; color: #475569; }
+.pb-row { display: grid; grid-template-columns: 104px minmax(0, 1fr) auto; align-items: center; gap: 0.6rem; min-height: 38px; padding: 0.3rem 0; border-top: 1px dashed #e2e8f0; }
+.pb-card h3 + .pb-row, .pb-upi-side p + .pb-row { border-top: 0; }
+.pb-row-label { font-size: 0.76rem; color: #64748b; }
+.pb-row-value { font-size: 0.88rem; font-weight: 600; color: #0f172a; overflow-wrap: anywhere; }
+.pb-copy { display: inline-flex; align-items: center; gap: 0.25rem; height: 28px; padding: 0 0.55rem; border: 1px solid #e2e8f0; border-radius: 8px; background: #fff; color: #475569; font: inherit; font-size: 0.74rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.pb-copy:hover { color: var(--bp, #2563eb); border-color: var(--bp, #2563eb); }
+.pb-copy.done { color: #047857; border-color: #a7f3d0; background: #ecfdf5; }
+.pb-upi-app { display: none; align-items: center; justify-content: center; gap: 0.4rem; margin-top: 0.2rem; text-decoration: none; }
+/* "Pay with UPI app" only where a UPI app can open — phones and tablets */
+@media (hover: none) and (pointer: coarse) { .pb-upi-app { display: inline-flex; } }
+.pb-remark { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; padding: 0.6rem 0.85rem; border-radius: 10px; background: #fffbeb; border: 1px solid #fde68a; font-size: 0.8rem; color: #92400e; }
+.pb-remark b { font-size: 0.92rem; color: #78350f; }
+.pb-remark .pb-copy { margin-left: auto; }
+.pb-muted { display: flex; align-items: flex-start; gap: 0.35rem; margin: 0; font-size: 0.8rem; line-height: 1.45; color: #64748b; }
+.pb-muted svg { flex-shrink: 0; margin-top: 2px; }
+.pb-callout { display: flex; align-items: flex-start; gap: 0.5rem; margin: 0; padding: 0.8rem 0.9rem; border-radius: 12px; background: #f8fafc; border: 1px solid #e2e8f0; font-size: 0.85rem; color: #334155; }
+.pb-sent { display: flex; align-items: center; gap: 0.4rem; margin: 0; padding: 0.55rem 0.75rem; border-radius: 10px; background: #ecfdf5; color: #047857; font-size: 0.82rem; font-weight: 600; }
+.paybill-form { display: flex; flex-direction: column; gap: 0.8rem; }
+.pb-field { display: flex; flex-direction: column; gap: 0.35rem; min-width: 0; font-size: 0.78rem; font-weight: 600; color: #475569; }
+.paybill-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.8rem; }
+.paybill-methods { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.paybill-methods button { min-height: 36px; padding: 0 0.85rem; border: 1.5px solid #e2e8f0; border-radius: 999px; background: #fff; font: inherit; font-size: 0.8rem; font-weight: 600; color: #475569; cursor: pointer; }
+.paybill-methods button.on { border-color: var(--bp, #2563eb); background: var(--bp-light, #eff6ff); color: var(--bp, #2563eb); }
+.paybill-file { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; min-height: 38px; }
+.paybill-file-btn { display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer; }
+.paybill-thumb { width: 38px; height: 38px; object-fit: cover; border-radius: 6px; border: 1px solid #e2e8f0; }
+.paybill-file small { font-weight: 500; color: #94a3b8; }
+.pb-x { display: grid; place-items: center; width: 28px; height: 28px; border: 1px solid #e2e8f0; border-radius: 8px; background: #fff; color: #64748b; cursor: pointer; }
+.paybill-error { margin: 0; color: #b91c1c; font-size: 0.82rem; font-weight: 600; }
+/* Phones: the dialog fills the screen; the buttons stay at the bottom */
+@media (max-width: 640px) {
+  .pb-overlay { padding: 0 !important; align-items: stretch !important; }
+  .paybill { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; border-radius: 0; display: flex; flex-direction: column; }
+  .paybill .coa-modal-body { flex: 1; overflow-y: auto; }
+  .paybill .coa-modal-footer { padding-bottom: calc(env(safe-area-inset-bottom) + 0.75rem); }
+  .paybill .coa-modal-footer button { flex: 1; min-height: 46px; }
+  .pb-summary-meta { align-items: flex-start; text-align: left; }
+  .pb-upi-row { flex-direction: column; align-items: stretch; }
+  .pb-qr { align-self: center; }
+  .pb-row { grid-template-columns: 92px minmax(0, 1fr) auto; }
+  .paybill-grid { grid-template-columns: 1fr; }
+}
+.billing-verifying { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.35rem 0.7rem; border-radius: 999px; background: #ecfdf5; color: #047857; font-size: 0.78rem; font-weight: 700; }
+.billing-inv-reject { color: #b45309; max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.billing-pay-btn.billing-pay-btn-ghost { background: transparent; color: var(--bp, #2563eb); border: 1px solid currentColor; box-shadow: none; }
+.orgbills-count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-left: 5px; padding: 0 5px; border-radius: 999px; background: #e2e8f0; color: #334155; font-size: 0.68rem; font-weight: 800; }
+.orgbills-count.hot { background: #f59e0b; color: #fff; }
+.orgbills-claim { margin-top: 0.3rem; font-size: 0.78rem; color: #334155; line-height: 1.45; }
+.orgbills-proof { display: inline-flex; align-items: center; gap: 0.25rem; margin-left: 0.5rem; padding: 0; border: 0; background: none; color: var(--bp, #2563eb); font: inherit; font-weight: 600; cursor: pointer; }
+
+/* ── Billing & Plan (platform) → "Where organisations pay you" (settings/PayToSettings.tsx) ── */
+.payto { margin-bottom: 1.4rem; border: 1px solid #e2e8f0; border-radius: 16px; background: #fff; overflow: hidden; }
+.payto-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; flex-wrap: wrap; padding: 1rem 1.2rem; border-bottom: 1px solid #f1f5f9; background: linear-gradient(180deg, #fafbff, #fff); }
+.payto-head h3 { margin: 0 0 0.25rem; font-size: 1rem; font-weight: 700; color: #0f172a; }
+.payto-head p { margin: 0; max-width: 640px; font-size: 0.8rem; line-height: 1.5; color: #64748b; }
+.payto-status { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.35rem 0.75rem; border-radius: 999px; font-size: 0.76rem; font-weight: 700; white-space: nowrap; }
+.payto-status.ok { background: #ecfdf5; color: #047857; }
+.payto-status.warn { background: #fffbeb; color: #b45309; }
+.payto-body { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 1.25rem; padding: 1.1rem 1.2rem; }
+.payto-form { display: flex; flex-direction: column; gap: 0.9rem; min-width: 0; }
+.payto-field { display: flex; flex-direction: column; gap: 0.3rem; min-width: 0; }
+.payto-label { font-size: 0.76rem; font-weight: 600; color: #334155; }
+.payto-field .coa-input { margin: 0; }
+.payto-field.bad .coa-input { border-color: #ef4444; box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.12); }
+.payto-hint { font-size: 0.72rem; line-height: 1.4; color: #94a3b8; }
+.payto-err { font-size: 0.72rem; line-height: 1.4; font-weight: 600; color: #dc2626; }
+.payto-form-err { margin: 0; padding: 0.55rem 0.75rem; border-radius: 10px; background: #fef2f2; border: 1px solid #fecaca; }
+.payto-box { margin: 0; padding: 0.85rem 0.95rem 0.95rem; border: 1px solid #e2e8f0; border-radius: 12px; background: #fcfdff; min-width: 0; }
+.payto-box legend { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0 0.4rem; font-size: 0.78rem; font-weight: 700; color: var(--bp, #2563eb); }
+.payto-box legend small { font-weight: 600; color: #94a3b8; margin-left: 0.25rem; }
+.payto-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.8rem 0.9rem; }
+.payto-ifsc { position: relative; display: block; }
+.payto-ifsc .coa-input { padding-right: 2rem; width: 100%; }
+.payto-ifsc svg { position: absolute; right: 0.65rem; top: 50%; transform: translateY(-50%); }
+.payto-ok { color: #16a34a; }
+.payto-spin { color: #94a3b8; animation: lp-spin 0.8s linear infinite; }
+.payto-preview { display: flex; flex-direction: column; gap: 0.45rem; align-self: start; position: sticky; top: 1rem; }
+.payto-preview-label { font-size: 0.7rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: #94a3b8; }
+.payto-preview-card { display: flex; flex-direction: column; align-items: stretch; gap: 0.45rem; padding: 0.9rem; border-radius: 14px; border: 1px solid #e2e8f0; background: #fff; box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06); }
+.payto-preview-payee { font-size: 0.9rem; color: #0f172a; text-align: center; }
+.payto-preview-card img, .payto-noqr { align-self: center; border-radius: 8px; border: 1px solid #e2e8f0; background: #fff; }
+.payto-noqr { display: grid; place-items: center; width: 140px; height: 140px; padding: 0.6rem; text-align: center; color: #94a3b8; font-size: 0.76rem; }
+.payto-preview-row { display: flex; justify-content: space-between; gap: 0.6rem; padding-top: 0.4rem; border-top: 1px dashed #e2e8f0; font-size: 0.76rem; }
+.payto-preview-row span { color: #64748b; flex-shrink: 0; }
+.payto-preview-row b { color: #0f172a; text-align: right; overflow-wrap: anywhere; font-weight: 600; }
+.payto-preview small { font-size: 0.72rem; line-height: 1.45; color: #94a3b8; }
+.payto-actions { display: flex; align-items: center; justify-content: flex-end; gap: 0.6rem; padding: 0.8rem 1.2rem; border-top: 1px solid #f1f5f9; background: #fafbfc; }
+.payto-saved { display: inline-flex; align-items: center; gap: 0.3rem; margin-right: auto; font-size: 0.8rem; font-weight: 700; color: #047857; }
+@media (max-width: 900px) { .payto-body { grid-template-columns: 1fr; } .payto-preview { position: static; } }
+@media (max-width: 560px) {
+  .payto { border-radius: 12px; }
+  .payto-head, .payto-body, .payto-actions { padding-left: 0.85rem; padding-right: 0.85rem; }
+  .payto-grid { grid-template-columns: 1fr; }
+  .payto-box { padding: 0.7rem 0.7rem 0.8rem; }
+  .payto-actions { flex-wrap: wrap; }
+  .payto-actions .coa-btn-primary { flex: 1; justify-content: center; }
+}
+/* Beside the QR the column is narrow: short labels, values on one line */
+.pb-upi-side .pb-row { grid-template-columns: 52px minmax(0, 1fr) auto; }
+.pb-upi-side .pb-row-value { overflow-wrap: normal; word-break: keep-all; }

@@ -260,12 +260,32 @@ app.use((err: Error & { status?: number; code?: string; detail?: string }, req: 
   if (err.code === '22007' || err.code === '22008') { res.status(400).json({ error: 'A date is not valid — use the date picker and try again.' }); return }
   if (err.code === '22023' || err.code === '22004' || err.code === '2201X' || err.code === '2201W') { res.status(400).json({ error: 'A value is not valid for this field.' }); return }
   if (err.code === '22021' || err.code === '22P05') { res.status(400).json({ error: 'The text contains characters that can\'t be saved.' }); return }
+  // The database is behind the code (a table / column the code expects is missing): say so, not "Internal server error"
+  if (err.code === '42P01' || err.code === '42703') {
+    void recordError({ source: 'server', ...describe(err), status: 503, ...requestInfo(req), context: { query: req.query, hint: 'database not migrated' } })
+    res.status(503).json({ error: 'The server\'s database needs an update for this page. Please ask your administrator to restart the server (it updates the database as it starts) — then try again. What you typed is still on the screen.' }); return
+  }
   // Anything else is a server fault — keep it in the platform error log
   void recordError({ source: 'server', ...describe(err), status: 500, ...requestInfo(req), context: { query: req.query, detail: err.detail } })
   res.status(500).json({ error: 'Internal server error' })
 })
 
-app.listen(PORT, () => {
+/**
+ * Apply pending migrations before taking requests — new code never runs on a database that is behind (that gave
+ * "relation … does not exist" errors). Production also runs migrate.js first (Dockerfile), so this finds nothing to
+ * do there. AUTO_MIGRATE=false turns it off. A failure is logged loudly and the server still starts.
+ */
+async function migrateOnStart() {
+  if (process.env.AUTO_MIGRATE === 'false') return
+  try {
+    const { migrateAll } = await import('./lib/migrateAll.js')
+    await migrateAll(msg => console.log(`[migrate] ${msg.trim()}`))
+  } catch (err) {
+    console.error('\n[migrate] ✗ Database update failed — some pages may not work until it is fixed:', err instanceof Error ? err.message : err, '\n')
+  }
+}
+
+void migrateOnStart().then(() => app.listen(PORT, () => {
   console.log(`✓ BOSS Cloud API running on http://localhost:${PORT}`)
   console.log(BASE_DOMAIN
     ? `✓ Organisation addresses: <subdomain>.${BASE_DOMAIN}${process.env.APP_BASE_DOMAIN ? '' : ' (from CORS_ORIGIN)'}`
@@ -274,7 +294,7 @@ app.listen(PORT, () => {
   startWhatsAppJobs()
   startPosAutoClose()
   startBilling()
-})
+}))
 
 // ── Prevent unhandled errors from crashing the process ─────────────────────────
 process.on('unhandledRejection', (reason) => {

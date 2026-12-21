@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Hash, Save, RotateCcw, Undo2 } from 'lucide-react'
 import { api } from '../../services/api'
 import { useShell } from '../../contexts/ShellContext'
+import { useLatest } from '../../services/useLatest'
 
 type Series = {
   key: string; label: string; group: string; defaultPrefix: string; defaultDigits: number
@@ -38,7 +39,9 @@ export default function NumberSeriesSection({ canEdit, onSuccess, onError }: { c
     setRows(list)
     setDraft(Object.fromEntries(list.map(s => [s.key, { prefix: s.prefix, digits: s.digits, start: s.start }])))
   }
-  useEffect(() => { api.get<Series[]>('/config/number-series').then(take).catch(e => onError(e instanceof Error ? e.message : 'Could not load the number series')) }, [onError])
+  // Loaded once — not again after a toast, which would reset the edits
+  const onErrorRef = useLatest(onError)
+  useEffect(() => { api.get<Series[]>('/config/number-series').then(take).catch(e => onErrorRef.current(e instanceof Error ? e.message : 'Could not load the number series')) }, [onErrorRef])
 
   const changed = useMemo(() => (rows ?? []).filter(s => {
     const d = draft[s.key]

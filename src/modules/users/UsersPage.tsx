@@ -6,6 +6,7 @@ import { useFieldErrors, FieldError, EMAIL_RE } from '../shared/fieldErrors'
 import { multiBranch } from '../../services/branchScope'
 import { usePageSize, RowsSelect } from '../shared/tableUtils'
 import BranchTag from '../shared/BranchTag'
+import { failed, type SyncResult } from '../../services/syncResult'
 
 function pageNums(cur: number, total: number): (number | '…')[] {
   if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1)
@@ -38,7 +39,7 @@ type Props = {
   users: AppUser[]
   /** The organisation's branches — every user works in one */
   branches?: Branch[]
-  onUpdate: (users: AppUser[]) => void
+  onUpdate: (users: AppUser[]) => void | Promise<SyncResult>
   /** Called when creating a new user — receives form including password */
   onAdd?: (form: FormDraft) => Promise<void>
   canWrite: boolean
@@ -132,7 +133,8 @@ export default function UsersPage({ users, branches = [], onUpdate, onAdd, canWr
       // ── Edit existing user ───────────────────────────────────────
       const result = UserService.updateUser(users, editId, form)
       if (!result.ok) { fail(result.error); return }
-      onUpdate(result.data)
+      const res = await onUpdate(result.data)
+      if (failed(res)) return   // form stays open with what was typed
       onSuccess(`User "${form.name}" updated`)
       closeForm()
     }

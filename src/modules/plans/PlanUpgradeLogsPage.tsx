@@ -7,6 +7,7 @@ import { RefreshCw, TrendingUp, ArrowRight, Calendar, User, Building2 } from 'lu
 import { api } from '../../services/api'
 import type { PlanUpgradeLog } from '../../types'
 import { usePagedRows } from '../shared/tableUtils'
+import { useLatest } from '../../services/useLatest'
 
 type Props = {
   onError: (msg: string) => void
@@ -25,17 +26,19 @@ export default function PlanUpgradeLogsPage({ onError }: Props) {
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
 
+  // A failed load must not loop: onError changes on every render, so it is read through a ref
+  const onErrorRef = useLatest(onError)
   const loadLogs = useCallback(async () => {
     setLoading(true)
     try {
       const data = await api.get<PlanUpgradeLog[]>('/tenants/upgrade-logs')
       setLogs(data)
     } catch (err) {
-      onError(err instanceof Error ? err.message : 'Failed to load upgrade logs')
+      onErrorRef.current(err instanceof Error ? err.message : 'Failed to load upgrade logs')
     } finally {
       setLoading(false)
     }
-  }, [onError])
+  }, [onErrorRef])
 
   useEffect(() => { void loadLogs() }, [loadLogs])
 

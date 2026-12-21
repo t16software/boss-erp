@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react'
 import { BadgeCheck, KeyRound, Loader2 } from 'lucide-react'
 import { getPlatformGstLookup, savePlatformGstLookup, testPlatformGstLookup, type PlatformGstLookup } from '../../services/gstLookup'
+import { useLatest } from '../../services/useLatest'
 
 export default function GstLookupSection({ onSuccess, onError }: { onSuccess: (m: string) => void; onError: (m: string) => void }) {
   const [s, setS] = useState<PlatformGstLookup | null>(null)
@@ -16,7 +17,9 @@ export default function GstLookupSection({ onSuccess, onError }: { onSuccess: (m
   const [test, setTest] = useState('')
 
   const take = (r: PlatformGstLookup) => { setS(r); setEnabled(r.enabled); setEnvironment(r.environment); setApiKey(''); setApiSecret('') }
-  useEffect(() => { getPlatformGstLookup().then(take).catch(e => onError(e instanceof Error ? e.message : 'Could not load the GST lookup settings.')) }, [onError])
+  // Loaded once — not again after a toast, which would wipe a key being typed
+  const onErrorRef = useLatest(onError)
+  useEffect(() => { getPlatformGstLookup().then(take).catch(e => onErrorRef.current(e instanceof Error ? e.message : 'Could not load the GST lookup settings.')) }, [onErrorRef])
 
   const save = async () => {
     setBusy('save')

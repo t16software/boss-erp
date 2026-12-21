@@ -12,6 +12,7 @@ import DeletedRecords, { ShowDeletedToggle } from '../shared/DeletedRecords'
 import PhoneInput from '../shared/PhoneInput'
 import BranchTag, { branchOf } from '../shared/BranchTag'
 import { fromMax, clampFrom, clampTo, localToday } from '../../services/dates'
+import { failed, type SyncResult } from '../../services/syncResult'
 
 const PAYMENT_TERMS = ['Immediate', '7 days', '15 days', '30 days', '45 days', '60 days', '90 days']
 const GROUP_PAYMENT_TERMS = ['Immediate', '7 days', '15 days', '30 days', '45 days', '60 days', '90 days']
@@ -48,8 +49,8 @@ type Props = {
   onTabChange?: (tab: 'vendors' | 'groups') => void
   vendors: Vendor[]
   groups: VendorGroupDef[]
-  onUpdate: (vendors: Vendor[]) => void
-  onGroupsUpdate: (groups: VendorGroupDef[]) => void
+  onUpdate: (vendors: Vendor[]) => void | Promise<SyncResult>
+  onGroupsUpdate: (groups: VendorGroupDef[]) => void | Promise<SyncResult>
   /** Re-read the live lists from the server (after a restore) */
   onReload?: () => void
   onReloadGroups?: () => void
@@ -123,7 +124,7 @@ export default function VendorsPage({ vendors, groups, onUpdate, onGroupsUpdate,
 
   const closeForm = () => { setShowForm(false); setFormFullPage(false) }
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!fe.validate({
       code:  !form.code.trim() && 'Code is required.',
       name:  !form.name.trim() && 'Name is required.',
@@ -139,7 +140,9 @@ export default function VendorsPage({ vendors, groups, onUpdate, onGroupsUpdate,
       else onError(result.error)
       return
     }
-    onUpdate(result.data)
+    const res = await onUpdate(result.data)
+    // Refused by the server: the form stays open with everything typed
+    if (failed(res)) { if (/code/i.test(res)) fe.setErrors({ code: res }); return }
     if (editId === null) {
       const created = result.data.find(v => v.tenantId === tenantId && v.code === form.code)
       if (created) {
@@ -541,7 +544,7 @@ type VendorGroupTabProps = {
   vendors: Vendor[]
   canWrite: boolean
   tenantId: number
-  onGroupsUpdate: (g: VendorGroupDef[]) => void
+  onGroupsUpdate: (g: VendorGroupDef[]) => void | Promise<SyncResult>
   onReloadGroups?: () => void
   onError: (msg: string) => void
   onSuccess: (msg: string) => void
@@ -578,7 +581,7 @@ function VendorGroupsTab({ groups, allGroups, vendors, canWrite, tenantId, onGro
   }
   const closeForm = () => setShowForm(false)
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!fe.validate({
       name: !form.name.trim() && 'Group name is required.',
       paymentTerms: (form.groupType ?? 'normal') === 'normal' && !form.paymentTerms && 'Select the default payment terms.',
@@ -596,7 +599,8 @@ function VendorGroupsTab({ groups, allGroups, vendors, canWrite, tenantId, onGro
       else onError(result.error)
       return
     }
-    onGroupsUpdate(result.data)
+    const res = await onGroupsUpdate(result.data)
+    if (failed(res)) { if (/name|already/i.test(res)) fe.setErrors({ name: res }); return }
     onSuccess(editId === null ? `Group "${form.name}" added` : `Group "${form.name}" updated`)
     closeForm()
   }

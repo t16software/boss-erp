@@ -9,6 +9,7 @@ import {
 } from 'lucide-react'
 import { api } from '../../services/api'
 import { usePageSize, RowsSelect } from '../shared/tableUtils'
+import { useLatest } from '../../services/useLatest'
 import '../shared/DashboardPage.css'   // standard headline cards (db-stat)
 
 type ErrorRow = {
@@ -47,6 +48,8 @@ export default function ErrorLogsPage({ onError, onSuccess }: { onError: (m: str
   const [tenants, setTenants] = useState<{ id: number; name: string }[]>([])
   const [confirmClear, setConfirmClear] = useState(false)
 
+  // A failed load must not loop: onError changes on every render, so it is read through a ref
+  const onErrorRef = useLatest(onError)
   const load = useCallback(async () => {
     setLoading(true)
     try {
@@ -59,9 +62,9 @@ export default function ErrorLogsPage({ onError, onSuccess }: { onError: (m: str
         api.get<Summary>('/errors/summary'),
       ])
       setRows(list.rows); setTotal(list.total); setSummary(sum)
-    } catch (e) { onError(errText(e)) }
+    } catch (e) { onErrorRef.current(errText(e)) }
     finally { setLoading(false) }
-  }, [status, source, tenant, query, page, pageSize, onError])
+  }, [status, source, tenant, query, page, pageSize, onErrorRef])
   useEffect(() => { void load() }, [load])
   useEffect(() => { api.get<{ id: number; name: string }[]>('/tenants').then(t => setTenants(Array.isArray(t) ? t : [])).catch(() => {}) }, [])
   // Search as you type (short pause)

@@ -6,6 +6,7 @@ import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import { Badge, CodeCell, INR, Modal, Pagination, Segmented, errMsg, fmtDate } from '../travel/travelUi'
 import { n, qtyFmt, type BomRow, type WoDetail, type WoOp, type WorkOrder, type WoStatus } from './mfgTypes'
 import { usePageSize } from '../shared/tableUtils'
+import { useLatest } from '../../services/useLatest'
 
 type Props = { canWrite: boolean; openId: number | null; setOpenId: (id: number | null) => void; onSuccess: (m: string) => void; onError: (m: string) => void }
 type Filter = 'open' | WoStatus | 'all'
@@ -72,7 +73,9 @@ function NewOrder({ onClose, onCreated, onError }: { onClose: () => void; onCrea
   const [f, setF] = useState({ bomId: '', qty: '', plannedStart: today(), plannedEnd: '', priority: 'Normal', reference: '', notes: '' })
   const [busy, setBusy] = useState(false)
   const fe = useFieldErrors(f)
-  useEffect(() => { api.get<BomRow[]>('/mfg/boms').then(b => setBoms(b.filter(x => x.status === 'Active'))).catch(e => onError(errMsg(e, 'Could not load BOMs'))) }, [onError])
+  // A failed load must not loop: onError changes on every render, so it is read through a ref
+  const onErrorRef = useLatest(onError)
+  useEffect(() => { api.get<BomRow[]>('/mfg/boms').then(b => setBoms(b.filter(x => x.status === 'Active'))).catch(e => onErrorRef.current(errMsg(e, 'Could not load BOMs'))) }, [onErrorRef])
   const bom = boms.find(b => String(b.id) === f.bomId)
   const save = async () => {
     if (!fe.validate({

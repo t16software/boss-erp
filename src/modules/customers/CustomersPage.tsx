@@ -23,6 +23,7 @@ import DeletedRecords, { ShowDeletedToggle } from '../shared/DeletedRecords'
 import PhoneInput from '../shared/PhoneInput'
 import GstinFetch from '../shared/GstinFetch'
 import BranchTag, { branchOf } from '../shared/BranchTag'
+import { failed, type SyncResult } from '../../services/syncResult'
 
 const PAYMENT_TERMS = CustomerService.PAYMENT_TERMS
 const { contactsOf, emptyContact } = CustomerService
@@ -54,9 +55,9 @@ type SortCol = 'code' | 'name' | 'group' | 'paymentTerms' | 'billed' | 'outstand
 
 type Props = {
   customers: Customer[]
-  onUpdate: (customers: Customer[], onCreated?: (saved: Customer) => void) => void
+  onUpdate: (customers: Customer[], onCreated?: (saved: Customer) => void) => void | Promise<SyncResult>
   groups: CustomerGroupDef[]
-  onGroupsUpdate: (groups: CustomerGroupDef[]) => void
+  onGroupsUpdate: (groups: CustomerGroupDef[]) => void | Promise<SyncResult>
   /** Re-read the live lists from the server (after a restore) */
   onReload?: () => void
   onReloadGroups?: () => void
@@ -332,13 +333,16 @@ export default function CustomersPage({
     }
     if (editId === null) {
       const snap = { ...form }
-      onUpdate(result.data, saved => {
+      const res = await onUpdate(result.data, saved => {
         void logActivity({ tenantId, docType: 'customer', docId: saved.id, docNo: saved.code, action: 'created',
           notes: buildSummary([['Name', snap.name], ['Group', snap.group], ['Status', snap.status]]) })
       })
+      // Refused by the server: the form stays open with everything typed
+      if (failed(res)) { if (/code/i.test(res)) { setErrors({ code: res }); scrollToFirstError() } return }
     } else {
       const before = customers.find(c => c.id === editId)
-      onUpdate(result.data)
+      const res = await onUpdate(result.data)
+      if (failed(res)) { if (/code/i.test(res)) { setErrors({ code: res }); scrollToFirstError() } return }
       void logActivity({ tenantId, docType: 'customer', docId: editId, docNo: form.code, action: 'updated',
         notes: buildDiff([
           ['Name', before?.name, form.name], ['Group', before?.group, form.group], ['Status', before?.status, form.status],
@@ -994,7 +998,7 @@ type GroupTabProps = {
   customers: Customer[]
   canWrite: boolean
   tenantId: number
-  onGroupsUpdate: (g: CustomerGroupDef[]) => void
+  onGroupsUpdate: (g: CustomerGroupDef[]) => void | Promise<SyncResult>
   onCustomersUpdate: (c: Customer[]) => void
   onReloadGroups?: () => void
   onError: (msg: string) => void
@@ -1038,7 +1042,7 @@ function GroupsTab({ groups, allGroups, customers, canWrite, tenantId, onGroupsU
   }
   const closeForm = () => setShowForm(false)
 
-  const handleSave = () => {
+  const handleSave = async () => {
     const type = form.groupType ?? 'normal'
     if (!fe.validate({
       name: !form.name.trim() && 'Group name is required.',
@@ -1055,7 +1059,8 @@ function GroupsTab({ groups, allGroups, customers, canWrite, tenantId, onGroupsU
       else onError(result.error)
       return
     }
-    onGroupsUpdate(result.data)
+    const res = await onGroupsUpdate(result.data)
+    if (failed(res)) { if (/name|already/i.test(res)) fe.setErrors({ name: res }); return }
     // Renaming a group must carry its customers along, or they end up orphaned
     const newName = payload.name.trim()
     if (before && before.name !== newName) {

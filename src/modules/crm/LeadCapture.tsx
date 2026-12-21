@@ -13,6 +13,7 @@ import { api } from '../../services/api'
 import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import { usePageSize, RowsSelect } from '../shared/tableUtils'
 import { BrandIcon } from './brandIcons'
+import { useLatest } from '../../services/useLatest'
 import {
   type Lead, type LeadChannel, type ChannelKind, type CaptureEvent,
   SOURCES, BRAND_SOURCES, sourceStyle, errText, tint, day,
@@ -106,11 +107,13 @@ export function LeadCapturePanel({ canWrite, channels, setChannels, leads, owner
   const [logSize, setLogSize] = usePageSize()
   const setView = (v: View) => { setViewState(v); try { localStorage.setItem(VIEW_KEY, v) } catch { /* private mode */ } }
 
+  // A failed load must not loop: onError changes on every render, so it is read through a ref
+  const onErrorRef = useLatest(onError)
   const loadLog = useCallback(async () => {
     setLogLoading(true)
-    try { setLog(await api.get<CaptureEvent[]>('/crm/capture-log')) } catch (e) { onError(errText(e)) }
+    try { setLog(await api.get<CaptureEvent[]>('/crm/capture-log')) } catch (e) { onErrorRef.current(errText(e)) }
     finally { setLogLoading(false) }
-  }, [onError])
+  }, [onErrorRef])
   useEffect(() => { void loadLog() }, [loadLog])
 
   // ── Performance by source and campaign ──

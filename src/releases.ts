@@ -31,6 +31,8 @@ export const RELEASES: Release[] = [
       'Access & flow (Tenant Management): choose which pages and actions an organisation can use, which steps of a flow are on, which step must come first, and which documents need approval before posting.',
       'Data rules per organisation: import / export, delete rules, back-dated entries with a lock date, and record and storage limits.',
       'Internal notes on sales and purchase documents — for your team only, never printed or sent to customers.',
+      'Pay your BOSS Cloud bill from Billing & Plan: scan the UPI QR (amount and bill number filled in) or pay by bank transfer, then send the UTR — the bill shows "Verifying" until it is confirmed.',
+      'Quick GRN: add a new vendor straight from the "Who is this delivery from?" list — they are saved with the next vendor code and chosen for the delivery.',
       'Add a customer while making a sales document: type a name that is not in the list and choose "+ Add customer" — a short form saves them and they are selected straight away.',
       'Fill a new customer from their GSTIN: type it, press "Fetch details", and the registered name, address and state are filled in (with a warning if the registration is not active).',
       'The app version is shown on the sign-in page and at the bottom of the menu, with this "What\'s new" list.',

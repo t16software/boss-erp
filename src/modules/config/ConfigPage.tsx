@@ -229,7 +229,7 @@ export default function ConfigPage({ config, onChange, featureFlags, onToggleFla
               </select>
             </label>
             <label>Posting Lock Date
-              <input type="date" value={config.postingLockDate} onChange={e => onChange({ ...config, postingLockDate: e.target.value })} />
+              <input type="date" value={config.postingLockDate ?? ''} onChange={e => onChange({ ...config, postingLockDate: e.target.value })} />
             </label>
             <label>Accounting Method
               <select value={config.accountingMethod} onChange={e => onChange({ ...config, accountingMethod: e.target.value as 'Cash' | 'Accrual' })}>

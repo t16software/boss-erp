@@ -14,6 +14,7 @@ import DeletedRecords, { ShowDeletedToggle } from '../shared/DeletedRecords'
 import BranchTag, { branchOf } from '../shared/BranchTag'
 import { fromMax, clampFrom, clampTo, localToday } from '../../services/dates'
 import { csvRow } from '../../services/csv'
+import { failed, type SyncResult } from '../../services/syncResult'
 
 
 const PRODUCT_TYPES: ProductType[] = ['Goods', 'Service', 'Raw Material', 'Finished Goods']
@@ -43,8 +44,8 @@ const EMPTY_FORM: FormDraft = {
 type Props = {
   products: Product[]
   categories: ProductCategory[]
-  onUpdate: (products: Product[]) => void
-  onUpdateCategories: (categories: ProductCategory[]) => void
+  onUpdate: (products: Product[]) => void | Promise<SyncResult>
+  onUpdateCategories: (categories: ProductCategory[]) => void | Promise<SyncResult>
   /** Re-read the live lists from the server (after a restore) */
   onReload?: () => void
   onReloadCategories?: () => void
@@ -187,7 +188,7 @@ export default function ProductsPage({
   }
   const closeForm = () => { setShowForm(false); setFormFullPage(false) }
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!fe.validate({
       code: !form.code.trim() && 'Code is required.',
       name: !form.name.trim() && 'Name is required.',
@@ -202,7 +203,9 @@ export default function ProductsPage({
       else onError(result.error)
       return
     }
-    onUpdate(result.data)
+    const res = await onUpdate(result.data)
+    // Refused by the server: the form stays open with everything typed
+    if (failed(res)) { if (/code/i.test(res)) fe.setErrors({ code: res }); return }
     if (editId === null) {
       const created = result.data.find(p => p.tenantId === tenantId && p.code === form.code)
       if (created) {
@@ -316,7 +319,7 @@ export default function ProductsPage({
   const openEditCat = (c: ProductCategory) => { setEditCatId(c.id); setCatForm({ name: c.name, color: c.color }); catFe.reset(); setShowCatForm(true) }
   const closeCatForm = () => { setShowCatForm(false); setCatFormFullPage(false) }
 
-  const handleSaveCat = () => {
+  const handleSaveCat = async () => {
     if (!catFe.validate({ name: !catForm.name.trim() && 'Category name is required.' })) return
     const data = { ...catForm, tenantId }
     const result = editCatId === null
@@ -327,7 +330,8 @@ export default function ProductsPage({
       else onError(result.error)
       return
     }
-    onUpdateCategories(result.data)
+    const res = await onUpdateCategories(result.data)
+    if (failed(res)) { if (/name|already/i.test(res)) catFe.setErrors({ name: res }); return }
     onSuccess(editCatId === null ? `Category "${catForm.name}" added` : `Category "${catForm.name}" updated`)
     closeCatForm()
   }

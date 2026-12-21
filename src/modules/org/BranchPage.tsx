@@ -15,6 +15,7 @@ import type { Branch } from '../../types'
 import * as BranchService from '../../services/branch.service'
 import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import { usePageSize, RowsSelect } from '../shared/tableUtils'
+import { failed, type SyncResult } from '../../services/syncResult'
 
 const CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'AED', 'SGD', 'JPY', 'CAD', 'AUD']
 
@@ -24,7 +25,7 @@ const EMPTY_FORM: FormDraft = { code: '', name: '', currency: 'INR', status: 'Ac
 
 type Props = {
   branches: Branch[]
-  onUpdate: (branches: Branch[]) => void
+  onUpdate: (branches: Branch[]) => void | Promise<SyncResult>
   canWrite: boolean
   tenantId: number
   onError: (msg: string) => void
@@ -73,7 +74,7 @@ export default function BranchPage({ branches, onUpdate, canWrite, tenantId, onE
 
   const closeForm = () => setShowForm(false)
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!fe.validate({
       code: !form.code.trim() && 'Branch code is required.',
       name: !form.name.trim() && 'Branch name is required.',
@@ -86,7 +87,9 @@ export default function BranchPage({ branches, onUpdate, canWrite, tenantId, onE
       else onError(result.error)
       return
     }
-    onUpdate(result.data)
+    const res = await onUpdate(result.data)
+    // Refused by the server: the form stays open with everything typed
+    if (failed(res)) { if (/code/i.test(res)) fe.setErrors({ code: res }); return }
     onSuccess(editId === null ? `Branch "${form.code}" added` : `Branch "${form.name}" updated`)
     closeForm()
   }

@@ -6,6 +6,7 @@ import { csvRow } from '../../services/csv'
 import { INR, Segmented, errMsg } from '../travel/travelUi'
 import { monthLabel } from '../hrm/hrTypes'
 import type { Run } from './payTypes'
+import { useLatest } from '../../services/useLatest'
 
 type Row = {
   code: string; name: string; pan: string; uan: string; esiNo: string; gross: number; payableDays: number; lopDays: number
@@ -30,7 +31,9 @@ export default function Statutory({ onError }: { onError: (m: string) => void })
     api.get<Run[]>('/payroll/runs').then(r => { const done = r.filter(x => x.status !== 'Draft'); setRuns(done); if (done[0]) setRunId(done[0].id) }).catch(e => onError(errMsg(e, 'Could not load runs')))
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-  useEffect(() => { if (runId) api.get<{ rows: Row[] }>(`/payroll/runs/${runId}/statutory`).then(r => setRows(r.rows)).catch(e => onError(errMsg(e, 'Could not load figures'))) }, [runId, onError])
+  // A failed load must not loop: onError changes on every render, so it is read through a ref
+  const onErrorRef = useLatest(onError)
+  useEffect(() => { if (runId) api.get<{ rows: Row[] }>(`/payroll/runs/${runId}/statutory`).then(r => setRows(r.rows)).catch(e => onErrorRef.current(errMsg(e, 'Could not load figures'))) }, [runId, onErrorRef])
   const run = runs.find(r => r.id === runId)
   const sum = (k: keyof Row, list = rows) => list.reduce((s, r) => s + (Number(r[k]) || 0), 0)
   const pfRows = useMemo(() => rows.filter(r => r.pfEmployee > 0), [rows])

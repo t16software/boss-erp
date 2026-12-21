@@ -6,6 +6,7 @@ import { api } from '../../services/api'
 import { csvRow } from '../../services/csv'
 import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import { usePageSize, RowsSelect } from '../shared/tableUtils'
+import { failed, type SyncResult } from '../../services/syncResult'
 
 const COA_TYPES: CoaAccountType[] = ['Asset', 'Liability', 'Equity', 'Income', 'Expense']
 
@@ -44,7 +45,7 @@ const EMPTY_FORM: Omit<CoaAccount, 'id' | 'active' | 'tenantId'> = {
 
 type Props = {
   accounts: CoaAccount[]
-  onUpdate: (accounts: CoaAccount[]) => void
+  onUpdate: (accounts: CoaAccount[]) => void | Promise<SyncResult>
   /** Show accounts the server has already saved (install defaults / import) — no sync back */
   onReplace?: (accounts: CoaAccount[]) => void
   canWrite: boolean
@@ -103,7 +104,7 @@ export default function CoaPage({ accounts, onUpdate, onReplace, canWrite, tenan
     setShowForm(true)
   }
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     if (!fe.validate({
       code:  !form.code.trim() && 'Account code is required.',
       name:  !form.name.trim() && 'Account name is required.',
@@ -116,12 +117,14 @@ export default function CoaPage({ accounts, onUpdate, onReplace, canWrite, tenan
     if (editId !== null) {
       const result = CoaService.updateCoa(accounts, editId, form)
       if (!result.ok) { fail(result.error); return }
-      onUpdate(result.data)
+      const res = await onUpdate(result.data)
+      if (failed(res)) { if (/code/i.test(res)) fe.setErrors({ code: res }); return }   // form stays open
       onSuccess?.(`Account "${form.code} – ${form.name}" updated`)
     } else {
       const result = CoaService.addCoa(accounts, form, tenantId)
       if (!result.ok) { fail(result.error); return }
-      onUpdate(result.data)
+      const res = await onUpdate(result.data)
+      if (failed(res)) { if (/code/i.test(res)) fe.setErrors({ code: res }); return }   // form stays open
       onSuccess?.(`Account "${form.code} – ${form.name}" added`)
     }
     setShowForm(false); setForm(EMPTY_FORM); setEditId(null)

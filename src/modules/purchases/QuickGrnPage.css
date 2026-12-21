@@ -254,6 +254,7 @@ html:has(.qg) { scroll-padding-bottom: 180px; }
 .qg-sheet-head h2 { font-size: 1.3rem; font-weight: 800; letter-spacing: -0.01em; }
 .qg .qg-sheet-head p { margin-top: 2px; color: var(--qg-muted); font-size: 0.86rem; }
 .qg-sheet-search { flex-shrink: 0; }
+.qg .qg-add-vendor { flex-shrink: 0; margin-top: 10px; min-height: 60px; }
 .qg-sheet-body { flex: 1; overflow-y: auto; margin: 12px -16px 0; padding: 0 16px 12px; overscroll-behavior: contain; }
 .qg-sheet-body .qg-label { margin-top: 10px; }
 .qg-sheet-body .qg-options { background: transparent; padding: 0; gap: 0; }

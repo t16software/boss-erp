@@ -115,6 +115,7 @@ import type { LedgersTab, PurchaseTab, SalesTab, CustomerTab, VendorTab, CrmTab,
 import { AppSidebar } from './modules/shared/AppSidebar'
 import { WhatsNewOnUpdate } from './modules/shared/WhatsNew'
 import { setCustomerCreateAllowed, CUSTOMER_CREATED } from './services/customerQuickAdd'
+import type { SyncResult } from './services/syncResult'
 import { AppTopbar }  from './modules/shared/AppTopbar'
 import { ErrorBoundary } from './modules/shared/ErrorBoundary'
 
@@ -781,30 +782,41 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
 
   // ── Write-through helpers: update local state + sync to API ──────────────────
   const apiSync = {
-    /** Diff old/new arrays → call POST/PUT/DELETE as appropriate */
+    /**
+     * Diff old/new arrays → call POST/PUT/DELETE as appropriate. Resolves to true once the server has it, or to the
+     * server's message when it refused — so a form stays open with what was typed (SyncResult) instead of losing it.
+     */
     sync: <T extends { id: number }>(
       endpoint: string,
       oldArr: T[],
       newArr: T[],
       setter: React.Dispatch<React.SetStateAction<T[]>>,
       onCreated?: (saved: T) => void,
-    ) => {
+    ): Promise<SyncResult> => {
+      const msg = (err: unknown, fallback: string) => err instanceof Error ? err.message : fallback
       setter(newArr) // optimistic update
       if (newArr.length > oldArr.length) {
         const added = newArr.find(n => !oldArr.some(o => o.id === n.id))
-        if (added) api.post<T>(`${endpoint}`, added).then(saved => {
+        if (!added) return Promise.resolve(true)
+        return api.post<T>(`${endpoint}`, added).then(saved => {
           setter(prev => prev.map(x => x.id === added.id ? saved : x))
           onCreated?.(saved)
+          return true as const
         }).catch(err => {
-          // Not saved (e.g. a code already used) — take the optimistic row back out
+          // Not saved (e.g. a code already used) — take the optimistic row back out; the form keeps what was typed
           setter(prev => prev.filter(x => x.id !== added.id))
-          addToast('error', err instanceof Error ? err.message : `Failed to save to ${endpoint}`)
+          const m = msg(err, `Failed to save to ${endpoint}`)
+          addToast('error', m)
+          return m
         })
       } else if (newArr.length < oldArr.length) {
         const removed = oldArr.find(o => !newArr.some(n => n.id === o.id))
-        if (removed) api.delete<void>(`${endpoint}/${removed.id}`).catch(err => {
+        if (!removed) return Promise.resolve(true)
+        return api.delete<void>(`${endpoint}/${removed.id}`).then(() => true as const).catch(err => {
           setter(prev => prev.some(x => x.id === removed.id) ? prev : [...prev, removed])   // still there
-          addToast('error', err instanceof Error ? err.message : `Failed to delete from ${endpoint}`)
+          const m = msg(err, `Failed to delete from ${endpoint}`)
+          addToast('error', m)
+          return m
         })
       } else {
         // Send every changed row — bulk edits (e.g. renaming a group moves all its customers) change several at once
@@ -812,15 +824,18 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
           const old = oldArr.find(o => o.id === n.id)
           return old && JSON.stringify(old) !== JSON.stringify(n)
         })
-        for (const row of updated) {
+        return Promise.all(updated.map(row => {
           const before = oldArr.find(o => o.id === row.id)!
-          api.put<T>(`${endpoint}/${row.id}`, row).then(saved => {
+          return api.put<T>(`${endpoint}/${row.id}`, row).then(saved => {
             setter(prev => prev.map(x => x.id === row.id ? saved : x))
+            return true as const
           }).catch(err => {
             setter(prev => prev.map(x => x.id === row.id ? before : x))   // put the saved values back
-            addToast('error', err instanceof Error ? err.message : `Failed to update ${endpoint}`)
+            const m = msg(err, `Failed to update ${endpoint}`)
+            addToast('error', m)
+            return m
           })
-        }
+        })).then(results => results.find((r): r is string => r !== true) ?? true)
       }
     },
   }

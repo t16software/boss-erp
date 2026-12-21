@@ -7,6 +7,7 @@ import { Card, StatCard } from '../shared/dashboardParts'
 import { fmtShort } from '../shared/dashboardFormat'
 import type { MfgTab } from '../../contexts/ShellContext'
 import { qtyFmt, type WoStatus } from './mfgTypes'
+import { useLatest } from '../../services/useLatest'
 
 type Summary = {
   planned: number; released: number; inProgress: number; wipValue: number; late: number
@@ -17,7 +18,9 @@ type Summary = {
 
 export default function Overview({ onOpenOrder, onGo, onError }: { onOpenOrder: (id: number) => void; onGo: (t: MfgTab) => void; onError: (m: string) => void }) {
   const [s, setS] = useState<Summary | null>(null)
-  useEffect(() => { api.get<Summary>('/mfg/summary').then(setS).catch(e => onError(errMsg(e, 'Could not load the overview'))) }, [onError])
+  // A failed load must not loop: onError changes on every render, so it is read through a ref
+  const onErrorRef = useLatest(onError)
+  useEffect(() => { api.get<Summary>('/mfg/summary').then(setS).catch(e => onErrorRef.current(errMsg(e, 'Could not load the overview'))) }, [onErrorRef])
   if (!s) return <p className="trv-help">Loading…</p>
   const maxDays = Math.max(1, ...s.load.map(l => l.openHours / (l.hoursPerDay || 8)))
   const monthName = new Date().toLocaleDateString('en-IN', { month: 'long' })
