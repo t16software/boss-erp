@@ -11315,8 +11315,35 @@ button.coa-btn-edit:hover:not(:disabled) { background: #f1f5f9; border-color: #9
   .topbar-brand { overflow: hidden; }
   .topbar-brand .topbar-menu-btn { flex-shrink: 0; }
   .topbar-brand .topbar-logo-img { min-width: 0; flex-shrink: 1; object-fit: contain; }
-  .topbar-branch .topbar-fy-select { max-width: 5.5rem; text-overflow: ellipsis; }
 }
+
+/* ══ Phone header look: light icon buttons and one branch · year chip (BranchSwitcher.tsx PhoneContextChip) ══ */
+@media (max-width: 600px) {
+  .topbar { box-shadow: 0 1px 0 var(--border), 0 4px 14px -12px rgba(15, 23, 42, 0.35); }
+  .topbar-right { --tb-h: 34px; gap: 0.15rem; }
+  .topbar-nav, .topbar-actions { gap: 0.15rem; }
+  .topbar-icon-btn { background: transparent; border-color: transparent; color: #475569; border-radius: 10px; }
+  .topbar-icon-btn:hover, .topbar-icon-btn:active { background: var(--bp-tint, #eef2ff); border-color: transparent; color: var(--bp); }
+  .topbar-brand .topbar-menu-btn { color: #334155; }
+  .tb-ctx { position: relative; margin-left: 0.2rem; }
+  .tb-ctx-btn { display: inline-flex; align-items: center; gap: 0.2rem; height: 36px; padding: 0 0.35rem 0 0.55rem; border-radius: 10px;
+    border: 1px solid var(--bp-mid); background: var(--bp-light); color: var(--bp); font: inherit; cursor: pointer; }
+  .tb-ctx-btn.open { box-shadow: 0 0 0 3px color-mix(in srgb, var(--bp) 16%, transparent); }
+  .tb-ctx-text { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.05; }
+  .tb-ctx-text b { font-size: 0.78rem; font-weight: 700; max-width: 3.6rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tb-ctx-text small { font-size: 0.6rem; font-weight: 600; color: var(--bp-hover); opacity: 0.85; letter-spacing: 0.02em; white-space: nowrap; }
+  .tb-ctx-chev { flex-shrink: 0; opacity: 0.8; transition: transform 0.15s; }
+  .tb-ctx-btn.open .tb-ctx-chev { transform: rotate(180deg); }
+  .tb-ctx-card { position: fixed; top: 60px; right: 0.6rem; width: min(300px, calc(100vw - 1.2rem)); z-index: 70; display: flex; flex-direction: column; gap: 0.85rem;
+    padding: 0.9rem; border-radius: 14px; background: #fff; border: 1px solid #e2e8f0; box-shadow: 0 18px 40px -12px rgba(15, 23, 42, 0.32);
+    animation: tbCtxIn 0.14s ease-out; }
+  .tb-ctx-field { display: flex; flex-direction: column; gap: 0.3rem; }
+  .tb-ctx-field > span { font-size: 0.68rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #64748b; }
+  .tb-ctx-field select { height: 42px; padding: 0 0.7rem; border: 1px solid #cbd5e1; border-radius: 10px; background: #fff; font: inherit; font-size: 0.92rem; color: #0f172a; }
+  .tb-ctx-field small { font-size: 0.74rem; color: #94a3b8; }
+  .tb-ctx-fixed { font-size: 0.95rem; color: #0f172a; }
+}
+@keyframes tbCtxIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
 @media (max-width: 360px) {
   .topbar-right { gap: 0.2rem; padding-right: 0.35rem; }
   .topbar-nav, .topbar-actions { gap: 0.2rem; }

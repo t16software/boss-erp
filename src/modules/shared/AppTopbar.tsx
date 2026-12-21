@@ -3,7 +3,7 @@ import { api } from '../../services/api'
 import WebsiteDialog from './WebsiteDialog'
 import MyHrDialog from '../hrm/MyHrDialog'
 import HeaderSearch from './HeaderSearch'
-import BranchSwitcher from './BranchSwitcher'
+import BranchSwitcher, { PhoneContextChip } from './BranchSwitcher'
 import { usePhone } from '../../services/usePhone'
 import {
   Bell,
@@ -116,9 +116,9 @@ export function AppTopbar() {
     }
   }
 
-  // Phones: "26-27" for 2026-27 so the header keeps one row with the branch picker
+  // Phones: branch and financial year share one small chip (PhoneContextChip)
   const phone = usePhone()
-  const shortFy = (fy: string) => phone ? fy.replace(/^20(\d\d)/, '$1') : fy
+  const canChangeFy = userCan('settings:manage') || userCan('config:manage')
   return (
     <>
     <header className={`topbar${mobileSearch ? ' search-open' : ''}`}>
@@ -293,21 +293,25 @@ export function AppTopbar() {
           {isFullscreen ? <Shrink size={16}/> : <Expand size={16}/>}
         </button>
         </div>
-        <BranchSwitcher/>
-        <div className="topbar-fy-wrap">
-          <span className="topbar-fy-label">FY</span>
-          {userCan('settings:manage') || userCan('config:manage') ? (
-            <select
-              className="topbar-fy-select"
-              value={sysConfig.fiscalYear}
-              onChange={e => onFiscalYearChange(e.target.value)}
-            >
-              {fiscalYearOptions(sysConfig.fiscalYear).map(fy => <option key={fy} value={fy}>{shortFy(fy)}</option>)}
-            </select>
-          ) : (
-            <span className="topbar-fy-value">{shortFy(sysConfig.fiscalYear)}</span>
-          )}
-        </div>
+        {phone ? (
+          <PhoneContextChip fiscalYear={sysConfig.fiscalYear} fyOptions={fiscalYearOptions(sysConfig.fiscalYear)} canChangeFy={canChangeFy} onFyChange={onFiscalYearChange}/>
+        ) : (<>
+          <BranchSwitcher/>
+          <div className="topbar-fy-wrap">
+            <span className="topbar-fy-label">FY</span>
+            {canChangeFy ? (
+              <select
+                className="topbar-fy-select"
+                value={sysConfig.fiscalYear}
+                onChange={e => onFiscalYearChange(e.target.value)}
+              >
+                {fiscalYearOptions(sysConfig.fiscalYear).map(fy => <option key={fy} value={fy}>{fy}</option>)}
+              </select>
+            ) : (
+              <span className="topbar-fy-value">{sysConfig.fiscalYear}</span>
+            )}
+          </div>
+        </>)}
         <div
           className="topbar-user"
           tabIndex={0}
