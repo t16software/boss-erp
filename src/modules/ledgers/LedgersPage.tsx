@@ -1,5 +1,5 @@
-﻿import { useState, useMemo, useEffect, Fragment, useRef } from 'react'
-import { Plus, ChevronLeft, ChevronRight, X, Scale, ChevronDown, FileDown, Upload, Search, CalendarDays, BookOpen } from 'lucide-react'
+﻿import { useState, useMemo, useEffect, useRef } from 'react'
+import { Plus, ChevronLeft, ChevronRight, X, Scale, FileDown, Upload, Search, CalendarDays, BookOpen } from 'lucide-react'
 import type { LedgerEntry, CoaAccount, Branch, SystemConfig } from '../../types'
 import { api } from '../../services/api'
 import { useFieldErrors, FieldError } from '../shared/fieldErrors'
@@ -8,19 +8,17 @@ import { fromMax, clampFrom, clampTo, localToday } from '../../services/dates'
 import { usePageSize, RowsSelect } from '../shared/tableUtils'
 import BranchTag from '../shared/BranchTag'
 import SearchSelect from '../shared/SearchSelect'
+import './AccountBooks.css'
 
-type Tab = 'journal' | 'gl' | 'soa'
+type Tab = 'journal' | 'soa'
+
+/**
+ * Documents post their own vouchers (sales, purchases, notes, POS, payments, receipts, contra, assets, payroll):
+ * Journal Entries lists only journal vouchers — every voucher is in Accounts → Day Book.
+ */
+const DOCUMENT_VOUCHER = /^(SINV|PINV|CN|DN|GRN|POS|PV|RV|CV|DEP|AST|PAY|SAL)/i
+export const isJournalVoucher = (voucherNo: string) => !DOCUMENT_VOUCHER.test(voucherNo)
 type CoaType = 'Asset' | 'Liability' | 'Equity' | 'Income' | 'Expense'
-
-type GlRow = {
-  acct: CoaAccount
-  isDebitNormal: boolean
-  openingBalance: number
-  rows: (LedgerEntry & { balance: number })[]
-  closingBalance: number
-  totalDr: number
-  totalCr: number
-}
 
 type Props = {
   entries: LedgerEntry[]
@@ -57,14 +55,6 @@ const TYPE_COLOR: Record<string, string> = {
   Equity:    '#8b5cf6',
   Income:    '#22c55e',
   Expense:   '#f97316',
-}
-
-const TYPE_BG: Record<string, string> = {
-  Asset:     '#f0f9ff',
-  Liability: '#fff1f2',
-  Equity:    '#faf5ff',
-  Income:    '#f0fdf4',
-  Expense:   '#fff7ed',
 }
 
 const INR = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2 })
@@ -119,7 +109,7 @@ function isUnusualBalance(balance: number, _isDebitNormal: boolean): boolean {
 }
 
 export default function LedgersPage({
-  entries, onPosted, coaList, branches, sysConfig, onSysConfigChange, canWrite, onError, onSuccess, tab, onModuleChange,
+  entries, onPosted, coaList, branches, sysConfig, onSysConfigChange, canWrite, onError, onSuccess, tab, onModuleChange, showVouchers,
 }: Props) {
   const [pageSize, setPageSize] = usePageSize()
   const today = localToday()
@@ -143,18 +133,15 @@ export default function LedgersPage({
 
   // -- SOA state -------------------------------------------------------------
   const [soaTypeFilter, setSoaTypeFilter] = useState<CoaType | 'All'>('All')
-  const [soaCode,       setSoaCode]       = useState(coaList[0]?.code ?? '')
+  // Opened from the Trial Balance: start on that account (AccountBooks → onOpenStatement)
+  const [soaCode,       setSoaCode]       = useState(() => {
+    try { const c = sessionStorage.getItem('boss.soaAccount'); if (c) { sessionStorage.removeItem('boss.soaAccount'); return c } } catch { /* private mode */ }
+    return coaList[0]?.code ?? ''
+  })
   const [soaFrom,       setSoaFrom]       = useState(fyStart(sysConfig.fiscalYear))
   const [soaTo,         setSoaTo]         = useState(today)
   const [soaBranch,     setSoaBranch]     = useState('All')
 
-  // -- GL state --------------------------------------------------------------
-  const [glTypeFilter,  setGlTypeFilter]  = useState<CoaType | 'All'>('All')
-  const [glGroupFilter, setGlGroupFilter] = useState('All')
-  const [glBranch,      setGlBranch]      = useState('All')
-  const [glFrom,        setGlFrom]        = useState(fyStart(sysConfig.fiscalYear))
-  const [glTo,          setGlTo]          = useState(today)
-  const [expandedGl,    setExpandedGl]    = useState<Set<string>>(new Set())
 
 
   const importRef = useRef<HTMLInputElement>(null)
@@ -170,17 +157,27 @@ export default function LedgersPage({
     return list
   }, [method, coaList, soaTypeFilter])
 
+  // Start on the first account, and move to it when the list no longer holds the chosen one (method / type filter).
+  // Not when the user clears the box to type another name, or the typed text would snap back to the first account.
   useEffect(() => {
-    if (!soaCoaList.find(a => a.code === soaCode) && soaCoaList.length > 0) {
-      setSoaCode(soaCoaList[0].code)
-    }
-  }, [soaCoaList, soaCode])
+    setSoaCode(c => soaCoaList.length === 0 || soaCoaList.some(a => a.code === c) ? c : soaCoaList[0].code)
+  }, [soaCoaList])
 
   const openAdd = () => {
     setForm({ ...EMPTY_FORM, date: localToday(), branchCode: defaultBranch(branches), lines: [blankLine(), blankLine()] })
     fe.reset()
     setShowForm(true)
   }
+  // Tally keys (F7 Journal, from App.tsx): open a new journal voucher — when the Vouchers extension isn't installed
+  const openAddRef = useRef(openAdd); openAddRef.current = openAdd
+  useEffect(() => {
+    if (showVouchers || !canWrite) return
+    const take = () => { try { if (sessionStorage.getItem('boss.newVoucher') !== 'journal') return false; sessionStorage.removeItem('boss.newVoucher') } catch { return false } return true }
+    if (take()) openAddRef.current()
+    const on = () => { if (take()) openAddRef.current() }
+    window.addEventListener('boss:new-voucher', on)
+    return () => window.removeEventListener('boss:new-voucher', on)
+  }, [showVouchers, canWrite])
 
   const setLine = (key: number, patch: Partial<VoucherLine>) =>
     setForm(f => ({ ...f, lines: f.lines.map(l => l.key === key ? { ...l, ...patch } : l) }))
@@ -287,25 +284,6 @@ export default function LedgersPage({
     openPrint('Journal Entries', tbl)
   }
 
-  // -- Export GL --------------------------------------------------------------
-  const exportGlExcel = () => {
-    const hdr = ['Code', 'Account', 'Type', 'Group', 'Opening Bal', 'Entries', 'Total Debit', 'Closing Bal']
-    const rows: (string | number)[][] = []
-    glData.forEach(d => {
-      rows.push([d.acct.code, d.acct.name, d.acct.type, d.acct.group,
-                 balLabel(d.openingBalance, d.isDebitNormal), d.rows.length, d.totalDr, balLabel(d.closingBalance, d.isDebitNormal)])
-    })
-    const tbl = `<table><tr>${hdr.map(h => `<th>${h}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table>`
-    dlBlob(buildXls(tbl), `general-ledger-${today}.xls`)
-  }
-  const exportGlPdf = () => {
-    const hdr = ['Code', 'Account', 'Type', 'Opening Bal', 'Entries', 'Total Debit', 'Closing Bal']
-    const rows = glData.map(d => [d.acct.code, d.acct.name, d.acct.type,
-      balLabel(d.openingBalance, d.isDebitNormal), d.rows.length, INR(d.totalDr), balLabel(d.closingBalance, d.isDebitNormal)])
-    const tbl = `<table><tr>${hdr.map(h => `<th>${h}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map((c, i) => `<td${i >= 3 ? ' class="right"' : ''}>${esc(c)}</td>`).join('')}</tr>`).join('')}</table>`
-    openPrint('General Ledger', tbl)
-  }
-
   // -- Export SOA -------------------------------------------------------------
   const exportSoaExcel = () => {
     if (!soaData) return
@@ -326,7 +304,7 @@ export default function LedgersPage({
 
   const filtered = useMemo(() => {
 
-    let base = entries
+    let base = entries.filter(e => isJournalVoucher(e.voucherNo))
     if (method === 'Cash') {
       base = base.filter(e => coaList.find(a => a.code === e.coaCode)?.group === 'Cash & Bank')
     }
@@ -411,56 +389,7 @@ export default function LedgersPage({
     return { acct, isDebitNormal, openingBalance, rows, closingBalance: bal, totalDr, totalCr }
   }, [entries, coaList, soaCode, soaFrom, soaTo, soaBranch])
 
-  // -- GL: all groups available for filter dropdown ---------------------------
-  const allGlGroups = useMemo(() => [...new Set(coaList.map(a => a.group))].sort(), [coaList])
   const coaOptions = useMemo(() => coaList.filter(a => a.active).map(a => ({ value: a.code, label: a.name, hint: a.code })), [coaList])
-
-  // -- GL data: one GlRow per active account matching filters -----------------
-  const glData = useMemo((): GlRow[] => {
-    const accts = coaList.filter(a => {
-      if (glTypeFilter  !== 'All' && a.type  !== glTypeFilter)  return false
-      if (glGroupFilter !== 'All' && a.group !== glGroupFilter) return false
-      return true
-    })
-    return accts.map(acct => {
-      const isDebitNormal = acct.normalBalance === 'Debit'
-      const allEnt = entries.filter(e =>
-        e.coaCode === acct.code && (glBranch === 'All' || e.branchCode === glBranch)
-      )
-      const prior   = allEnt.filter(e => e.date < glFrom)
-      const priorDr = prior.reduce((s, e) => s + e.debit,  0)
-      const priorCr = prior.reduce((s, e) => s + e.credit, 0)
-      const openingBalance = isDebitNormal
-        ? acct.openingBalance + priorDr - priorCr
-        : acct.openingBalance + priorCr - priorDr
-      const rangeEntries = allEnt
-        .filter(e => e.date >= glFrom && e.date <= glTo)
-        .sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id)
-      let bal = openingBalance
-      const rows = rangeEntries.map(e => {
-        bal = isDebitNormal ? bal + e.debit - e.credit : bal + e.credit - e.debit
-        return { ...e, balance: bal }
-      })
-      const totalDr = rangeEntries.reduce((s, e) => s + e.debit,  0)
-      const totalCr = rangeEntries.reduce((s, e) => s + e.credit, 0)
-      return { acct, isDebitNormal, openingBalance, rows, closingBalance: bal, totalDr, totalCr }
-    }).filter(d => d.rows.length > 0 || d.openingBalance !== 0 || d.acct.openingBalance !== 0)
-  }, [entries, coaList, glFrom, glTo, glTypeFilter, glGroupFilter, glBranch])
-
-  const glByType = useMemo(() => {
-    const groups: Partial<Record<CoaType, GlRow[]>> = {}
-    for (const d of glData) {
-      if (!groups[d.acct.type as CoaType]) groups[d.acct.type as CoaType] = []
-      groups[d.acct.type as CoaType]!.push(d)
-    }
-    return groups
-  }, [glData])
-
-  const toggleGlExpand = (code: string) => setExpandedGl(prev => {
-    const next = new Set(prev)
-    if (next.has(code)) next.delete(code); else next.add(code)
-    return next
-  })
 
   return (
     <div className="coa-page">
@@ -495,6 +424,7 @@ export default function LedgersPage({
           TAB: JOURNAL ENTRIES
           ---------------------------------------------- */}
       {coaList.length > 0 && tab === 'journal' && (<>
+        <p className="ldg-note">Journal vouchers only — sales, purchases, payments and other documents post their own vouchers; see every voucher in <button type="button" className="ldg-note-link" onClick={() => onModuleChange?.('ledgers', 'daybook')}>Day Book</button>.</p>
 
         {/* Balance summary */}
         <div className={`ldg-summary${filteredTotals.debit === filteredTotals.credit ? ' balanced' : ' unbalanced'}`}>
@@ -654,164 +584,6 @@ export default function LedgersPage({
             <button className="coa-pg-btn" onClick={() => setPage(totalPages)} disabled={page === totalPages} title="Last">»</button>
           </div>
         </div>
-      </>)}
-
-      {/* ----------------------------------------------
-          TAB: GENERAL LEDGER
-          ---------------------------------------------- */}
-      {coaList.length > 0 && tab === 'gl' && (<>
-
-        {/* GL summary */}
-        <div className="ldg-summary">
-          <span className="ldg-summary-head">Summary</span>
-          <span className="ldg-summary-sep"/>
-          <span className="ldg-summary-stat">
-            <strong style={{ color: '#1e293b' }}>{glData.length}</strong>
-            <span style={{ color: '#6b7280', fontWeight: 400 }}> {glData.length !== 1 ? 'accounts' : 'account'}</span>
-          </span>
-          <span className="ldg-summary-sep"/>
-          <span className="ldg-summary-stat">
-            <span className="ldg-summary-stat-lbl">Dr</span>
-            <strong style={{ color: '#0369a1' }}>{INR(glData.reduce((s,d)=>s+d.totalDr,0))}</strong>
-          </span>
-          <span className="ldg-summary-sep"/>
-          <span className="ldg-summary-stat">
-            <span className="ldg-summary-stat-lbl">Cr</span>
-            <strong style={{ color: '#7c3aed' }}>{INR(glData.reduce((s,d)=>s+d.totalCr,0))}</strong>
-          </span>
-          <div className="ldg-summary-actions">
-            <button className="coa-btn-outline" title="Export GL Excel" onClick={exportGlExcel}><FileDown size={14}/> Excel</button>
-            <button className="coa-btn-outline" title="Export GL PDF" onClick={exportGlPdf}><FileDown size={14}/> PDF</button>
-          </div>
-          <div className="ldg-summary-icon-wrap"><Scale size={18}/></div>
-        </div>
-
-        {/* GL filters bar */}
-        <div className="coa-toolbar">
-          <div className="coa-date-range">
-            <CalendarDays size={13} style={{ color: '#94a3b8', flexShrink: 0 }}/>
-            <input max={fromMax(glTo)} type="date" className="coa-date-range-input" value={glFrom} onChange={e => setGlFrom(clampFrom(e.target.value, glTo))}/>
-            <span className="coa-date-range-sep">–</span>
-            <input min={glFrom || undefined} max={localToday()} type="date" className="coa-date-range-input" value={glTo} onChange={e => setGlTo(clampTo(e.target.value, glFrom))}/>
-          </div>
-          <select className="coa-filter-select" value={glTypeFilter} onChange={e => setGlTypeFilter(e.target.value as CoaType | 'All')}>
-            <option value="All">All Types</option>
-            {COA_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
-          </select>
-          <select className="coa-filter-select" value={glGroupFilter} onChange={e => setGlGroupFilter(e.target.value)}>
-            <option value="All">All Groups</option>
-            {allGlGroups.map(g => <option key={g} value={g}>{g}</option>)}
-          </select>
-          <select className="coa-filter-select" value={glBranch} onChange={e => setGlBranch(e.target.value)}>
-            <option value="All">All Branches</option>
-            {branches.map(b => <option key={b.id} value={b.code}>{b.code} — {b.name}</option>)}
-          </select>
-          {(glTypeFilter !== 'All' || glGroupFilter !== 'All' || glBranch !== 'All'
-            || glFrom !== fyStart(sysConfig.fiscalYear) || glTo !== today) && (
-            <button className="coa-btn-outline" style={{ color: '#dc2626', borderColor: '#fca5a5' }}
-              onClick={() => {
-                setGlTypeFilter('All'); setGlGroupFilter('All'); setGlBranch('All')
-                setGlFrom(fyStart(sysConfig.fiscalYear)); setGlTo(today)
-              }}>
-              <X size={12}/> Clear
-            </button>
-          )}
-          <button className={`ldg-method-badge ${method === 'Cash' ? 'cash' : 'accrual'}`} onClick={toggleMethod}
-            style={{ marginLeft: 'auto' }}
-            title={`Switch to ${method === 'Cash' ? 'Accrual' : 'Cash'} Basis`}>
-            <span className="ldg-method-dot"/>
-            {method === 'Cash' ? 'Cash Basis' : 'Accrual Basis'}
-          </button>
-        </div>
-
-        {glData.length === 0
-          ? <p className="ldg-empty-row">No accounts with activity for the selected filters.</p>
-          : (
-            <div className="coa-table-wrap">
-              {COA_TYPES.map(type => {
-                const grp = glByType[type]
-                if (!grp?.length) return null
-                const typeDr = grp.reduce((s,d)=>s+d.totalDr,0)
-                const typeCr = grp.reduce((s,d)=>s+d.totalCr,0)
-                return (
-                  <table className="ldg-gl-table" key={type}>
-                    <thead>
-                      <tr className="ldg-gl-type-hdr" style={{background: TYPE_BG[type]}}>
-                        <th colSpan={6} style={{color: TYPE_COLOR[type], borderLeft:`3px solid ${TYPE_COLOR[type]}`}}>
-                          {type}
-                        </th>
-                        <th className="ldg-th-right" style={{color: TYPE_COLOR[type]}}>Dr {INR(typeDr)}</th>
-                        <th className="ldg-th-right" style={{color: TYPE_COLOR[type]}}>Cr {INR(typeCr)}</th>
-                      </tr>
-                      <tr className="ldg-gl-col-hdr">
-                        <th style={{width:'24px'}}/>
-                        <th>Code</th>
-                        <th>Account Name</th>
-                        <th>Group</th>
-                        <th className="ldg-th-right">Opening Bal</th>
-                        <th className="ldg-th-right">Entries</th>
-                        <th className="ldg-th-right">Debit</th>
-                        <th className="ldg-th-right">Closing Bal</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {grp.map(d => {
-                        const isExp = expandedGl.has(d.acct.code)
-                        return (
-                          <Fragment key={d.acct.code}>
-                            <tr className="ldg-gl-acct-row" onClick={() => toggleGlExpand(d.acct.code)}>
-                              <td className="ldg-gl-expand-cell">
-                                <ChevronDown size={13} className={`ldg-gl-chevron${isExp?' open':''}`}/>
-                              </td>
-                              <td><span className="ldg-coa-pill">{d.acct.code}</span></td>
-                              <td className="ldg-gl-acct-name">{d.acct.name}</td>
-                              <td><span className="ldg-branch-tag">{d.acct.group}</span></td>
-                              <td className={`ldg-th-right ${isUnusualBalance(d.openingBalance, d.isDebitNormal) ? 'ldg-unusual' : ''}`}>
-                                {balLabel(d.openingBalance, d.isDebitNormal)}
-                              </td>
-                              <td className="ldg-th-right">{d.rows.length}</td>
-                              <td className="ldg-th-right"><span className="ldg-debit">{d.totalDr > 0 ? INR(d.totalDr) : '—'}</span></td>
-                              <td className={`ldg-th-right ${isUnusualBalance(d.closingBalance, d.isDebitNormal) ? 'ldg-unusual' : ''}`}>
-                                <strong>{balLabel(d.closingBalance, d.isDebitNormal)}</strong>
-                              </td>
-                            </tr>
-                            {isExp && d.rows.map(r => (
-                              <tr key={r.id} className="ldg-gl-txn-row">
-                                <td/>
-                                <td><span className="ldg-date" style={{fontSize:'11px'}}>{r.date}</span></td>
-                                <td colSpan={2} style={{fontSize:'11.5px'}}>
-                                  <span className="ldg-voucher" style={{fontSize:'10px',marginRight:'6px'}}>{r.voucherNo}</span>
-                                  {r.narration}
-                                </td>
-                                <td/>
-                                <td className="ldg-th-right">
-                                  {r.debit  > 0 ? <span className="ldg-debit">{INR(r.debit)}</span>
-                                                : <span className="ldg-credit">{INR(r.credit)}</span>}
-                                </td>
-                                <td/>
-                                <td className="ldg-th-right" style={{fontSize:'11px'}}>
-                                  {balLabel(r.balance, d.isDebitNormal)}
-                                </td>
-                              </tr>
-                            ))}
-                          </Fragment>
-                        )
-                      })}
-                    </tbody>
-                    <tfoot>
-                      <tr className="ldg-tfoot-totals">
-                        <td colSpan={5}/>
-                        <td className="ldg-th-right"><strong>{grp.reduce((s,d)=>s+d.rows.length,0)}</strong></td>
-                        <td className="ldg-th-right ldg-debit"><strong>{INR(typeDr)}</strong></td>
-                        <td/>
-                      </tr>
-                    </tfoot>
-                  </table>
-                )
-              })}
-            </div>
-          )
-        }
       </>)}
 
       {/* ----------------------------------------------

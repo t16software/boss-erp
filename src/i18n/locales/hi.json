@@ -139,7 +139,11 @@
     "valuation": "मूल्यांकन",
     "finance": "वित्त",
     "openRegister": "रजिस्टर खोलें",
-    "posConfig": "POS कॉन्फ़िग"
+    "posConfig": "POS कॉन्फ़िग",
+    "trialBalance": "तलपट",
+    "dayBook": "रोजनामचा",
+    "cashFlow": "नकद प्रवाह",
+    "bankReconciliation": "बैंक मिलान"
   },
   "topbar": {
     "workspace": "कार्यस्थान",

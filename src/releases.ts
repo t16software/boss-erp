@@ -28,6 +28,8 @@ export const RELEASES: Release[] = [
     date: '2026-12-20',
     title: 'Access & flow controls, internal notes and searchable lists',
     added: [
+      'BOSS or Tally accounts for each organisation (Tenant Management → Configure → Access & flow → Modules). Tally accounts: Ledgers & Groups under Tally’s groups (Sundry Debtors, Sundry Creditors, Duties & Taxes, Bank Accounts …) with Dr / Cr, the menu in Gateway of Tally order, Profit & Loss A/c and Balance Sheet in Tally’s two-sided format, and the voucher keys F4 Contra, F5 Payment, F6 Receipt, F7 Journal, F8 Sales, F9 Purchase. The books are the same either way.',
+      'Accounts → Trial Balance (opening, debit, credit, closing — click an account for its statement), Day Book (every voucher with its lines), Cash Flow (operating, investing, financing) and Bank Reconciliation (bank dates, import the bank statement CSV to clear matching entries, balance as per bank).',
       'Access & flow (Tenant Management): choose which pages and actions an organisation can use, which steps of a flow are on, which step must come first, and which documents need approval before posting.',
       'Data rules per organisation: import / export, delete rules, back-dated entries with a lock date, and record and storage limits.',
       'Internal notes on sales and purchase documents — for your team only, never printed or sent to customers.',
@@ -45,6 +47,7 @@ export const RELEASES: Release[] = [
       'PDF views fit phone and tablet screens; printed documents keep the date and section borders.',
       'Quick Access → Sales Invoice and Quotation on a phone: step by step like Quick GRN — choose the customer, add items with + / −, see the total, then Preview, Email or Print.',
       'Restoring a deleted record is now recorded in the activity log.',
+      'Accounts lists each screen once: Trial Balance replaces General Ledger, Journal Entries lists journal vouchers only (every voucher is in the Day Book), and with the Vouchers extension installed vouchers are made only there. Roles that had General Ledger get the new books.',
     ],
     fixed: [
       'Saving a new journal voucher no longer fails with "The request body must be a JSON object".',

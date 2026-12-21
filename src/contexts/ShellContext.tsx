@@ -3,7 +3,7 @@
 import { createContext, useContext } from 'react'
 import type { ModuleKey, ModuleManifest, AppUser, SystemConfig, Notification, Permission } from '../types'
 
-export type LedgersTab  = 'journal' | 'gl' | 'soa'
+export type LedgersTab  = 'journal' | 'gl' | 'soa' | 'tb' | 'daybook' | 'cashflow' | 'bankreco' | 'pl' | 'bs'
 export type PurchaseTab = 'request' | 'quotation' | 'order' | 'grn' | 'invoice' | 'debit-note'
 export type SalesTab    = 'proposal' | 'packing-list' | 'delivery' | 'invoice' | 'credit-note' | 'proforma'
 export type CustomerTab = 'customers' | 'groups'

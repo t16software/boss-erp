@@ -139,7 +139,11 @@
     "valuation": "மதிப்பீடு",
     "finance": "நிதி",
     "openRegister": "பதிவேட்டை திற",
-    "posConfig": "POS அமைப்பு"
+    "posConfig": "POS அமைப்பு",
+    "trialBalance": "இருப்புச் சோதனை",
+    "dayBook": "நாள் பதிவேடு",
+    "cashFlow": "பணப் புழக்கம்",
+    "bankReconciliation": "வங்கி சமரசம்"
   },
   "topbar": {
     "workspace": "பணியிடம்",

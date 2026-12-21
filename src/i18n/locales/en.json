@@ -146,7 +146,11 @@
     "openRegister": "Open Register",
     "posConfig": "POS Config",
     "gstSettings": "GST Settings",
-    "gstReport": "GST Report"
+    "gstReport": "GST Report",
+    "trialBalance": "Trial Balance",
+    "dayBook": "Day Book",
+    "cashFlow": "Cash Flow",
+    "bankReconciliation": "Bank Reconciliation"
   },
   "topbar": {
     "workspace": "Workspace",

@@ -75,3 +75,17 @@
   .tap-limit.head { display: none; }
   .tap-approval { padding-left: 0; }
 }
+
+/* Modules → Accounts: BOSS / Tally */
+.tap-acct { margin-bottom: 0.9rem; }
+.tap-acct h4 { display: inline-flex; align-items: center; gap: 0.35rem; }
+.tap-sub { font-size: 0.78rem; color: #64748b; }
+.tap-acct-opts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; }
+.tap-acct-opts button { display: flex; flex-direction: column; align-items: flex-start; gap: 0.25rem; text-align: left; padding: 0.75rem 0.9rem; border: 1.5px solid #e2e8f0; border-radius: 10px; background: #fff; font: inherit; cursor: pointer; }
+.tap-acct-opts button b { font-size: 0.88rem; color: #0f172a; }
+.tap-acct-opts button span { font-size: 0.76rem; color: #64748b; line-height: 1.4; }
+.tap-acct-opts button.on { border-color: var(--bp, #2563eb); background: color-mix(in srgb, var(--bp, #2563eb) 6%, #fff); box-shadow: 0 0 0 3px color-mix(in srgb, var(--bp, #2563eb) 14%, transparent); }
+.tap-acct-opts button.on b::after { content: ' ✓'; color: var(--bp, #2563eb); }
+.tap-acct-opts button:disabled { cursor: default; }
+.tap-acct-opts button:disabled:not(.on) { opacity: 0.75; }
+@media (max-width: 640px) { .tap-acct-opts { grid-template-columns: 1fr; } }

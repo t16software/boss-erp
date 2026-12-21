@@ -9,7 +9,7 @@
  *   Data              import / export, delete rules, back-dated entries, lock date, record and storage limits
  */
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { ArrowRight, Boxes, Database, GitBranch, LayoutGrid, Lock, RefreshCw, Save, Search, ShieldCheck } from 'lucide-react'
+import { ArrowRight, BookOpen, Boxes, Database, GitBranch, LayoutGrid, Lock, RefreshCw, Save, Search, ShieldCheck } from 'lucide-react'
 import type { Tenant } from '../../types'
 import { api } from '../../services/api'
 import { EMPTY_POLICY, type LimitKey, type TenantPolicy } from '../../services/tenantPolicy'
@@ -33,6 +33,50 @@ const LIMITS: { key: LimitKey; label: string; unit?: string }[] = [
   { key: 'invoices', label: 'Invoices (sales + purchase)' }, { key: 'storageMb', label: 'Document storage', unit: 'MB' },
 ]
 const lim = (n: number | undefined) => n === undefined ? '—' : n === -1 ? 'Unlimited' : n.toLocaleString('en-IN')
+
+/**
+ * Accounts: BOSS or Tally — how the organisation's Accounts module looks and works (saved at once).
+ * BOSS: Chart of Accounts, Journal Entries, Statement, the books. Tally: Ledgers & Groups under Tally's groups, Dr / Cr,
+ * Day Book, Ledger Account, Trial Balance, Profit & Loss A/c, Balance Sheet, and the F4–F9 voucher keys. Same books either way.
+ */
+function AccountsStyle({ tenant, onSuccess, onError }: { tenant: Tenant; onSuccess: (m: string) => void; onError: (m: string) => void }) {
+  const [style, setStyle] = useState<'boss' | 'tally' | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [err, setErr] = useState('')
+  useEffect(() => {
+    setStyle(null); setErr('')
+    api.get<{ style: 'boss' | 'tally' }>(`/tenants/${tenant.id}/accounting-style`).then(r => setStyle(r.style)).catch(e => setErr(e instanceof Error ? e.message : 'Could not load'))
+  }, [tenant.id])
+  const choose = async (next: 'boss' | 'tally') => {
+    if (next === style || saving) return
+    setSaving(true)
+    try {
+      const r = await api.put<{ style: 'boss' | 'tally' }>(`/tenants/${tenant.id}/accounting-style`, { style: next })
+      setStyle(r.style)
+      onSuccess(`"${tenant.name}" now uses ${r.style === 'tally' ? 'Tally' : 'BOSS'} accounts — its users see it on their next page load`)
+    } catch (e) { onError(e instanceof Error ? e.message : 'Could not save') }
+    finally { setSaving(false) }
+  }
+  const OPTS = [
+    { key: 'boss' as const, title: 'BOSS Accounts', text: 'Chart of Accounts, Journal Entries, Statement of Account, Trial Balance, Day Book, Cash Flow and Bank Reconciliation.' },
+    { key: 'tally' as const, title: 'Tally Accounts', text: 'Ledgers & Groups (Sundry Debtors, Duties & Taxes …), Dr / Cr, Day Book, Ledger Account, Trial Balance, Profit & Loss A/c, Balance Sheet, and F4–F9 voucher keys.' },
+  ]
+  return (
+    <section className="tap-card tap-acct" aria-label="Accounts style">
+      <header><h4><BookOpen size={14}/> Accounts</h4><span className="tap-sub">How the Accounts module looks and works. The books and balances are the same either way.</span></header>
+      {err ? <p className="tap-note bad">{err}</p> : (
+        <div className="tap-acct-opts" role="radiogroup" aria-label="Accounts">
+          {OPTS.map(o => (
+            <button key={o.key} type="button" role="radio" aria-checked={style === o.key} disabled={style === null || saving}
+              className={style === o.key ? 'on' : ''} onClick={() => choose(o.key)}>
+              <b>{o.title}</b><span>{o.text}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
+  )
+}
 
 export default function TenantAccessPanel({ tenant, modules, modulesDirty, onSuccess, onError }: {
   tenant: Tenant; modules: ReactNode; modulesDirty: boolean
@@ -118,6 +162,7 @@ export default function TenantAccessPanel({ tenant, modules, modulesDirty, onSuc
         ))}
       </nav>
 
+      {section === 'modules' && <AccountsStyle tenant={tenant} onSuccess={onSuccess} onError={onError}/>}
       {section === 'modules' && modules}
 
       {section !== 'modules' && isPlatform && <p className="tap-note">The platform organisation is never limited.</p>}

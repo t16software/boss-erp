@@ -232,6 +232,11 @@ export default function SettingsPage({ config, onChange, activeUser, onSuccess, 
                 <div className="gst-readonly">{draft.gstEnabled ? 'Enabled' : 'Disabled'}</div>
                 <small className="inv-def-hint">Switched on/off in <b>GST → GST Settings</b></small>
               </div>
+              <div className="settings-field">
+                <span>Accounts</span>
+                <div className="gst-readonly" aria-label="Accounting style">{(draft.accountingStyle ?? 'boss') === 'tally' ? 'Tally Accounts' : 'BOSS Accounts'}</div>
+                <small className="inv-def-hint">Set by your BOSS Cloud provider (Tenant Management → Modules)</small>
+              </div>
             </div>
           </section>
 

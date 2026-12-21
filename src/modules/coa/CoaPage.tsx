@@ -7,6 +7,7 @@ import { csvRow } from '../../services/csv'
 import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import { usePageSize, RowsSelect } from '../shared/tableUtils'
 import { failed, type SyncResult } from '../../services/syncResult'
+import { tallyGroup, type AccountingStyle } from '../../services/accountingStyle'
 
 const COA_TYPES: CoaAccountType[] = ['Asset', 'Liability', 'Equity', 'Income', 'Expense']
 
@@ -46,6 +47,7 @@ const EMPTY_FORM: Omit<CoaAccount, 'id' | 'active' | 'tenantId'> = {
 type Props = {
   accounts: CoaAccount[]
   onUpdate: (accounts: CoaAccount[]) => void | Promise<SyncResult>
+  accountingStyle?: AccountingStyle
   /** Show accounts the server has already saved (install defaults / import) — no sync back */
   onReplace?: (accounts: CoaAccount[]) => void
   canWrite: boolean
@@ -57,7 +59,9 @@ type Props = {
   showVouchers?: boolean
 }
 
-export default function CoaPage({ accounts, onUpdate, onReplace, canWrite, tenantId, onError, onSuccess}: Props) {
+export default function CoaPage({ accounts, onUpdate, onReplace, canWrite, tenantId, onError, onSuccess, accountingStyle = 'boss' }: Props) {
+  // Finance & Tax → Accounting style: Tally shows Ledgers under Tally's groups (display only)
+  const tally = accountingStyle === 'tally'
   const [pageSize, setPageSize] = usePageSize()
   const [installing, setInstalling] = useState(false)
   const [search, setSearch]         = useState('')
@@ -348,7 +352,7 @@ export default function CoaPage({ accounts, onUpdate, onReplace, canWrite, tenan
           <option>Active</option>
           <option>Inactive</option>
         </select>
-        {canWrite && <button className="coa-btn-primary" style={{ marginLeft: 'auto' }} onClick={openAdd}><Plus size={14}/> Add Account</button>}
+        {canWrite && <button className="coa-btn-primary" style={{ marginLeft: 'auto' }} onClick={openAdd}><Plus size={14}/> {tally ? 'Create Ledger' : 'Add Account'}</button>}
       </div>
 
       {/* Import panel */}
@@ -372,9 +376,9 @@ export default function CoaPage({ accounts, onUpdate, onReplace, canWrite, tenan
           <thead>
             <tr>
               <th className="coa-th-sort" onClick={() => sort('code')}>Code{sortIcon('code')}</th>
-              <th className="coa-th-sort" onClick={() => sort('name')}>Account Name{sortIcon('name')}</th>
+              <th className="coa-th-sort" onClick={() => sort('name')}>{tally ? 'Ledger Name' : 'Account Name'}{sortIcon('name')}</th>
               <th className="coa-th-sort" onClick={() => sort('type')}>Type{sortIcon('type')}</th>
-              <th className="coa-th-sort" onClick={() => sort('group')}>Group{sortIcon('group')}</th>
+              <th className="coa-th-sort" onClick={() => sort('group')}>{tally ? 'Under (Group)' : 'Group'}{sortIcon('group')}</th>
               <th>Normal Bal.</th>
               <th className="coa-th-right">Opening Bal. (Rs)</th>
               <th>Status</th>
@@ -398,7 +402,7 @@ export default function CoaPage({ accounts, onUpdate, onReplace, canWrite, tenan
                     {a.type}
                   </span>
                 </td>
-                <td><span className="coa-group-tag">{a.group}</span></td>
+                <td><span className="coa-group-tag" title={tally ? `BOSS group: ${a.group}` : undefined}>{tally ? tallyGroup(a) : a.group}</span></td>
                 <td>
                   <span className={`badge ${a.normalBalance === 'Debit' ? 'badge-info' : 'badge-warn'}`}>
                     {a.normalBalance}

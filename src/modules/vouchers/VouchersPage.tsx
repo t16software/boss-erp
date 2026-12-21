@@ -5,7 +5,7 @@
  * record. Layout follows DESIGN-CONTEXT.md (Accounts tab strip, summary bar, toolbar, table,
  * pagination, modal ⇄ full-page form, activity log, printable voucher).
  */
-import { useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import {
   Plus, Search, X, Ban, Clock, Printer, FileDown, ReceiptText, ChevronLeft, ChevronRight,
   CalendarDays, Maximize2, Minimize2, ArrowLeft,
@@ -180,13 +180,28 @@ export default function VouchersPage({ canWrite, coaList, tenantId, companyName,
   const [posting, setPosting]   = useState(false)
 
   const def = typeDef(fType)
-  const openAdd = () => {
-    const t: VType = typeFilter === 'All' ? 'payment' : typeFilter
+  const openAdd = (type?: VType) => {
+    const t: VType = type ?? (typeFilter === 'All' ? 'payment' : typeFilter)
     setFType(t); setFDate(today()); setFNo(''); setFParty(''); setFRef(''); setFNarr('')
     setFMain(''); setFMainText(''); fe.reset()
     setFLines(t === 'journal' ? [blankLine(), blankLine()] : [blankLine()])
     setFormFull(false); setShowForm(true)
   }
+  // Tally keys (App.tsx): F4 Contra, F5 Payment, F6 Receipt, F7 Journal open a new voucher of that type
+  const openAddRef = useRef(openAdd); openAddRef.current = openAdd
+  useEffect(() => {
+    if (!canWrite) return
+    const take = () => {
+      try {
+        const t = sessionStorage.getItem('boss.newVoucher') as VType | null
+        if (!t || !TYPES.some(x => x.key === t)) return
+        sessionStorage.removeItem('boss.newVoucher'); openAddRef.current(t)
+      } catch { /* private mode */ }
+    }
+    take()
+    window.addEventListener('boss:new-voucher', take)
+    return () => window.removeEventListener('boss:new-voucher', take)
+  }, [canWrite])
   const closeForm = () => { if (!posting) { setShowForm(false); setFormFull(false) } }
   const changeType = (t: VType) => {
     setFType(t); setFMain(''); setFMainText(''); fe.reset()
@@ -496,7 +511,7 @@ export default function VouchersPage({ canWrite, coaList, tenantId, companyName,
           <option value="All">All Statuses</option><option>Posted</option><option>Cancelled</option>
         </select>
         {canWrite && (
-          <button className="coa-btn-primary" style={{ flexShrink: 0 }} onClick={openAdd}>
+          <button className="coa-btn-primary" style={{ flexShrink: 0 }} onClick={() => openAdd()}>
             <Plus size={14}/> New {typeFilter === 'All' ? 'Voucher' : `${typeDef(typeFilter).label} Voucher`}
           </button>
         )}

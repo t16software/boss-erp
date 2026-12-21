@@ -1,0 +1,102 @@
+/* Accounts → Trial Balance · Day Book · Cash Flow · Bank Reconciliation (AccountBooks.tsx) */
+.ab { display: flex; flex-direction: column; gap: 0.85rem; }
+.ab-bar { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; }
+.ab-title { margin: 0; font-size: 1.15rem; font-weight: 700; color: #0f172a; }
+.ab-filters { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.ab-date { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.78rem; font-weight: 600; color: #475569; }
+.ab-date input { height: 34px; padding: 0 0.5rem; border: 1px solid #e2e8f0; border-radius: 8px; font: inherit; font-size: 0.82rem; }
+.ab-filters .coa-btn-outline, .ab-subbar .coa-btn-primary { display: inline-flex; align-items: center; gap: 0.35rem; }
+.ab-print-sub { display: none; }
+.ab-subbar { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+.ab-search { flex: 1 1 240px; min-width: 0; }
+.ab-empty { padding: 2rem 1rem; text-align: center; color: #94a3b8; font-size: 0.88rem; background: #fff; border: 1px dashed #e2e8f0; border-radius: 12px; margin: 0; }
+.ab-muted { color: #94a3b8; font-size: 0.8rem; }
+.ab-hint { margin: 0; font-size: 0.76rem; color: #94a3b8; }
+.ab-alert, .ab-ok { display: flex; align-items: flex-start; gap: 0.45rem; margin: 0; padding: 0.6rem 0.8rem; border-radius: 10px; font-size: 0.82rem; font-weight: 600; }
+.ab-alert { background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; }
+.ab-ok { background: #ecfdf5; border: 1px solid #a7f3d0; color: #047857; }
+.ab-alert svg, .ab-ok svg { flex-shrink: 0; margin-top: 1px; }
+.ab-table td.r, .ab-table th.r { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ab-table tfoot td { font-weight: 800; background: #f8fafc; border-top: 2px solid #e2e8f0; }
+.ab-strong { font-weight: 700; }
+.ab-code { display: inline-block; min-width: 2.8rem; font-family: ui-monospace, monospace; font-size: 0.76rem; color: #64748b; }
+.ab-group td { background: #f1f5f9; font-weight: 700; color: #1e293b; cursor: pointer; }
+.ab-group td:first-child { display: flex; align-items: center; gap: 0.3rem; }
+.ab-group small { font-weight: 600; color: #94a3b8; margin-left: 0.2rem; }
+.ab-row { cursor: pointer; }
+.ab-row:hover td { background: #f8faff; }
+.ab-row td:first-child { padding-left: 1.6rem; }
+/* Day book */
+.ab-daybook .ab-vfirst td { border-top: 1px solid #e2e8f0; }
+.ab-daybook .ab-vline td { border-top: 0; }
+.ab-daybook .ab-to { padding-left: 1.6rem; color: #334155; }
+.ab-daybook .ab-narr td { border-top: 0; font-size: 0.76rem; font-style: italic; color: #64748b; padding-top: 0; }
+.ab-kind { display: inline-block; margin-left: 0.3rem; padding: 1px 7px; border-radius: 999px; font-size: 0.66rem; font-weight: 700; background: #e2e8f0; color: #334155; }
+.ab-kind.k-sales, .ab-kind.k-pos-sale, .ab-kind.k-receipt { background: #dcfce7; color: #166534; }
+.ab-kind.k-purchase, .ab-kind.k-payment, .ab-kind.k-receipt-note { background: #fee2e2; color: #991b1b; }
+.ab-kind.k-journal, .ab-kind.k-contra { background: #e0e7ff; color: #3730a3; }
+.ab-kind.k-credit-note, .ab-kind.k-debit-note { background: #fef3c7; color: #92400e; }
+.ab-pager { display: flex; align-items: center; justify-content: center; gap: 0.8rem; font-size: 0.82rem; color: #475569; }
+/* Cash flow */
+.ab-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.75rem; }
+.ab-card { display: flex; flex-direction: column; gap: 0.2rem; padding: 0.85rem 1rem; border-radius: 12px; background: #fff; border: 1px solid #e2e8f0; }
+.ab-card span { font-size: 0.74rem; font-weight: 600; color: #64748b; }
+.ab-card b { font-size: 1.25rem; color: #0f172a; font-variant-numeric: tabular-nums; }
+.ab-card.up b { color: #047857; }
+.ab-card.down b { color: #b91c1c; }
+.ab-cf { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 0.8rem 0.9rem; }
+.ab-cf header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.5rem; }
+.ab-cf h3 { margin: 0; font-size: 0.95rem; font-weight: 700; color: #1e293b; }
+.ab-cf header span { font-weight: 800; font-variant-numeric: tabular-nums; }
+.ab-pos { color: #047857; }
+.ab-neg { color: #b91c1c; }
+/* Bank reconciliation */
+.ab-seg { display: inline-flex; padding: 3px; border-radius: 9px; background: #f1f5f9; border: 1px solid #e2e8f0; gap: 2px; }
+.ab-seg button { min-height: 30px; padding: 0 0.75rem; border: 0; border-radius: 7px; background: transparent; font: inherit; font-size: 0.78rem; font-weight: 600; color: #475569; cursor: pointer; }
+.ab-seg button.on { background: #fff; color: var(--bp, #2563eb); box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12); }
+.ab-reco { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.6rem; }
+.ab-reco > div { display: flex; flex-direction: column; gap: 0.25rem; padding: 0.75rem 0.9rem; border-radius: 12px; background: #fff; border: 1px solid #e2e8f0; }
+.ab-reco span { font-size: 0.74rem; color: #64748b; font-weight: 600; }
+.ab-reco b { font-size: 1.05rem; color: #0f172a; font-variant-numeric: tabular-nums; }
+.ab-reco .ab-reco-total { background: color-mix(in srgb, var(--bp, #2563eb) 7%, #fff); border-color: color-mix(in srgb, var(--bp, #2563eb) 28%, #e2e8f0); }
+.ab-bulk { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; padding: 0.55rem 0.8rem; border-radius: 10px; background: #eff6ff; border: 1px solid #bfdbfe; font-size: 0.82rem; }
+.ab-bulk label { display: inline-flex; align-items: center; gap: 0.35rem; }
+.ab-bulk input { height: 32px; padding: 0 0.45rem; border: 1px solid #cbd5e1; border-radius: 7px; font: inherit; }
+.ab-bulk .coa-btn-primary { display: inline-flex; align-items: center; gap: 0.3rem; }
+.ab-bankdate { height: 30px; padding: 0 0.35rem; border: 1px solid #e2e8f0; border-radius: 7px; font: inherit; font-size: 0.78rem; }
+.ab-cleared td { color: #64748b; }
+.ab-import { width: min(680px, 95vw); }
+.ab-import .coa-modal-body { display: flex; flex-direction: column; gap: 0.75rem; }
+.ab-file { display: inline-flex; align-items: center; gap: 0.35rem; align-self: flex-start; cursor: pointer; }
+.ab-map { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 0.6rem; }
+.ab-map label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.76rem; font-weight: 600; color: #475569; }
+.ab-unmatched { max-height: 280px; overflow: auto; }
+@media (max-width: 900px) { .ab-reco { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) {
+  .ab-cards, .ab-reco { grid-template-columns: 1fr; }
+  .ab-filters { width: 100%; }
+  .ab-date { flex: 1 1 140px; }
+  .ab-date input { flex: 1; min-width: 0; }
+}
+@media print {
+  .ab-filters, .ab-subbar, .ab-bulk, .ab-hint, .ab-pager { display: none !important; }
+  .ab-print-sub { display: block; margin: -0.5rem 0 0; font-size: 0.8rem; color: #475569; }
+  .ab-row td:first-child { padding-left: 0.5rem; }
+}
+
+/* Tally style: Dr / Cr mark before each Day Book line */
+.ab-drcr { display: inline-block; min-width: 1.6rem; margin-right: 0.35rem; font-size: 0.7rem; font-weight: 800; color: #64748b; }
+
+/* Tally style: Profit & Loss A/c and Balance Sheet, two sides */
+.ab-fa { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; background: #fff; }
+.ab-fa .ab-fa-side { margin: 0; border-radius: 0; }
+.ab-fa .ab-fa-side + .ab-fa-side { border-left: 1px solid #e2e8f0; }
+.ab-fa-head td { font-weight: 700; color: #0f172a; }
+.ab-fa-carry td { font-weight: 700; font-style: italic; color: #1d4ed8; }
+.ab-fa-item td { font-size: 0.8rem; color: #475569; padding-top: 0.2rem; padding-bottom: 0.2rem; }
+.ab-fa-item td:first-child { padding-left: 1.6rem; }
+@media (max-width: 760px) { .ab-fa { grid-template-columns: 1fr; } .ab-fa .ab-fa-side + .ab-fa-side { border-left: 0; border-top: 1px solid #e2e8f0; } }
+
+/* Journal Entries (LedgersPage): what the list holds */
+.ldg-note { margin: 0 0 0.6rem; padding: 0.5rem 0.8rem; border-radius: 10px; background: #f8fafc; border: 1px solid #e2e8f0; font-size: 0.8rem; color: #475569; }
+.ldg-note-link { padding: 0; border: 0; background: none; font: inherit; font-weight: 700; color: var(--bp, #2563eb); cursor: pointer; text-decoration: underline; }

@@ -531,6 +531,31 @@ router.put('/:id/policy', SA, async (req, res, next) => {
   } catch (err) { next(err) }
 })
 
+/**
+ * GET / PUT /api/tenants/:id/accounting-style — Super Admin (Tenant Management → Modules): 'boss' or 'tally'.
+ * Kept in the organisation's own settings (system_config), so its screens follow it at once.
+ */
+router.get('/:id/accounting-style', SA, async (req, res, next) => {
+  try {
+    const id = Number(req.params.id)
+    const { rows: [r] } = await poolForTenant(id).query('SELECT accounting_style FROM system_config WHERE tenant_id = $1', [id])
+    res.json({ style: r?.accounting_style === 'tally' ? 'tally' : 'boss' })
+  } catch (err) { next(err) }
+})
+router.put('/:id/accounting-style', SA, async (req, res, next) => {
+  try {
+    const id = Number(req.params.id)
+    const style = (req.body as { style?: unknown })?.style
+    if (style !== 'boss' && style !== 'tally') { res.status(400).json({ error: 'Choose BOSS or Tally accounts.' }); return }
+    const { rows: [t] } = await pool.query('SELECT id FROM tenants WHERE id = $1', [id])
+    if (!t) { res.status(404).json({ error: 'Organisation not found' }); return }
+    const db = poolForTenant(id)
+    const { rowCount } = await db.query('UPDATE system_config SET accounting_style = $2, updated_at = NOW() WHERE tenant_id = $1', [id, style])
+    if (!rowCount) await db.query('INSERT INTO system_config (tenant_id, accounting_style) VALUES ($1, $2) ON CONFLICT (tenant_id) DO UPDATE SET accounting_style = EXCLUDED.accounting_style', [id, style])
+    res.json({ style })
+  } catch (err) { next(err) }
+})
+
 /** GET /api/tenants/:id/summary — users, plan and sign-in activity at a glance */
 router.get('/:id/summary', SA, async (req, res, next) => {
   try {

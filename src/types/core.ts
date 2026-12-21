@@ -288,6 +288,8 @@ export type SystemConfig = {
   postingLockDate: string
   backDatedEntries: boolean
   accountingMethod: AccountingMethod
+  /** Finance & Tax → Accounting style: 'boss' (default) or 'tally' — Tally's words and groups (display only) */
+  accountingStyle?: 'boss' | 'tally'
   theme: AppTheme
   /** Show org-type selection step on the signup / onboarding page */
   enableOrgTypeSelection: boolean

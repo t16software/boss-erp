@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  BookOpen,
+  BookOpen, Scale, CalendarDays, Waves,
   ReceiptText,
   UserCheck,
   Building2,
@@ -26,10 +26,11 @@ import { MODULE_ACCENTS, SCENE_CAPTIONS } from '../workspace/workspaceTheme'
 import { useTranslation } from 'react-i18next'
 import { useShell } from '../../contexts/ShellContext'
 import { BC_GROUPS, BC_MODULES, useBusinessControl } from './businessControl'
-import type { CustomerTab, VendorTab, CrmTab, FleetTab, TravelTab, HrTab, PayTab, MfgTab, EcomTab, ChatTab, WaTab, WarehouseTab, PurchaseTab, SalesTab, ProductTab, InventoryTab, ReportTab, GstTab } from '../../contexts/ShellContext'
+import type { CustomerTab, VendorTab, CrmTab, FleetTab, TravelTab, HrTab, PayTab, MfgTab, EcomTab, ChatTab, WaTab, WarehouseTab, PurchaseTab, SalesTab, ProductTab, InventoryTab, ReportTab, GstTab, LedgersTab } from '../../contexts/ShellContext'
 import type { ModuleKey } from '../../types'
 import { usePageAccess, SALES_TAB_PAGE, PURCHASE_TAB_PAGE, REPORT_TAB_PAGE, GST_TAB_PAGE, LEDGER_TAB_PAGE, INVENTORY_TAB_PAGE, WAREHOUSE_TAB_PAGE } from '../../services/rolePermissions'
 import { VersionTag } from './WhatsNew'
+import { styleOf, word, type Word } from '../../services/accountingStyle'
 
 /** Convert hyphenated module key to camelCase nav translation key */
 function navKey(key: string) {
@@ -114,6 +115,9 @@ export function AppSidebar() {
     sysConfig,
     activeUser,
   } = useShell()
+  // Finance & Tax → Accounting style: Tally's words for the Accounts menu
+  const tallyStyle = styleOf(sysConfig) === 'tally'
+  const acctWord = (w: Word, key: string) => tallyStyle ? word('tally', w) : t(key)
 
   const { t } = useTranslation()
   // Roles & Permissions: only the pages this role may open
@@ -322,6 +326,47 @@ export function AppSidebar() {
     )
   }
 
+  /**
+   * Accounts menu — the organisation's accounting style (Tenant Management → Modules) decides it.
+   * BOSS: Chart of Accounts, Journal Entries (or Vouchers when installed), Statement of Accounts and the books.
+   * Tally: Gateway of Tally's order — Masters, Transactions (F4–F9), Display with Profit & Loss A/c and Balance Sheet.
+   * Each screen is listed once: Trial Balance replaced General Ledger, the Day Book lists every voucher.
+   */
+  const accountsItems = (): FocusedItem[] => {
+    const ldg = moduleAccess['ledgers'] ?? false
+    const book = (tab: LedgersTab, label: string, icon: ReactNode): FocusedItem[] => canPage(LEDGER_TAB_PAGE[tab])
+      ? [{ icon, label, isActive: effectiveModule === 'ledgers' && ledgerTab === tab, enabled: ldg, action: () => { onModuleChange('ledgers'); onLedgerTabChange(tab) } }]
+      : []
+    const under = (heading: string, items: FocusedItem[]) => items.map((it, n) => n === 0 ? { ...it, heading } : it)
+    const chart: FocusedItem = { icon: <ListTree size={15}/>, label: acctWord('chart', 'subNav.chartOfAccounts'), isActive: effectiveModule === 'coa', enabled: moduleAccess['coa'] ?? false, action: () => onModuleChange('coa') }
+    // Vouchers extension installed: it is where every voucher is made (Journal Entries would repeat it)
+    const entry: FocusedItem[] = moduleAccess['accounting-vouchers']
+      ? [{ icon: <ReceiptText size={15}/>, label: tallyStyle ? 'Accounting Vouchers' : 'Vouchers', isActive: effectiveModule === 'accounting-vouchers', enabled: true, action: () => onModuleChange('accounting-vouchers') }]
+      : book('journal', acctWord('journal', 'subNav.journalEntries'), <NotebookPen size={15}/>)
+    if (tallyStyle) return [
+      ...under('Masters', [chart]),
+      ...under('Transactions · F4–F9', entry),
+      ...under('Display', [
+        ...book('daybook', 'Day Book', <CalendarDays size={15}/>),
+        ...book('soa', 'Ledger Account', <FileText size={15}/>),
+        ...book('tb', 'Trial Balance', <Scale size={15}/>),
+        ...book('pl', 'Profit & Loss A/c', <TrendingUp size={15}/>),
+        ...book('bs', 'Balance Sheet', <Landmark size={15}/>),
+        ...book('cashflow', 'Cash Flow', <Waves size={15}/>),
+        ...book('bankreco', 'Bank Reconciliation', <Landmark size={15}/>),
+      ]),
+    ]
+    return [
+      chart,
+      ...entry,
+      ...book('soa', t('subNav.statementOfAccounts'), <FileText size={15}/>),
+      ...book('tb', t('subNav.trialBalance'), <Scale size={15}/>),
+      ...book('daybook', t('subNav.dayBook'), <CalendarDays size={15}/>),
+      ...book('cashflow', t('subNav.cashFlow'), <Waves size={15}/>),
+      ...book('bankreco', t('subNav.bankReconciliation'), <Landmark size={15}/>),
+    ]
+  }
+
   // ── Focused sidebar: only when user entered module via workspace ──
   const ACCT_KEYS: ModuleKey[] = ['coa', 'ledgers', 'accounting-vouchers']
   const BC_KEYS:   ModuleKey[] = BC_MODULES
@@ -340,16 +385,7 @@ export function AppSidebar() {
   const focusIcon = BC_KEYS.includes(effectiveModule) ? <Building2 size={18}/> : (effectiveModuleDef?.icon ?? <LayoutGrid size={18}/>)
 
   const focusedItems: FocusedItem[] = (() => {
-    if (ACCT_KEYS.includes(effectiveModule)) {
-      return [
-        { icon: <ListTree size={15}/>,    label: t('subNav.chartOfAccounts'),    isActive: effectiveModule === 'coa',                                 enabled: moduleAccess['coa']     ?? false, action: () => onModuleChange('coa') },
-        ...(canPage(LEDGER_TAB_PAGE.journal) ? [{ icon: <NotebookPen size={15}/>, label: t('subNav.journalEntries'),      isActive: effectiveModule === 'ledgers' && ledgerTab === 'journal', enabled: moduleAccess['ledgers'] ?? false, action: () => { onModuleChange('ledgers'); onLedgerTabChange('journal') } }] : []),
-        ...(canPage(LEDGER_TAB_PAGE.gl) ? [{ icon: <BookOpen size={15}/>,    label: t('subNav.generalLedger'),       isActive: effectiveModule === 'ledgers' && ledgerTab === 'gl',      enabled: moduleAccess['ledgers'] ?? false, action: () => { onModuleChange('ledgers'); onLedgerTabChange('gl') } }] : []),
-        ...(canPage(LEDGER_TAB_PAGE.soa) ? [{ icon: <FileText size={15}/>,    label: t('subNav.statementOfAccounts'), isActive: effectiveModule === 'ledgers' && ledgerTab === 'soa',     enabled: moduleAccess['ledgers'] ?? false, action: () => { onModuleChange('ledgers'); onLedgerTabChange('soa') } }] : []),
-        // Accounting Vouchers extension — only once installed
-        ...(moduleAccess['accounting-vouchers'] ? [{ icon: <ReceiptText size={15}/>, label: 'Vouchers', isActive: effectiveModule === 'accounting-vouchers', enabled: true, action: () => onModuleChange('accounting-vouchers') }] : []),
-      ]
-    }
+    if (ACCT_KEYS.includes(effectiveModule)) return accountsItems()
     if (effectiveModule === 'customers') {
       return [
         { icon: <Users size={15}/>,  label: t('nav.customers'), isActive: customerTab === 'customers', enabled: moduleAccess['customers'] ?? false, action: () => { onModuleChange('customers'); onCustomerTabChange('customers') } },
@@ -531,11 +567,7 @@ export function AppSidebar() {
                 const vchEnabled = !!moduleAccess['accounting-vouchers']
                 return renderSubmenu('accounts', <BookOpen size={18}/>, t('nav.coa'),
                   effectiveModule === 'coa' || effectiveModule === 'ledgers' || effectiveModule === 'accounting-vouchers', coaEnabled || ldgEnabled || vchEnabled, [
-                    { label: t('subNav.chartOfAccounts'),     enabled: coaEnabled, isActive: effectiveModule === 'coa', action: () => onModuleChange('coa') },
-                    ...(canPage(LEDGER_TAB_PAGE.journal) ? [{ label: t('subNav.journalEntries'),      enabled: ldgEnabled, isActive: effectiveModule === 'ledgers' && ledgerTab === 'journal', action: () => { onModuleChange('ledgers'); onLedgerTabChange('journal') } }] : []),
-                    ...(canPage(LEDGER_TAB_PAGE.gl) ? [{ label: t('subNav.generalLedger'),       enabled: ldgEnabled, isActive: effectiveModule === 'ledgers' && ledgerTab === 'gl',      action: () => { onModuleChange('ledgers'); onLedgerTabChange('gl') } }] : []),
-                    ...(canPage(LEDGER_TAB_PAGE.soa) ? [{ label: t('subNav.statementOfAccounts'), enabled: ldgEnabled, isActive: effectiveModule === 'ledgers' && ledgerTab === 'soa',     action: () => { onModuleChange('ledgers'); onLedgerTabChange('soa') } }] : []),
-                    ...(vchEnabled ? [{ label: 'Vouchers', enabled: true, isActive: effectiveModule === 'accounting-vouchers', action: () => onModuleChange('accounting-vouchers') }] : []),
+                    ...accountsItems(),
                   ])
               }
               // -- Customers submenu: Customers + Groups --------------------

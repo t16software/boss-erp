@@ -149,6 +149,12 @@ export const CATALOG: ModuleDef[] = [
     { key: 'ledgers.journal', label: 'Journal entries', api: ['/api/ledger'], events: ['view', 'create', 'export', 'print'] },
     { key: 'ledgers.gl', label: 'General ledger', api: [], events: ['view', 'export', 'print'] },
     { key: 'ledgers.soa', label: 'Statement of accounts', api: [], events: ['view', 'export', 'print'] },
+    { key: 'ledgers.tb', label: 'Trial balance', api: ['/api/books/trial-balance'], events: ['view', 'export', 'print'] },
+    { key: 'ledgers.daybook', label: 'Day book', api: ['/api/books/day-book'], events: ['view', 'export', 'print'] },
+    { key: 'ledgers.cashflow', label: 'Cash flow', api: ['/api/books/cash-flow'], events: ['view', 'export', 'print'] },
+    // Setting bank dates / importing a statement is an edit (PUT / POST)
+    { key: 'ledgers.bankreco', label: 'Bank reconciliation', api: ['/api/books/bank-reco'], events: ['view', 'edit', 'import', 'export', 'print'],
+      actions: [[/\/import$/, 'import']] },
     { key: 'ledgers.vouchers', label: 'Vouchers', api: ['/api/vouchers'], events: DOC(['cancel', 'print']), actions: [[/\/cancel$/, 'cancel']] },
   ] },
   { key: 'gst', label: 'GST', group: 'Finance', legacy: ['gst'], pages: [
@@ -257,7 +263,9 @@ export const ALL_PAGES = CATALOG.flatMap(m => m.pages.map(p => ({ ...p, module: 
 /** Stored with every role saved since the split pages exist: its pages are exactly what it holds (no carry-over) */
 export const PAGE_SPLITS: Record<string, string[]> = {
   'reports.all': ['reports.sales', 'reports.purchases', 'reports.inventory', 'reports.finance', 'reports.customers', 'reports.vendors', 'reports.gst', 'reports.explorer'],
-  'ledgers.journal': ['ledgers.gl', 'ledgers.soa'],
+  'ledgers.journal': ['ledgers.gl', 'ledgers.soa', 'ledgers.tb', 'ledgers.daybook', 'ledgers.cashflow', 'ledgers.bankreco'],
+  // The books of account (Trial Balance took over General Ledger): roles saved before get them as they had General Ledger
+  'ledgers.gl': ['ledgers.tb', 'ledgers.daybook', 'ledgers.cashflow', 'ledgers.bankreco'],
   'gst.returns': ['gst.ewb', 'gst.setup'],
   'inventory.stock': ['inventory.valuation'],
   'inventory.locations': ['warehouse.locations', 'warehouse.zones', 'warehouse.aisles', 'warehouse.racks', 'warehouse.bins'],
@@ -265,12 +273,12 @@ export const PAGE_SPLITS: Record<string, string[]> = {
 /**
  * Marks of the splits a saved role already has (newest first): a role saved with a mark holds exactly its
  * pages for the splits up to then, and only later splits carry over. 1 = reports / GST / ledgers / stock valuation,
- * 2 = Warehouse as its own module.
+ * 2 = Warehouse as its own module, 3 = the books of account.
  */
-export const SPLITS_MARK = 'meta.splits.v2'
-const SPLIT_MARKS: [string, number][] = [['meta.splits.v2', 2], ['meta.splits.done', 1]]
-/** Which mark first includes each split (unlisted = 1) */
-const SPLIT_SINCE: Record<string, number> = { 'inventory.locations': 2 }
+export const SPLITS_MARK = 'meta.splits.v3'
+const SPLIT_MARKS: [string, number][] = [['meta.splits.v3', 3], ['meta.splits.v2', 2], ['meta.splits.done', 1]]
+/** Which mark first includes each split (unlisted = 1) — 3: the books of account */
+const SPLIT_SINCE: Record<string, number> = { 'inventory.locations': 2, 'ledgers.gl': 3 }
 export const splitsVersion = (perms: readonly string[]) => SPLIT_MARKS.find(([m]) => perms.includes(m))?.[1] ?? 0
 export const splitsAfter = (version: number) => Object.entries(PAGE_SPLITS).filter(([old]) => (SPLIT_SINCE[old] ?? 1) > version)
 

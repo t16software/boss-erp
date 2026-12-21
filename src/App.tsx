@@ -31,6 +31,7 @@ import { normalizeSalesFlow } from './services/sales-flow.service'
 // ── Lazily-loaded module pages ──────────────────────────────────────────────
 const CoaPage          = React.lazy(() => import('./modules/coa/CoaPage'))
 const LedgersPage      = React.lazy(() => import('./modules/ledgers/LedgersPage'))
+const AccountBooks     = React.lazy(() => import('./modules/ledgers/AccountBooks'))
 const PurchasesPage    = React.lazy(() => import('./modules/purchases/PurchasesPage'))
 const SalesPage        = React.lazy(() => import('./modules/sales/SalesPage'))
 const PurchaseFlowPage = React.lazy(() => import('./modules/purchase-flow/PurchaseFlowPage'))
@@ -115,6 +116,7 @@ import type { LedgersTab, PurchaseTab, SalesTab, CustomerTab, VendorTab, CrmTab,
 import { AppSidebar } from './modules/shared/AppSidebar'
 import { WhatsNewOnUpdate } from './modules/shared/WhatsNew'
 import { setCustomerCreateAllowed, CUSTOMER_CREATED } from './services/customerQuickAdd'
+import { styleOf } from './services/accountingStyle'
 import type { SyncResult } from './services/syncResult'
 import { AppTopbar }  from './modules/shared/AppTopbar'
 import { ErrorBoundary } from './modules/shared/ErrorBoundary'
@@ -1260,6 +1262,39 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
     first(PURCHASE_TAB_PAGE, purchaseTab, setPurchaseTab)
   }, [activeUser.role, userPermissions, ledgerTab, gstTab, inventoryTab, reportTab, warehouseTab, salesTab, purchaseTab, policyTick])
 
+  // Accounts: each screen once — General Ledger became the Trial Balance; with the Vouchers extension installed,
+  // vouchers are made there (Journal Entries would repeat it), so the Accounts module opens on the Day Book
+  const vouchersInstalled = !!moduleAccess['accounting-vouchers']
+  useEffect(() => {
+    if (ledgerTab === 'gl') setLedgerTab('tb')
+    else if (ledgerTab === 'journal' && vouchersInstalled) setLedgerTab('daybook')
+    else if ((ledgerTab === 'pl' || ledgerTab === 'bs') && styleOf(sysConfig) !== 'tally') setLedgerTab('tb')
+  }, [ledgerTab, vouchersInstalled, sysConfig])
+
+  // Tally accounts: Tally's voucher keys — F4 Contra, F5 Payment, F6 Receipt, F7 Journal, F8 Sales, F9 Purchase
+  const tallyKeys = useRef<(e: KeyboardEvent) => void>(() => {})
+  tallyKeys.current = (e: KeyboardEvent) => {
+    if (styleOf(sysConfig) !== 'tally' || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return
+    const type = ({ F4: 'contra', F5: 'payment', F6: 'receipt', F7: 'journal' } as Record<string, string>)[e.key]
+    if (type) {
+      if (!userCan('ledger:write')) return
+      e.preventDefault()
+      if (!vouchersInstalled && type !== 'journal') { addToast('error', 'Contra, Payment and Receipt vouchers come with the Vouchers extension (Marketplace) — F7 makes a Journal voucher.'); return }
+      try { sessionStorage.setItem('boss.newVoucher', type) } catch { /* private mode */ }
+      if (vouchersInstalled) handleModuleChange('accounting-vouchers')
+      else { handleModuleChange('ledgers'); setLedgerTab('journal') }
+      window.dispatchEvent(new Event('boss:new-voucher'))
+      return
+    }
+    if (e.key === 'F8' && moduleAccess['sales'] && userCan('sales:write')) { e.preventDefault(); handleModuleChange('sales'); setSalesTab('invoice') }
+    if (e.key === 'F9' && moduleAccess['purchases'] && userCan('purchase:write')) { e.preventDefault(); handleModuleChange('purchases'); setPurchaseTab('invoice') }
+  }
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => tallyKeys.current(e)
+    window.addEventListener('keydown', on)
+    return () => window.removeEventListener('keydown', on)
+  }, [])
+
   // "+ Add customer" in the sales documents' customer search (shared/QuickCustomer.tsx): only for users who may
   // create customers; a customer added there joins the list every screen uses
   setCustomerCreateAllowed(canDo(activeUser.role, userPermissions, 'customers.list', 'create'))
@@ -1545,6 +1580,7 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
               ? <div className="module-card"><p className="notice">No permission to view COA.</p></div>
               : <CoaPage
                   accounts={coaList}
+                  accountingStyle={styleOf(sysConfig)}
                   onUpdate={newArr => apiSync.sync('/coa', coaList, newArr, setCoaList)}
                   onReplace={setCoaList}
                   canWrite={userCan('coa:write')}
@@ -1559,6 +1595,16 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
           <Route path="/ledgers" element={(
             !userCan('ledger:read')
               ? <div className="module-card"><p className="notice">No permission to view ledgers.</p></div>
+              : ['tb', 'daybook', 'cashflow', 'bankreco', 'pl', 'bs'].includes(ledgerTab)
+              ? <AccountBooks
+                  tab={ledgerTab as 'tb' | 'daybook' | 'cashflow' | 'bankreco' | 'pl' | 'bs'}
+                  accountingStyle={styleOf(sysConfig)}
+                  branches={branches}
+                  canWrite={userCan('ledger:write')}
+                  onError={msg => addToast('error', msg)}
+                  onSuccess={msg => addToast('success', msg)}
+                  onOpenStatement={code => { try { sessionStorage.setItem('boss.soaAccount', code) } catch { /* private mode */ } setLedgerTab('soa') }}
+                />
               : <LedgersPage
                   entries={ledgers}
                   onPosted={saved => setLedgers(prev => [...prev, ...saved])}
@@ -1570,7 +1616,7 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
                   tenantId={activeUser.tenantId}
                   onError={msg => addToast('error', msg)}
                   onSuccess={msg => addToast('success', msg)}
-                  tab={ledgerTab}
+                  tab={ledgerTab as 'journal' | 'soa'}
                   onModuleChange={(mod, tab) => { handleModuleChange(mod as ModuleKey); if (tab) setLedgerTab(tab as LedgersTab) }}
                   showVouchers={!!moduleAccess['accounting-vouchers']}
                 />

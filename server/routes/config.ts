@@ -36,8 +36,8 @@ router.put('/', requireRole('Super Admin', 'Admin', 'Finance Manager'), async (r
     `INSERT INTO system_config
        (tenant_id, fiscal_year, base_currency, timezone, gst_enabled, posting_lock_date,
         back_dated_entries, accounting_method, theme,
-        enable_org_type_selection, show_extensions_menu, workspace_hide_tabs)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+        enable_org_type_selection, show_extensions_menu, workspace_hide_tabs, accounting_style)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, COALESCE($13, 'boss'))
      ON CONFLICT (tenant_id) DO UPDATE SET
        fiscal_year = EXCLUDED.fiscal_year, base_currency = EXCLUDED.base_currency,
        gst_enabled = EXCLUDED.gst_enabled,   -- timezone is owned by Business Control → Localization
@@ -47,13 +47,15 @@ router.put('/', requireRole('Super Admin', 'Admin', 'Finance Manager'), async (r
        enable_org_type_selection = EXCLUDED.enable_org_type_selection,
        show_extensions_menu = EXCLUDED.show_extensions_menu,
        workspace_hide_tabs = EXCLUDED.workspace_hide_tabs,
+       -- Accounting style: kept when a save doesn't mention it
+       accounting_style = COALESCE($13, system_config.accounting_style),
        updated_at = NOW()
      RETURNING *`,
     [tenantId, b.fiscalYear, b.baseCurrency, b.timezone ?? 'Asia/Kolkata', b.gstEnabled,
      b.postingLockDate ?? null, b.backDatedEntries ?? false, b.accountingMethod ?? 'Accrual',
      b.theme ? JSON.stringify(b.theme) : null,
      b.enableOrgTypeSelection ?? true, b.showExtensionsMenu ?? true,
-     b.workspaceHideTabs ?? false]
+     b.workspaceHideTabs ?? false, null]   // accounting style: set by the platform (Tenant Management), never here
   )
   res.json(toCamel(rows[0]))
 })
