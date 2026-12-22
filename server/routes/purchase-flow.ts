@@ -22,7 +22,7 @@ import { toCamel } from '../lib/transform.js'
 import {
   purchaseLines, postStockIn, postPurchaseReturn, reversePurchaseStock,
   postPurchaseInvoiceLedger, postVendorPayment, reverseVendorPayment,
-  postDebitNoteLedger, postDebitNoteRefund, reverseDebitNoteRefund,
+  postDebitNoteLedger, postDebitNoteRefund, reverseDebitNoteRefund, addNewPurchaseProducts,
 } from '../lib/purchase-effects.js'
 import { stockedProducts } from '../lib/sales-effects.js'
 import { limitInvoices } from '../middleware/planLimits.js'
@@ -170,16 +170,22 @@ async function prepare(client: PoolClient, kind: Kind, tenantId: number, b: Reco
   }
 }
 
-/** Stock / ledger / payment effects for a document moving prevStatus → newStatus */
-async function applyEffects(client: PoolClient, kind: Kind, tenantId: number, docNo: string, prevStatus: string | null, newStatus: string, v: Content) {
+/**
+ * Stock / ledger / payment effects for a document moving prevStatus → newStatus.
+ * Returns the products added to Products on the way (new items received on a GRN or a direct purchase invoice).
+ */
+async function applyEffects(client: PoolClient, kind: Kind, tenantId: number, docNo: string, prevStatus: string | null, newStatus: string, v: Content): Promise<string[]> {
   const lines = purchaseLines(v.items)
   const branch = v.branchCode
   const today = todayStr()
+  // Goods coming in that are not in Products yet are added first, so their stock and cost are booked
+  const receives = (kind === GRN && GRN.booked.includes(newStatus)) || (kind === PINV && PINV.booked.includes(newStatus) && !v.linkId)
+  const added = receives ? await addNewPurchaseProducts(client, tenantId, v.items) : []
 
   if (kind === GRN) {
     if (GRN.booked.includes(newStatus)) await postStockIn(client, tenantId, docNo, v.date, branch, lines)
     else if (newStatus === 'Cancelled') await reversePurchaseStock(client, tenantId, docNo, 'Purchase Receipt')
-    return
+    return added
   }
 
   if (kind === PINV) {
@@ -194,7 +200,7 @@ async function applyEffects(client: PoolClient, kind: Kind, tenantId: number, do
       if (await isVoucherOpen(client, tenantId, voucher)) await reverseVoucher(client, tenantId, voucher, today, branch)
       if (!v.linkId) await reversePurchaseStock(client, tenantId, docNo, 'Purchase Receipt')
     }
-    return
+    return added
   }
 
   const voucher = `DN-${docNo}`
@@ -210,6 +216,7 @@ async function applyEffects(client: PoolClient, kind: Kind, tenantId: number, do
     if (await isVoucherOpen(client, tenantId, voucher)) await reverseVoucher(client, tenantId, voucher, today, branch)
     await reversePurchaseStock(client, tenantId, docNo, 'Purchase Return')
   }
+  return added
 }
 
 /** A later document that depends on this one and must be cancelled first */
@@ -277,9 +284,9 @@ function docRoutes(path: string, kind: Kind) {
       const { rows } = await client.query(
         `INSERT INTO ${kind.table} (tenant_id, ${cols.join(', ')}) VALUES ($1, ${cols.map((_, i) => `$${i + 2}`).join(', ')}) RETURNING id`,
         [tenantId, ...vals])
-      await applyEffects(client, kind, tenantId, docNo, null, status, v)
+      const addedProducts = await applyEffects(client, kind, tenantId, docNo, null, status, v)
       await client.query('COMMIT')
-      res.status(201).json(await fetchDoc(kind, tenantId, rows[0].id))
+      res.status(201).json({ ...await fetchDoc(kind, tenantId, rows[0].id), ...(addedProducts.length ? { addedProducts } : {}) })
     } catch (err) {
       await client.query('ROLLBACK').catch(() => {})
       next(err)
@@ -338,9 +345,9 @@ function docRoutes(path: string, kind: Kind) {
         `UPDATE ${kind.table} SET ${sets.map((c, i) => `${c} = $${i + 3}`).join(', ')} WHERE id = $1 AND tenant_id = $2`,
         [id, tenantId, ...vals])
 
-      if (newStatus !== prevStatus || kind.booked.includes(newStatus)) await applyEffects(client, kind, tenantId, docNo, prevStatus, newStatus, v)
+      const addedProducts = newStatus !== prevStatus || kind.booked.includes(newStatus) ? await applyEffects(client, kind, tenantId, docNo, prevStatus, newStatus, v) : []
       await client.query('COMMIT')
-      res.json(await fetchDoc(kind, tenantId, id))
+      res.json({ ...await fetchDoc(kind, tenantId, id), ...(addedProducts.length ? { addedProducts } : {}) })
     } catch (err) {
       await client.query('ROLLBACK').catch(() => {})
       next(err)

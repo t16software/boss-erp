@@ -4,7 +4,7 @@
  * previous period, a sales chart, payment mix, recent orders and top products.
  */
 import { useMemo, useState } from 'react'
-import { ArrowDownLeft, Receipt, ShoppingBag, Tag, Printer, ShoppingCart, Wallet, PackageSearch } from 'lucide-react'
+import { ArrowDownLeft, Receipt, ShoppingBag, Tag, Printer, ShoppingCart, Wallet, PackageSearch, Landmark } from 'lucide-react'
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts'
 import type { PosOrder, PosPaymentMethod } from '../../types'
 import { Card, Delta, Sparkline, StatCard, StatusPill } from '../shared/dashboardParts'
@@ -45,7 +45,12 @@ function summarise(orders: PosOrder[]) {
   const paid = orders.filter(o => o.status === 'Paid')
   const revenue = paid.reduce((s, o) => s + (Number(o.grandTotal) || 0), 0)
   const items = paid.reduce((s, o) => s + (o.items ?? []).reduce((c, i) => c + (Number(i.qty) || 0), 0), 0)
-  return { paid, revenue, items, count: paid.length, avg: paid.length ? revenue / paid.length : 0, voids: orders.length - paid.length }
+  // GST on paid bills: CGST + SGST within the state, IGST across (older bills without the split: half each)
+  const gst = paid.reduce((s, o) => s + (Number(o.totalTax) || 0), 0)
+  const igst = paid.reduce((s, o) => s + (o.gstType === 'igst' ? Number(o.igst ?? o.totalTax) || 0 : 0), 0)
+  const cgst = paid.reduce((s, o) => s + (o.gstType === 'igst' ? 0 : Number(o.cgst ?? (Number(o.totalTax) || 0) / 2) || 0), 0)
+  const sgst = paid.reduce((s, o) => s + (o.gstType === 'igst' ? 0 : Number(o.sgst ?? (Number(o.totalTax) || 0) / 2) || 0), 0)
+  return { paid, revenue, items, gst, cgst, sgst, igst, count: paid.length, avg: paid.length ? revenue / paid.length : 0, voids: orders.length - paid.length }
 }
 
 interface Props {
@@ -117,7 +122,7 @@ export default function PosDashboard({ orders, counterName, onOpenOrder }: Props
       </div>
 
       {/* ═══ Headline numbers ═══ */}
-      <div className="db-stats">
+      <div className="db-stats db-stats-5">
         <StatCard tone="indigo" icon={<ArrowDownLeft size={16}/>} label="Revenue" value={fmtShort(now.revenue)}
           delta={<Delta value={pctChange(now.revenue, then.revenue)} label={meta.prev}/>}
           sub={`${fmtN(now.count)} paid order${now.count === 1 ? '' : 's'}${now.voids ? ` · ${now.voids} voided` : ''}`}
@@ -131,6 +136,9 @@ export default function PosDashboard({ orders, counterName, onOpenOrder }: Props
         <StatCard tone="violet" icon={<ShoppingBag size={16}/>} label="Items sold" value={fmtN(now.items)}
           delta={<Delta value={pctChange(now.items, then.items)} label={meta.prev}/>}
           sub={productCount ? `${fmtN(productCount)} different product${productCount === 1 ? '' : 's'}` : 'No items yet'}/>
+        <StatCard tone="rose" icon={<Landmark size={16}/>} label="GST collected" value={fmtShort(now.gst)}
+          delta={<Delta value={pctChange(now.gst, then.gst)} label={meta.prev}/>}
+          sub={now.gst ? [now.cgst && `CGST ₹${fmt(now.cgst)}`, now.sgst && `SGST ₹${fmt(now.sgst)}`, now.igst && `IGST ₹${fmt(now.igst)}`].filter(Boolean).join(' · ') : 'No GST on bills yet'}/>
       </div>
 
       {/* ═══ Trend + payment mix ═══ */}

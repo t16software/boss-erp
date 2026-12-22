@@ -69,8 +69,19 @@ export default function TourPackages({ canWrite, companyName, onSuccess, onError
     const n = Math.max(1, Math.min(60, Number(v) || 1))
     const it = [...pForm.itinerary]
     while (it.length < n) it.push({ title: '', details: '' })
-    setPForm({ ...pForm, days: v, nights: String(Math.max(0, n - 1)), itinerary: it.slice(0, n) })
+    setPForm({ ...pForm, days: v, nights: String(Math.max(0, n - 1)), itinerary: it.slice(0, n), ...(followCode() ? { code: pkgCode(pForm.name, v) } : {}) })
   }
+  // A new package's code follows its name and days until it is typed over
+  const pkgCode = (name: string, days: string) => {
+    const word = (name.toUpperCase().match(/[A-Z]+/)?.[0] ?? '').slice(0, 6)
+    if (!word) return ''
+    const base = `${word}${Number(days) || ''}`
+    const taken = new Set(pkgs.map(p => p.code.toUpperCase()))
+    if (!taken.has(base)) return base
+    for (let n = 2; n < 100; n++) if (!taken.has(`${base}-${n}`)) return `${base}-${n}`
+    return base
+  }
+  const followCode = () => !!pForm && !pEdit && (!pForm.code || pForm.code === pkgCode(pForm.name, pForm.days))
   const savePkg = async () => {
     if (!pForm) return
     if (!pFe.validate({
@@ -241,7 +252,7 @@ export default function TourPackages({ canWrite, companyName, onSuccess, onError
       </>}>
         <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(4,1fr)' }}>
           <label>Code <span className="req">*</span><input maxLength={20} value={pForm.code} onChange={e => setPForm({ ...pForm, code: e.target.value.toUpperCase() })} placeholder="OOTY3" className={pFe.cls('code')}/><FieldError msg={pFe.errors.code}/></label>
-          <label style={{ gridColumn: 'span 2' }}>Package Name <span className="req">*</span><input maxLength={120} value={pForm.name} onChange={e => setPForm({ ...pForm, name: e.target.value })} placeholder="Ooty & Coonoor Getaway" className={pFe.cls('name')}/><FieldError msg={pFe.errors.name}/></label>
+          <label style={{ gridColumn: 'span 2' }}>Package Name <span className="req">*</span><input maxLength={120} value={pForm.name} onChange={e => setPForm({ ...pForm, name: e.target.value, ...(followCode() ? { code: pkgCode(e.target.value, pForm.days) } : {}) })} placeholder="Ooty & Coonoor Getaway" className={pFe.cls('name')}/><FieldError msg={pFe.errors.name}/></label>
           <label>Destination<input maxLength={120} value={pForm.destination} onChange={e => setPForm({ ...pForm, destination: e.target.value })}/></label>
           <label>Days<input type="number" min={1} max={60} value={pForm.days} onChange={e => setDays(e.target.value)}/></label>
           <label>Nights<input type="number" min={0} max={60} value={pForm.nights} onChange={e => setPForm({ ...pForm, nights: e.target.value })}/></label>

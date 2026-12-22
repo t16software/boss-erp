@@ -6,6 +6,7 @@ import {
 } from 'lucide-react'
 import type { Vendor, Branch, Product } from '../../types'
 import { api } from '../../services/api'
+import { newProductsNote } from '../../services/newProducts'
 import SearchCombo from '../shared/SearchCombo'
 import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import ActivityLogViewer from '../shared/ActivityLogViewer'
@@ -504,7 +505,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
             ['Total', orig?.grandTotal !== undefined ? `₹${Number(orig.grandTotal).toFixed(2)}` : undefined, `₹${formTotals.grandTotal.toFixed(2)}`],
           ]) || undefined,
         })
-        onSuccess(`${updated.docNo} updated`)
+        onSuccess(`${updated.docNo} updated${newProductsNote(updated)}`)
       } else {
         // Numbered on the server from the organisation's number series (Business Control → Number Series)
         const created = await api.post<PurchaseDoc>(tab.endpoint, payload)
@@ -517,7 +518,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
             ['Total', `₹${formTotals.grandTotal.toFixed(2)}`],
           ]) || undefined,
         })
-        onSuccess(`${created.docNo} created`)
+        onSuccess(`${created.docNo} created${newProductsNote(created)}`)
       }
       setShowForm(false); setFormFull(false); setEditId(null); setForm(makeEmpty()); setVendorQuery('')
     } catch (e: unknown) {
@@ -552,7 +553,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
       const updated = await api.put<PurchaseDoc>(`${tab.endpoint}/${d.id}`, { ...d, status })
       void logActivity({ tenantId, docType: DOC_TYPE_MAP[tab.key], docId: d.id, docNo: d.docNo, action: 'status_changed', notes: `${d.status} → ${status}` })
       setDocs(prev => prev.map(x => x.id === d.id ? updated : x))
-      onSuccess(`${d.docNo} status changed to "${status}"`)
+      onSuccess(`${d.docNo} status changed to "${status}"${newProductsNote(updated)}`)
     } catch (e: unknown) { onError(e instanceof Error ? e.message : String(e)) }
   }
 

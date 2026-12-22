@@ -525,3 +525,7 @@
 .pos-shell.pos-dark .pos-oos-toggle.on .pos-oos-switch { background: var(--bp); }
 .pos-shell.pos-dark .pos-oos-show { background: none; border: 0; color: color-mix(in srgb, var(--bp) 55%, #ffffff); }
 .pos-shell.pos-dark .pos-oos-show:hover { background: none; color: color-mix(in srgb, var(--bp) 55%, #ffffff); }
+
+.pos-shell.pos-dark .pos-price-input { background: #0f1729; border-color: #24324d; color: #e2e8f0; }
+.pos-shell.pos-dark .pos-price-edit { color: #94a3b8; }
+.pos-shell.pos-dark .pos-cart-tax-badge.pos-price-up { background: #3a2a0c; color: #fbbf24; }

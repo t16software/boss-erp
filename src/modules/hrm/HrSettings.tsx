@@ -6,6 +6,7 @@ import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import { Badge, Modal, errMsg, fmtDate } from '../travel/travelUi'
 import { MONTHS, WEEKDAYS, num, type LeaveType } from './hrTypes'
 import { usePagedRows } from '../shared/tableUtils'
+import { codeFromName } from '../../services/autoCode'
 
 type Settings = { weekOffs: number[]; unmarkedPresent: boolean; leaveYearStart: number }
 type Holiday = { id: number; date: string; name: string; optional: boolean }
@@ -142,7 +143,7 @@ export default function HrSettings({ canWrite, onSuccess, onError }: { canWrite:
         </>}>
           <div className="coa-form-grid" style={{ gridTemplateColumns: '1fr 2fr' }}>
             <label>Code <span className="req">*</span><input className={typeFe.cls('code')} value={typeForm.code} maxLength={10} onChange={e => setTypeForm({ ...typeForm, code: e.target.value.toUpperCase() })} placeholder="CL"/><FieldError msg={typeFe.errors.code}/></label>
-            <label>Name <span className="req">*</span><input maxLength={80} className={typeFe.cls('name')} value={typeForm.name} onChange={e => setTypeForm({ ...typeForm, name: e.target.value })} placeholder="Casual Leave"/><FieldError msg={typeFe.errors.name}/></label>
+            <label>Name <span className="req">*</span><input maxLength={80} className={typeFe.cls('name')} value={typeForm.name} onChange={e => { const name = e.target.value, taken = types.map(t => t.code); const follow = !typeForm.id && (!typeForm.code || typeForm.code === codeFromName(typeForm.name, taken, 3)); setTypeForm({ ...typeForm, name, ...(follow ? { code: codeFromName(name, taken, 3) } : {}) }) }} placeholder="Casual Leave"/><FieldError msg={typeFe.errors.name}/></label>
             <label className="trv-check coa-form-full"><input type="checkbox" checked={typeForm.paid} onChange={e => setTypeForm({ ...typeForm, paid: e.target.checked })}/> Paid leave (unpaid leave is deducted from salary)</label>
             {typeForm.paid && <>
               <label>Days per year<input type="number" min={0} step={0.5} value={typeForm.annualQuota} onChange={e => setTypeForm({ ...typeForm, annualQuota: e.target.value })}/></label>

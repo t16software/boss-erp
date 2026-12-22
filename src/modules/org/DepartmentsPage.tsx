@@ -3,6 +3,7 @@ import { Plus, Search, Pencil, Trash2, ChevronLeft, ChevronRight, X, Building2 }
 import { api } from '../../services/api'
 import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import { usePageSize, RowsSelect } from '../shared/tableUtils'
+import { codeFromName } from '../../services/autoCode'
 
 
 type Department = {
@@ -72,8 +73,10 @@ export default function DepartmentsPage({ canWrite, tenantId, onError, onSuccess
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
   const paged = filtered.slice((page - 1) * pageSize, page * pageSize)
 
+  // The code follows the name ("Finance" → FIN) until it is typed over
+  const [codeAuto, setCodeAuto] = useState(true)
   const openAdd = () => {
-    setEditId(null); setForm({ ...EMPTY_FORM }); fe.reset(); setShowForm(true)
+    setEditId(null); setForm({ ...EMPTY_FORM }); setCodeAuto(true); fe.reset(); setShowForm(true)
   }
   const openEdit = (d: Department) => {
     setEditId(d.id)
@@ -211,11 +214,11 @@ export default function DepartmentsPage({ canWrite, tenantId, onError, onSuccess
             <div className="coa-modal-body">
               <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
                 <label>Code <span className="req">*</span>
-                  <input className={fe.cls('code')} value={form.code} onChange={e => setForm(f => ({ ...f, code: e.target.value.toUpperCase() }))} placeholder="e.g. FIN" maxLength={10}/>
+                  <input className={fe.cls('code')} value={form.code} onChange={e => { setCodeAuto(!e.target.value); setForm(f => ({ ...f, code: e.target.value.toUpperCase() })) }} placeholder="e.g. FIN" maxLength={10}/>
                   <FieldError msg={fe.errors.code}/>
                 </label>
                 <label>Name <span className="req">*</span>
-                  <input maxLength={120} className={fe.cls('name')} value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} placeholder="e.g. Finance"/>
+                  <input maxLength={120} className={fe.cls('name')} value={form.name} onChange={e => { const name = e.target.value; setForm(f => ({ ...f, name, ...(editId === null && codeAuto ? { code: codeFromName(name, departments.map(d => d.code)) } : {}) })) }} placeholder="e.g. Finance"/>
                   <FieldError msg={fe.errors.name}/>
                 </label>
                 <label>Department Head

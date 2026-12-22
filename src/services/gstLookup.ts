@@ -1,6 +1,6 @@
 /**
  * GSTIN lookup (server: routes/gstinLookup.ts) — a taxpayer's registered name, address and status from the GST
- * number, to fill a customer form. Available when the platform has set up the lookup (Sandbox.co.in key).
+ * number, to fill a customer or vendor form (asked under /customers or /vendors, so either page's rights are enough). Available when the platform has set up the lookup (Sandbox.co.in key).
  */
 import { api } from './api'
 
@@ -11,16 +11,17 @@ export type Taxpayer = {
   cached: boolean; fetchedAt: string
 }
 
-let enabled: Promise<boolean> | null = null
+export type GstParty = 'customers' | 'vendors'
+const enabled = new Map<GstParty, Promise<boolean>>()
 /** Is the lookup set up? (asked once per session) */
-export function gstLookupEnabled(): Promise<boolean> {
-  enabled ??= api.get<{ enabled: boolean }>('/customers/gstin-lookup/status').then(r => !!r.enabled).catch(() => false)
-  return enabled
+export function gstLookupEnabled(party: GstParty = 'customers'): Promise<boolean> {
+  if (!enabled.has(party)) enabled.set(party, api.get<{ enabled: boolean }>(`/${party}/gstin-lookup/status`).then(r => !!r.enabled).catch(() => false))
+  return enabled.get(party)!
 }
-export const forgetGstLookupStatus = () => { enabled = null }
+export const forgetGstLookupStatus = () => { enabled.clear() }
 
-export const lookupGstin = (gstin: string, refresh = false) =>
-  api.post<Taxpayer>('/customers/gstin-lookup', { gstin, refresh })
+export const lookupGstin = (gstin: string, refresh = false, party: GstParty = 'customers') =>
+  api.post<Taxpayer>(`/${party}/gstin-lookup`, { gstin, refresh })
 
 export type PlatformGstLookup = {
   enabled: boolean; environment: 'live' | 'test'; apiKeyHint: string; hasKey: boolean; hasSecret: boolean

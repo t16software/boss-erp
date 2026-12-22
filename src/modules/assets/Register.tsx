@@ -72,6 +72,8 @@ export default function Register({ canWrite, openId, setOpenId, onSuccess, onErr
       inUseDate: a.inUseDate, cost: String(n(a.cost)), salvageValue: String(n(a.salvageValue)), method: a.method, usefulLifeMonths: String(a.usefulLifeMonths),
       wdvRatePct: String(n(a.wdvRatePct)), status: a.status, warrantyUntil: a.warrantyUntil ?? '', amcUntil: a.amcUntil ?? '', insuranceUntil: a.insuranceUntil ?? '', notes: a.notes })
   }
+  // A new asset shows the code it will get (Number Series); left as shown, the server numbers it on save
+  const [suggested, setSuggested] = useState('')
   const save = async () => {
     if (!form) return
     // Same rules as the server (server/routes/assets.ts)
@@ -91,7 +93,7 @@ export default function Register({ canWrite, openId, setOpenId, onSuccess, onErr
     })) return
     setBusy(true)
     try {
-      const body = { ...form, cost: Number(form.cost) || 0, salvageValue: Number(form.salvageValue) || 0, usefulLifeMonths: Number(form.usefulLifeMonths) || 0,
+      const body = { ...form, assetCode: !edit && form.assetCode === suggested ? '' : form.assetCode, cost: Number(form.cost) || 0, salvageValue: Number(form.salvageValue) || 0, usefulLifeMonths: Number(form.usefulLifeMonths) || 0,
         wdvRatePct: Number(form.wdvRatePct) || 0, categoryId: Number(form.categoryId), custodianId: Number(form.custodianId) || null,
         openingDep: form.existing ? Number(form.openingDep) || 0 : 0, openingUpto: form.existing ? form.openingUpto : '', paidFrom: form.existing ? '' : form.paidFrom }
       if (edit) await api.put(`/assets/${edit.id}`, body); else await api.post('/assets', body)
@@ -118,7 +120,7 @@ export default function Register({ canWrite, openId, setOpenId, onSuccess, onErr
         <Search size={14}/><input maxLength={100} value={q} onChange={e => setQ(e.target.value)} placeholder="Code, name, serial, location, custodian…" style={{ flex: 1 }}/>
       </div>
       <button className="coa-btn-outline" onClick={() => exportCsv(shown)} disabled={!shown.length}><Download size={14}/> Export</button>
-      {canWrite && <button className="coa-btn-primary" onClick={() => { setEdit(null); setForm(blank()) }}><Plus size={14}/> Add Asset</button>}
+      {canWrite && <button className="coa-btn-primary" onClick={() => { setEdit(null); setForm(blank()); api.get<{ code: string }>('/assets/next-code').then(r => { setSuggested(r.code); setForm(f => (f && !f.assetCode ? { ...f, assetCode: r.code } : f)) }).catch(() => {}) }}><Plus size={14}/> Add Asset</button>}
     </div>
     <div className="coa-table-wrap">
       <table className="coa-table">

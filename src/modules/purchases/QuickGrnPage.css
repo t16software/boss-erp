@@ -269,3 +269,16 @@ html:has(.qg) { scroll-padding-bottom: 180px; }
   .qg-sheet-backdrop { align-items: center; padding: 24px; }
   .qg-sheet { max-width: 520px; height: auto; max-height: min(720px, 90dvh); border-radius: 22px; padding-top: 20px; box-shadow: 0 24px 60px rgba(15, 23, 42, 0.3); }
 }
+
+/* An item not in Products yet (added to Products when the GRN is saved as received) */
+.qg-new-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; border: 1.5px dashed var(--qg-accent, #2563eb); border-radius: 14px; background: #fff; color: var(--qg-accent, #2563eb); font: inherit; text-align: left; cursor: pointer; }
+.qg-new-item span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.qg-new-item b { font-size: 0.92rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qg-new-item small { font-size: 0.74rem; color: var(--qg-muted, #64748b); }
+.qg-new-tag { font-style: normal; font-weight: 700; color: #b45309; background: #fef3c7; padding: 1px 7px; border-radius: 999px; font-size: 0.7rem; }
+.qg-new-fields { display: flex; gap: 10px; }
+.qg-new-fields label { display: flex; flex-direction: column; gap: 3px; flex: 1; font-size: 0.74rem; color: var(--qg-muted, #64748b); font-weight: 600; }
+.qg-new-fields input, .qg-new-fields select { height: 38px; padding: 0 10px; border: 1px solid #e2e8f0; border-radius: 10px; font: inherit; font-size: 0.9rem; background: #fff; color: #0f172a; }
+.qg-added { border-left: 4px solid #16a34a; }
+.qg-added strong { font-size: 0.92rem; }
+.qg-added p { margin: 4px 0 0; font-size: 0.84rem; color: var(--qg-muted, #64748b); }

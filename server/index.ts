@@ -199,6 +199,7 @@ app.use('/api/books', booksRouter)   // Trial Balance, Day Book, Cash Flow, Bank
 app.use('/api/customers/gstin-lookup', customerGstinRouter)   // before /api/customers (its own routes)
 app.use('/api/customers',     customersRouter)
 app.use('/api/platform/gst-lookup', platformGstLookupRouter)
+app.use('/api/vendors/gstin-lookup', customerGstinRouter)     // before /api/vendors — the same lookup with vendor rights
 app.use('/api/vendors',       vendorsRouter)
 app.use('/api/products',      productsRouter)
 app.use('/api/purchases',     purchasesRouter)

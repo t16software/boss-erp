@@ -117,6 +117,7 @@ import { AppSidebar } from './modules/shared/AppSidebar'
 import { WhatsNewOnUpdate } from './modules/shared/WhatsNew'
 import { setCustomerCreateAllowed, CUSTOMER_CREATED } from './services/customerQuickAdd'
 import { styleOf } from './services/accountingStyle'
+import { PRODUCTS_CHANGED } from './services/newProducts'
 import type { SyncResult } from './services/syncResult'
 import { AppTopbar }  from './modules/shared/AppTopbar'
 import { ErrorBoundary } from './modules/shared/ErrorBoundary'
@@ -1293,6 +1294,13 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
     const on = (e: KeyboardEvent) => tallyKeys.current(e)
     window.addEventListener('keydown', on)
     return () => window.removeEventListener('keydown', on)
+  }, [])
+
+  // Products added on a purchase (new items received): reload the list so they can be sold straight away
+  useEffect(() => {
+    const reload = () => { api.get<Product[]>('/products').then(setProducts).catch(() => {}) }
+    window.addEventListener(PRODUCTS_CHANGED, reload)
+    return () => window.removeEventListener(PRODUCTS_CHANGED, reload)
   }, [])
 
   // "+ Add customer" in the sales documents' customer search (shared/QuickCustomer.tsx): only for users who may

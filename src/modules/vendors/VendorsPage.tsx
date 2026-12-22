@@ -10,6 +10,9 @@ import { useFieldErrors, FieldError, EMAIL_RE, isPhone } from '../shared/fieldEr
 import { STATE_OPTIONS, gstinProblem, stateOfGstin, stateName } from '../../services/gstin'
 import DeletedRecords, { ShowDeletedToggle } from '../shared/DeletedRecords'
 import PhoneInput from '../shared/PhoneInput'
+import { api } from '../../services/api'
+import { nextInSeries } from '../../services/autoCode'
+import GstinFetch from '../shared/GstinFetch'
 import BranchTag, { branchOf } from '../shared/BranchTag'
 import { fromMax, clampFrom, clampTo, localToday } from '../../services/dates'
 import { failed, type SyncResult } from '../../services/syncResult'
@@ -106,11 +109,14 @@ export default function VendorsPage({ vendors, groups, onUpdate, onGroupsUpdate,
   const totalPages = Math.max(1, Math.ceil(sorted.length / pageSize))
   const paged = sorted.slice((page - 1) * pageSize, page * pageSize)
 
+  // A new vendor starts with the next code (V001 …): at once from the list, then the server's (deleted ones count too)
   const openAdd = () => {
+    const code = nextInSeries(vendors.map(v => v.code), 'V', 3)
     setEditId(null)
-    setForm({ ...EMPTY_FORM, tenantId, group: normalGroups[0]?.name ?? '' })
+    setForm({ ...EMPTY_FORM, tenantId, group: normalGroups[0]?.name ?? '', code })
     fe.reset()
     setShowForm(true)
+    api.get<{ code: string }>('/vendors/next-code').then(r => setForm(p => (p.code === code ? { ...p, code: r.code } : p))).catch(() => {})
   }
 
   const openEdit = (v: Vendor) => {
@@ -434,6 +440,11 @@ export default function VendorsPage({ vendors, groups, onUpdate, onGroupsUpdate,
         const formTitle = editId === null ? 'Add Vendor' : 'Edit Vendor'
         const formBody = (
           <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2, 1fr)' }}>
+            {/* GSTIN → registered name, address and state (when the platform has set up the GST lookup) */}
+            <div style={{ gridColumn: '1 / -1' }}>
+              <GstinFetch gstin={form.gstNo} onGstinChange={v => set('gstNo', v)} who="vendor"
+                onFill={(tp, name) => setForm(p => ({ ...p, gstNo: tp.gstin, name: name || p.name, address: tp.address || p.address, stateCode: tp.stateCode || p.stateCode }))}/>
+            </div>
             <label className="coa-label">Code <span className="req">*</span><input maxLength={40} className={fe.cls('code', 'coa-input')} value={form.code} onChange={e => set('code', e.target.value)} placeholder="e.g. V005"/><FieldError msg={fe.errors.code}/></label>
             <label className="coa-label">Name <span className="req">*</span><input maxLength={120} className={fe.cls('name', 'coa-input')} value={form.name} onChange={e => set('name', e.target.value)} placeholder="Vendor company name"/><FieldError msg={fe.errors.name}/></label>
             <label className="coa-label">Contact Person<input maxLength={120} className="coa-input" value={form.contact} onChange={e => set('contact', e.target.value)} placeholder="Primary contact name"/></label>

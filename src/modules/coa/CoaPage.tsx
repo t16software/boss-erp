@@ -100,7 +100,16 @@ export default function CoaPage({ accounts, onUpdate, onReplace, canWrite, tenan
   }
   const sortIcon = (col: typeof sortCol) => sortCol === col ? (sortAsc ? ' ?' : ' ?') : ''
 
-  const openAdd = () => { setEditId(null); setForm(EMPTY_FORM); fe.reset(); setShowForm(true) }
+  // A new account starts with the next code of its type (1xxx assets … 5xxx expenses); it follows the type picked
+  // until the code is typed over
+  const TYPE_DIGIT: Record<string, string> = { Asset: '1', Liability: '2', Equity: '3', Income: '4', Expense: '5' }
+  const nextAccountCode = (t: string) => {
+    const d = TYPE_DIGIT[t] ?? '9'
+    const nums = accounts.map(a => String(a.code)).filter(c => /^\d{4}$/.test(c) && c[0] === d).map(Number)
+    return String(nums.length ? Math.max(...nums) + 1 : Number(`${d}001`))
+  }
+  const [codeAuto, setCodeAuto] = useState(true)
+  const openAdd = () => { setEditId(null); setForm({ ...EMPTY_FORM, code: nextAccountCode(EMPTY_FORM.type) }); setCodeAuto(true); fe.reset(); setShowForm(true) }
   const openEdit = (a: CoaAccount) => {
     setEditId(a.id)
     setForm({ code: a.code, name: a.name, type: a.type, group: a.group, normalBalance: a.normalBalance, openingBalance: a.openingBalance, description: a.description ?? '', parentCode: a.parentCode })
@@ -278,10 +287,10 @@ export default function CoaPage({ accounts, onUpdate, onReplace, canWrite, tenan
               </div>
               <div className="coa-modal-body">
                 <div className="coa-form-grid">
-                  <label>Code <span className="req">*</span><input maxLength={20} className={fe.cls('code')} value={form.code} onChange={e => setForm(p => ({ ...p, code: e.target.value }))} placeholder="e.g. 1001" /><FieldError msg={fe.errors.code}/></label>
+                  <label>Code <span className="req">*</span><input maxLength={20} className={fe.cls('code')} value={form.code} onChange={e => { setCodeAuto(false); setForm(p => ({ ...p, code: e.target.value })) }} placeholder="e.g. 1001" /><FieldError msg={fe.errors.code}/></label>
                   <label>Account Name <span className="req">*</span><input maxLength={120} className={fe.cls('name')} value={form.name} onChange={e => setForm(p => ({ ...p, name: e.target.value }))} placeholder="e.g. Cash in Hand" /><FieldError msg={fe.errors.name}/></label>
                   <label>Type <span className="req">*</span>
-                    <select value={form.type} onChange={e => { const t = e.target.value as CoaAccountType; setForm(p => ({ ...p, type: t, group: TYPE_GROUPS[t][0], normalBalance: (t === 'Asset' || t === 'Expense') ? 'Debit' : 'Credit' })) }}>
+                    <select value={form.type} onChange={e => { const t = e.target.value as CoaAccountType; setForm(p => ({ ...p, type: t, group: TYPE_GROUPS[t][0], normalBalance: (t === 'Asset' || t === 'Expense') ? 'Debit' : 'Credit', ...(editId === null && codeAuto ? { code: nextAccountCode(t) } : {}) })) }}>
                       {COA_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
                     </select>
                   </label>
@@ -467,7 +476,7 @@ export default function CoaPage({ accounts, onUpdate, onReplace, canWrite, tenan
               <div className="coa-form-grid">
                 <label>
                   Code <span className="req">*</span>
-                  <input maxLength={20} className={fe.cls('code')} value={form.code} onChange={e => setForm(p => ({ ...p, code: e.target.value }))} placeholder="e.g. 1001" />
+                  <input maxLength={20} className={fe.cls('code')} value={form.code} onChange={e => { setCodeAuto(false); setForm(p => ({ ...p, code: e.target.value })) }} placeholder="e.g. 1001" />
                   <FieldError msg={fe.errors.code}/>
                 </label>
                 <label>
@@ -504,7 +513,7 @@ export default function CoaPage({ accounts, onUpdate, onReplace, canWrite, tenan
                         value={form.type}
                         onChange={e => {
                           const t = e.target.value as CoaAccountType
-                          setForm(p => ({ ...p, type: t, group: TYPE_GROUPS[t][0], normalBalance: (t === 'Asset' || t === 'Expense') ? 'Debit' : 'Credit' }))
+                          setForm(p => ({ ...p, type: t, group: TYPE_GROUPS[t][0], normalBalance: (t === 'Asset' || t === 'Expense') ? 'Debit' : 'Credit', ...(editId === null && codeAuto ? { code: nextAccountCode(t) } : {}) }))
                         }}
                       >
                         {COA_TYPES.map(t => <option key={t} value={t}>{t}</option>)}

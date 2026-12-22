@@ -9,6 +9,7 @@ import { useFieldErrors, FieldError, GST_RE, EMAIL_RE } from '../shared/fieldErr
 import { usePageSize, RowsSelect } from '../shared/tableUtils'
 import { ConfigFilePicker, importConfig, summaryText, NewPasswords, type ConfigFile, type NewUserPassword } from './TenantConfigFile'
 import { failed, type SyncResult } from '../../services/syncResult'
+import { codeFromName } from '../../services/autoCode'
 
 const TIMEZONES = ['Asia/Kolkata', 'America/New_York', 'Europe/London', 'Asia/Dubai', 'Asia/Singapore', 'America/Los_Angeles', 'Europe/Berlin', 'Asia/Tokyo']
 const CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'AED', 'SGD', 'JPY', 'CAD', 'AUD']
@@ -413,7 +414,15 @@ export default function TenantsPage({ tenants, onUpdate, onReload, canWrite, onE
               <FieldError msg={fe.errors.subdomain}/></label>
               <label className="coa-label">
                 Company Name <span className="req">*</span>
-                <input maxLength={120} className={fe.cls('name', 'coa-input')} value={form.name} onChange={e => set('name', e.target.value)} placeholder="Company name" />
+                <input maxLength={120} className={fe.cls('name', 'coa-input')} value={form.name} onChange={e => {
+                  // A new organisation's code follows its name until it is typed over (and the subdomain follows the code)
+                  const name = e.target.value, taken = tenants.map(t => t.code)
+                  setForm(p => {
+                    if (p.code && p.code !== codeFromName(p.name, taken, 6)) return { ...p, name }
+                    const code = codeFromName(name, taken, 6)
+                    return { ...p, name, code, subdomain: !p.subdomain || p.subdomain === suggestSub(p.code) ? suggestSub(code) : p.subdomain }
+                  })
+                }} placeholder="Company name" />
               <FieldError msg={fe.errors.name}/></label>
               <label className="coa-label">
                 Currency

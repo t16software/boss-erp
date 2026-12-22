@@ -20,6 +20,7 @@ import { toCamel } from '../lib/transform.js'
 import { RuleError, nextDocNo, sqlDate } from '../lib/sales-rules.js'
 import { round2 as r2 } from '../lib/sales-effects.js'
 import { tenantToday } from '../lib/tenantTime.js'
+import { nextSeriesNo, seriesByKey } from '../lib/numberSeries.js'
 import { can } from './hrm.js'
 import {
   ensureCategories, previewRun, postRun, undoRun, assetAccount, capitalise, dispose, projectSchedule, calcDepreciation, fyStart, addDays,
@@ -126,6 +127,16 @@ router.get('/lookups', READ, async (req, res) => {
 })
 
 // ── Categories ──────────────────────────────────────────────────────────────────
+/** GET /api/assets/next-code — the code a new asset will get (Number Series), shown on the form first */
+router.get('/next-code', READ, async (req, res, next) => {
+  const c = await pool.connect()
+  try {
+    await c.query('BEGIN')
+    const code = await nextSeriesNo(c, seriesByKey('asset')!, req.user!.tenantId)
+    await c.query('COMMIT')
+    res.json({ code })
+  } catch (err) { await c.query('ROLLBACK').catch(() => {}); next(err) } finally { c.release() }
+})
 router.get('/categories', READ, async (req, res) => {
   const t = req.user!.tenantId
   const c = await pool.connect()

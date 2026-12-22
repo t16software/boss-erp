@@ -296,3 +296,6 @@
 .db .db-alert:hover:not(:disabled)                 { background: #fafafb; color: inherit; }
 .db .db-funnel button:hover:not(:disabled)         { background: var(--bg); color: inherit; }
 .db .db-glance-item:hover:not(:disabled)           { background: var(--bg); color: inherit; }
+
+/* Five headline cards (POS overview) in one row on wide screens */
+@media (min-width: 1280px) { .db-stats.db-stats-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); } }

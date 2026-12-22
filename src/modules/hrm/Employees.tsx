@@ -118,6 +118,14 @@ function EmployeeWindow({ emp, employees, depts, users, canWrite, onClose, onSav
 }) {
   const [section, setSection] = useState<'details' | 'salary' | 'documents' | 'leave'>('details')
   const [form, setForm] = useState<Form>(emp ? fromEmployee(emp) : { ...blank, salary: { ...blank.salary } })
+  // A new employee shows the code they will get (Number Series); left as shown, the server numbers it on save
+  const [suggested, setSuggested] = useState('')
+  useEffect(() => {
+    if (emp) return
+    let live = true
+    api.get<{ code: string }>('/hrm/employees/next-code').then(r => { if (!live) return; setSuggested(r.code); setForm(f => (f.empCode ? f : { ...f, empCode: r.code })) }).catch(() => {})
+    return () => { live = false }
+  }, [emp])
   const [saving, setSaving] = useState(false)
   const fe = useFieldErrors(form)
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm(f => ({ ...f, [k]: v }))
@@ -140,7 +148,7 @@ function EmployeeWindow({ emp, employees, depts, users, canWrite, onClose, onSav
     })) return
     setSaving(true)
     try {
-      const body = { ...form, departmentId: form.departmentId || null, managerId: form.managerId || null, userId: form.userId || null, declaredDeductions: Number(form.declaredDeductions) || 0,
+      const body = { ...form, empCode: !emp && form.empCode === suggested ? '' : form.empCode, departmentId: form.departmentId || null, managerId: form.managerId || null, userId: form.userId || null, declaredDeductions: Number(form.declaredDeductions) || 0,
         dob: form.dob || null, exitDate: form.exitDate || null, salary: emp ? undefined : form.salary }
       const saved = emp ? await api.put<Employee>(`/hrm/employees/${emp.id}`, body) : await api.post<Employee>('/hrm/employees', body)
       await onSaved(emp ? `${saved.name} updated` : `${saved.name} added as ${saved.empCode}`)

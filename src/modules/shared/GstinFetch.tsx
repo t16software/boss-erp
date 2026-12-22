@@ -17,8 +17,9 @@ export default function GstinFetch({ gstin, onGstinChange, onFill, who = 'custom
   onFill: (tp: Taxpayer, name: string) => void
   who?: string
 }) {
+  const party = who === 'vendor' ? 'vendors' : 'customers'
   const [on, setOn] = useState(false)
-  useEffect(() => { let live = true; void gstLookupEnabled().then(v => { if (live) setOn(v) }); return () => { live = false } }, [])
+  useEffect(() => { let live = true; void gstLookupEnabled(party).then(v => { if (live) setOn(v) }); return () => { live = false } }, [party])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [tp, setTp] = useState<Taxpayer | null>(null)
@@ -32,7 +33,7 @@ export default function GstinFetch({ gstin, onGstinChange, onFill, who = 'custom
     if (problem) { setError(problem); return }
     setBusy(true); setError('')
     try {
-      const r = await lookupGstin(gstin, refresh)
+      const r = await lookupGstin(gstin, refresh, party)
       const name = r.tradeName || r.legalName
       setTp(r); setUsedName(name)
       onFill(r, name)

@@ -29,6 +29,7 @@ import { logActivity, buildSummary } from '../../services/activity-log'
 import { useTableSort, applySortFilter, SortTh, usePageSize, RowsSelect } from '../shared/tableUtils'
 import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import { usePageAccess, WAREHOUSE_TAB_PAGE } from '../../services/rolePermissions'
+import { nextInSeries } from '../../services/autoCode'
 
 type LocType = StockLocation['type']
 const LOC_TYPES: LocType[] = ['Warehouse', 'Store', 'Godown', 'Transit']
@@ -119,8 +120,11 @@ export default function WarehousePage({ data, onDirectUpdate, canWrite, tenantId
     setForm(p => ({ ...p, [k]: e.target.value }))
   }
 
+  // A new location / zone / aisle / rack / bin starts with the next code of its level (WH-01, Z-01, A-01, R-01, B-01)
+  const LEVEL_PREFIX: Record<WHTab, string> = { locations: 'WH-', zones: 'Z-', aisles: 'A-', racks: 'R-', bins: 'B-' }
   const openCreate = () => {
-    setEditId(null); setForm({ status: 'Active' }); fe.reset(); setShowForm(true)
+    const codes = (data[tab] as { code?: string }[]).map(r => String(r.code ?? ''))
+    setEditId(null); setForm({ status: 'Active', code: nextInSeries(codes, LEVEL_PREFIX[tab], 2) }); fe.reset(); setShowForm(true)
   }
   const openEdit = (row: Record<string, unknown>) => {
     const safe: Record<string, string | number> = {}

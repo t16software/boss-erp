@@ -16,6 +16,7 @@ import * as BranchService from '../../services/branch.service'
 import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import { usePageSize, RowsSelect } from '../shared/tableUtils'
 import { failed, type SyncResult } from '../../services/syncResult'
+import { codeFromName } from '../../services/autoCode'
 
 const CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'AED', 'SGD', 'JPY', 'CAD', 'AUD']
 
@@ -58,9 +59,12 @@ export default function BranchPage({ branches, onUpdate, canWrite, tenantId, onE
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
   const paged = filtered.slice((page - 1) * pageSize, page * pageSize)
 
+  // The code follows the name ("Chennai" → CHE, "Head Office" → HO) until it is typed over
+  const [codeAuto, setCodeAuto] = useState(true)
   const openAdd = () => {
     setEditId(null)
     setForm({ ...EMPTY_FORM })
+    setCodeAuto(true)
     fe.reset()
     setShowForm(true)
   }
@@ -246,7 +250,7 @@ export default function BranchPage({ branches, onUpdate, canWrite, tenantId, onE
                   <input maxLength={20}
                     className={fe.cls('code')}
                     value={form.code}
-                    onChange={e => set('code', e.target.value.toUpperCase())}
+                    onChange={e => { setCodeAuto(!e.target.value); set('code', e.target.value.toUpperCase()) }}
                     placeholder="e.g. CHN"
                     disabled={editId !== null}
                   />
@@ -257,7 +261,7 @@ export default function BranchPage({ branches, onUpdate, canWrite, tenantId, onE
                   <input maxLength={120}
                     className={fe.cls('name')}
                     value={form.name}
-                    onChange={e => set('name', e.target.value)}
+                    onChange={e => { const name = e.target.value; set('name', name); if (editId === null && codeAuto) set('code', codeFromName(name, branches.map(b => b.code))) }}
                     placeholder="e.g. Chennai"
                   />
                   <FieldError msg={fe.errors.name}/>

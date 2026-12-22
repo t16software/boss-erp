@@ -1,5 +1,5 @@
 import { Router, type Request, type Response, type NextFunction } from 'express'
-import pool from '../db.js'
+import pool, { withAllBranches } from '../db.js'
 import { crudRouter } from '../lib/crud.js'
 import { limitProducts } from '../middleware/planLimits.js'
 import { authenticate, requireRole } from '../middleware/auth.js'
@@ -130,6 +130,20 @@ const router = Router()
 router.post('/bulk-delete', authenticate, requireRole('Super Admin', 'Admin'), bulkProducts)
 router.post('/categories/bulk-delete', authenticate, requireRole('Super Admin', 'Admin'), bulkCategories)
 router.use('/categories', categoriesRouter)
+/**
+ * GET /api/products/next-code — the code offered on a new product: P001, P002 … after the highest P-number used by any
+ * product, live or deleted, in any branch (the same series new items received on a purchase take).
+ */
+router.get('/next-code', authenticate, async (req, res, next) => {
+  const c = await pool.connect()
+  try {
+    await c.query('BEGIN')
+    const { rows: [r] } = await withAllBranches(c, () => c.query<{ n: number | null }>(
+      `SELECT MAX(SUBSTRING(code FROM '^[Pp]([0-9]+)$')::int) AS n FROM products WHERE tenant_id = $1`, [req.user!.tenantId]))
+    await c.query('COMMIT')
+    res.json({ code: `P${String((r?.n ?? 0) + 1).padStart(3, '0')}` })
+  } catch (err) { await c.query('ROLLBACK').catch(() => {}); next(err) } finally { c.release() }
+})
 const productCode = codeNotReused('products', 'code', 'code', 'product')
 router.post('/', authenticate, productCode, openingStock)
 router.put('/:id', authenticate, productCode, ignoreStock)

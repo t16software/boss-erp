@@ -56,6 +56,17 @@ export default function BusSeats({ canWrite, fleetOn, companyName, onSuccess, on
   // ── Route form ──────────────────────────────────────────────────────────────
   const [rForm, setRForm] = useState<typeof blankRoute | null>(null)
   const [rEdit, setREdit] = useState<number | null>(null)
+  // A new route's code follows From and To ("Chennai (Koyambedu)" → "Pondicherry" = CHE-PON) until it is typed over
+  const routeCode = (from: string, to: string) => {
+    const part = (s: string) => (s.toUpperCase().match(/[A-Z]+/)?.[0] ?? '').slice(0, 3)
+    if (!part(from) || !part(to)) return ''
+    const base = `${part(from)}-${part(to)}`
+    const taken = new Set(routes.map(r => r.code.toUpperCase()))
+    if (!taken.has(base)) return base
+    for (let n = 2; n < 100; n++) if (!taken.has(`${base}${n}`)) return `${base}${n}`
+    return base
+  }
+  const followRoute = () => !!rForm && !rEdit && (!rForm.code || rForm.code === routeCode(rForm.origin, rForm.destination))
   const rFe = useFieldErrors(rForm)
   const [saving, setSaving] = useState(false)
   const openRoute = (r?: Route) => {
@@ -241,8 +252,8 @@ export default function BusSeats({ canWrite, fleetOn, companyName, onSuccess, on
       </>}>
         <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(3,1fr)' }}>
           <label>Route Code <span className="req">*</span><input maxLength={20} value={rForm.code} onChange={e => setRForm({ ...rForm, code: e.target.value.toUpperCase() })} placeholder="MAA-PNY" className={rFe.cls('code')}/><FieldError msg={rFe.errors.code}/></label>
-          <label>From <span className="req">*</span><input maxLength={120} value={rForm.origin} onChange={e => setRForm({ ...rForm, origin: e.target.value })} placeholder="Chennai (Koyambedu)" className={rFe.cls('origin')}/><FieldError msg={rFe.errors.origin}/></label>
-          <label>To <span className="req">*</span><input maxLength={120} value={rForm.destination} onChange={e => setRForm({ ...rForm, destination: e.target.value })} placeholder="Pondicherry" className={rFe.cls('destination')}/><FieldError msg={rFe.errors.destination}/></label>
+          <label>From <span className="req">*</span><input maxLength={120} value={rForm.origin} onChange={e => setRForm({ ...rForm, origin: e.target.value, ...(followRoute() ? { code: routeCode(e.target.value, rForm.destination) } : {}) })} placeholder="Chennai (Koyambedu)" className={rFe.cls('origin')}/><FieldError msg={rFe.errors.origin}/></label>
+          <label>To <span className="req">*</span><input maxLength={120} value={rForm.destination} onChange={e => setRForm({ ...rForm, destination: e.target.value, ...(followRoute() ? { code: routeCode(rForm.origin, e.target.value) } : {}) })} placeholder="Pondicherry" className={rFe.cls('destination')}/><FieldError msg={rFe.errors.destination}/></label>
           <label>Distance (km)<input type="number" min={0} value={rForm.distanceKm} onChange={e => setRForm({ ...rForm, distanceKm: e.target.value })}/></label>
           <label>Default Fare (₹)<input type="number" min={0} value={rForm.defaultFare} onChange={e => setRForm({ ...rForm, defaultFare: e.target.value })}/></label>
           <label>Status<select value={rForm.active ? 'Active' : 'Inactive'} onChange={e => setRForm({ ...rForm, active: e.target.value === 'Active' })}><option>Active</option><option>Inactive</option></select></label>

@@ -6435,6 +6435,12 @@ input.input-error:focus, select.input-error:focus, textarea.input-error:focus {
 .pos-cart-item-name { font-weight: 600; color: #1e293b; }
 .pos-cart-item-sub  { font-size: 0.7rem; color: #94a3b8; margin-top: 1px; display: flex; align-items: center; gap: 0.3rem; }
 .pos-cart-tax-badge { background: #e0f2fe; color: #0369a1; border-radius: 4px; padding: 0 4px; font-size: 0.65rem; }
+/* Line price: the cashier may raise it (never below the price list) */
+.pos-price-edit { display: inline-flex; align-items: center; gap: 1px; font-size: 0.72rem; color: #64748b; }
+.pos-price-input { width: 64px; height: 22px; padding: 0 5px; border: 1px solid #e2e8f0; border-radius: 6px; background: #fff; font: inherit; font-size: 0.74rem; font-weight: 600; color: #0f172a; text-align: right; }
+.pos-price-input:hover { border-color: #cbd5e1; }
+.pos-price-input:focus { outline: none; border-color: var(--bp); box-shadow: 0 0 0 2px color-mix(in srgb, var(--bp) 18%, transparent); }
+.pos-cart-tax-badge.pos-price-up { background: #fef3c7; color: #92400e; margin-left: 4px; }
 .pos-th-right   { text-align: right !important; }
 .pos-td-right   { text-align: right; font-weight: 600; color: #1e293b; }
 

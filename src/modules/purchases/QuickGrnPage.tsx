@@ -12,6 +12,7 @@ import { ArrowLeft, Check, CalendarDays, ChevronRight, ClipboardList, Minus, Pac
 import { api, decodeJwt, getToken } from '../../services/api'
 import { defaultBranch, loadBranchScope } from '../../services/branchScope'
 import { localToday } from '../../services/dates'
+import { newProductsNote } from '../../services/newProducts'
 import type { Branch, Product } from '../../types'
 import './QuickGrnPage.css'
 import { QuickCustomerDialog } from '../shared/QuickCustomer'
@@ -94,7 +95,7 @@ export default function QuickGrnPage() {
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
-  const [done, setDone] = useState<{ docNo: string; status: string; lines: Line[]; stock: Record<number, number>; value: number } | null>(null)
+  const [done, setDone] = useState<{ docNo: string; status: string; lines: Line[]; stock: Record<number, number>; value: number; added?: string[] } | null>(null)
   const keyRef = useRef(1)
   const scanRef = useRef<HTMLInputElement>(null)
 
@@ -200,6 +201,18 @@ export default function QuickGrnPage() {
     scanRef.current?.focus()
   }
 
+  /** An item not in Products yet: received like any other, and added to Products when the GRN is saved as received */
+  const addNewItem = (raw: string) => {
+    const name = raw.trim().replace(/\s+/g, ' ').slice(0, 120)
+    if (!name) return
+    setLines(ls => {
+      const at = ls.findIndex(l => !l.productId && l.name.toLowerCase() === name.toLowerCase())
+      if (at >= 0) return ls.map((l, i) => i === at ? { ...l, qty: l.qty + 1 } : l)
+      return [...ls, { key: keyRef.current++, productId: 0, name, code: 'New item', unit: 'Nos', qty: 1, cost: 0, taxPct: 18 }]
+    })
+    setScan(''); setScanMsg(`${name} added as a new item — enter its cost`); setErrors(e => ({ ...e, items: '' }))
+  }
+
   /** Enter in the scan box: an exact code (barcode scanners type it and press Enter), else the only match */
   const onScanEnter = () => {
     const q = norm(scan)
@@ -246,16 +259,17 @@ export default function QuickGrnPage() {
     if (Object.values(errs).some(Boolean)) { window.scrollTo({ top: 0, behavior: 'smooth' }); return }
     setSaving(true); setSaveError('')
     try {
-      const saved = await api.post<{ docNo: string; status: string }>('/purchase-flow/grns', {
+      const saved = await api.post<{ docNo: string; status: string; addedProducts?: string[] }>('/purchase-flow/grns', {
         vendorId, date, status: asDraft ? 'Draft' : status, pfPoId: poId, receiver: receiver.trim(),
         branchCode: defaultBranch(branches), taxMode: 'exclusive', gstType: 'cgst_sgst',
         notes: [vendorRef.trim() && `Vendor DC / bill: ${vendorRef.trim()}`, notes.trim()].filter(Boolean).join('\n'),
-        items: lines.map(l => ({ productId: l.productId, productName: l.name, qty: Number(l.qty), unit: l.unit, unitPrice: Number(l.cost) || 0, taxPct: l.taxPct, discountPct: 0 })),
+        items: lines.map(l => ({ productId: l.productId || null, productName: l.name, qty: Number(l.qty), unit: l.unit, unitPrice: Number(l.cost) || 0, taxPct: l.taxPct, discountPct: 0 })),
       })
       const fresh = await api.get<Product[]>('/products').catch(() => [] as Product[])
       const stock: Record<number, number> = {}
       for (const p of fresh) stock[p.id] = Number(p.stockQty) || 0
-      setDone({ docNo: saved.docNo, status: saved.status, lines, stock, value: totals.value })
+      newProductsNote(saved)
+      setDone({ docNo: saved.docNo, status: saved.status, lines, stock, value: totals.value, added: saved.addedProducts ?? [] })
       window.scrollTo({ top: 0 })
     } catch (e) {
       setSaveError(e instanceof Error ? e.message : 'Could not save the GRN')
@@ -307,6 +321,12 @@ export default function QuickGrnPage() {
               ))}
             </ul>
           </section>
+          {!!done.added?.length && (
+            <section className="qg-card qg-added">
+              <strong>Added to Products</strong>
+              <p>{done.added.join(', ')} — set the selling price and category in Products before selling them.</p>
+            </section>
+          )}
           <div className="qg-done-actions">
             <button type="button" className="qg-btn qg-btn-primary" onClick={startOver}><Plus size={18}/> Receive more goods</button>
             <a className="qg-btn" href="/purchases">Open Purchases</a>
@@ -394,6 +414,12 @@ export default function QuickGrnPage() {
                 ))}
               </ul>
             )}
+            {scan.trim().length >= 2 && productMatches.length === 0 && (
+              <button type="button" className="qg-new-item" onClick={() => addNewItem(scan)}>
+                <Plus size={18}/>
+                <span><b>New item “{scan.trim()}”</b><small>Not in Products yet — it is added to Products when you save the GRN as received</small></span>
+              </button>
+            )}
             {scanMsg && <p className="qg-toast" role="status"><Check size={14}/> {scanMsg}</p>}
             {errors.items && <p className="qg-error">{errors.items}</p>}
           </div>
@@ -413,7 +439,7 @@ export default function QuickGrnPage() {
                   <li key={l.key} className="qg-line">
                     <div className="qg-line-head">
                       <Avatar name={l.name} size={38}/>
-                      <div className="qg-line-name"><strong>{l.name}</strong><span>{l.code} · {l.unit}</span></div>
+                      <div className="qg-line-name"><strong>{l.name}</strong><span>{l.productId ? l.code : <em className="qg-new-tag">New item</em>} · {l.unit}</span></div>
                       <button type="button" className="qg-icon-btn qg-remove" aria-label={`Remove ${l.name}`} onClick={() => removeLine(l.key)}><Trash2 size={17}/></button>
                     </div>
                     <div className="qg-line-body">
@@ -427,6 +453,14 @@ export default function QuickGrnPage() {
                         <span className="qg-cost-box"><i>₹</i><input inputMode="decimal" value={l.cost} onChange={e => setLine(l.key, { cost: Number(e.target.value.replace(/[^0-9.]/g, '')) || 0 })}/></span>
                       </label>
                     </div>
+                    {!l.productId && (
+                      <div className="qg-new-fields">
+                        <label>Unit<input value={l.unit} maxLength={20} onChange={e => setLine(l.key, { unit: e.target.value })} aria-label={`Unit of ${l.name}`}/></label>
+                        <label>GST %<select value={l.taxPct} onChange={e => setLine(l.key, { taxPct: Number(e.target.value) })} aria-label={`GST of ${l.name}`}>
+                          {[0, 5, 12, 18, 28].map(r => <option key={r} value={r}>{r}%</option>)}
+                        </select></label>
+                      </div>
+                    )}
                     {l.due !== undefined && (
                       <div className="qg-line-due">
                         <Progress value={l.qty} max={l.due} tone={short ? 'warn' : 'ok'}/>

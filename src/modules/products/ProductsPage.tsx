@@ -5,6 +5,7 @@ import StockLedger from '../shared/StockLedger'
 import type { GstRate } from '../../types'
 import * as ProductService from '../../services/product.service'
 import { api } from '../../services/api'
+import { nextInSeries } from '../../services/autoCode'
 import { logActivity, buildSummary, buildDiff } from '../../services/activity-log'
 import ActivityLogViewer from '../shared/ActivityLogViewer'
 import { useTableSort, applySortFilter, SortTh, usePageSize, RowsSelect } from '../shared/tableUtils'
@@ -177,7 +178,12 @@ export default function ProductsPage({
   const catPaged = sortedCats.slice((catPage - 1) * pageSize, catPage * pageSize)
 
   // ── Product CRUD ─────────────────────────────────────────────────────────
-  const openAdd = () => { setEditId(null); setForm({ ...EMPTY_FORM, tenantId }); fe.reset(); setShowForm(true) }
+  // A new product starts with the next code (P001 …): at once from the list, then the server's (deleted ones count too)
+  const openAdd = () => {
+    const code = nextInSeries(products.map(p => p.code), 'P', 3)
+    setEditId(null); setForm({ ...EMPTY_FORM, tenantId, code }); fe.reset(); setShowForm(true)
+    api.get<{ code: string }>('/products/next-code').then(r => setForm(p => (p.code === code ? { ...p, code: r.code } : p))).catch(() => {})
+  }
   const openEdit = (p: Product) => {
     setEditId(p.id)
     const { id: _id, deletedAt: _d, ...rest } = p as Product & { deletedAt?: string | null }

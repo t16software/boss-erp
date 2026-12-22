@@ -5,6 +5,7 @@ import { api } from '../../services/api'
 import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import { Badge, INR, Modal, Pagination, errMsg, fmtDate } from './travelUi'
 import { usePageSize } from '../shared/tableUtils'
+import { randomCode } from '../../services/autoCode'
 
 type Coupon = {
   id: number; code: string; kind: 'pct' | 'flat'; value: number; maxDiscount: number; minAmount: number; appliesTo: 'all' | 'cab' | 'tour' | 'bus'
@@ -75,7 +76,7 @@ export default function Coupons({ canWrite, onSuccess, onError }: Props) {
       <select className="coa-filter-select" value={filter} onChange={e => setFilter(e.target.value)}>
         <option value="All">All Coupons</option>{['Active', 'Scheduled', 'Expired', 'Used Up', 'Paused'].map(s => <option key={s}>{s}</option>)}
       </select>
-      {canWrite && <button className="coa-btn-primary" style={{ flexShrink: 0 }} onClick={() => { setEdit(null); setForm({ ...blank }) }}><Plus size={14}/> New Coupon</button>}
+      {canWrite && <button className="coa-btn-primary" style={{ flexShrink: 0 }} onClick={() => { setEdit(null); setForm({ ...blank, code: randomCode('DEAL') }) }}><Plus size={14}/> New Coupon</button>}
     </div>
     <div className="coa-table-wrap">
       <table className="coa-table">

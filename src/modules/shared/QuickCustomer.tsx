@@ -75,7 +75,7 @@ export function QuickCustomerDialog({ name, tenantId, onClose, onCreated, kind =
         <button type="button" className="coa-btn-primary" onClick={() => void save()} disabled={busy}>{busy ? 'Saving…' : 'Add and use'}</button>
       </>}>
       <p className="trv-help" style={{ margin: '0 0 0.7rem' }}>{name ? <>No {kind} is called “{name}”. Add them now — </> : <>Add a {kind} — </>}they're selected on this document, and you can complete their details later in {vendor ? 'Vendors' : 'Customers'}.</p>
-      <GstinFetch gstin={f.gstNo} onGstinChange={v => set('gstNo', v)}
+      <GstinFetch gstin={f.gstNo} onGstinChange={v => set('gstNo', v)} who={kind}
         onFill={(tp, n) => { setF(p => ({ ...p, gstNo: tp.gstin, name: n || p.name, address: tp.address || p.address, stateCode: tp.stateCode || p.stateCode })); setErrors({}) }}/>
       <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
         <label className="coa-form-full">{vendor ? 'Vendor' : 'Customer'} name <span className="req">*</span>

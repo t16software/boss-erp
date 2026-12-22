@@ -38,6 +38,46 @@ export function purchaseLines(items: unknown): PurchaseLine[] {
   }))
 }
 
+/**
+ * New products arriving on a purchase (GRN received, direct purchase invoice booked): a line whose product is not in
+ * Products yet — no product id and no product of that name — is added to Products, so its stock comes in and the
+ * cost goes to Inventory. Code P001 … in the product series; purchase price, unit, GST % and HSN from the line;
+ * an SAC code (99…) makes it a Service. Returns the names added.
+ */
+export async function addNewPurchaseProducts(client: PoolClient, tenantId: number, items: unknown): Promise<string[]> {
+  const list = Array.isArray(items) ? items as Record<string, unknown>[] : []
+  const added: string[] = []
+  const seen = new Set<string>()
+  for (const i of list) {
+    const name = String(i.productName ?? i.product_name ?? '').trim()
+    if (!name || !(Number(i.qty) > 0) || seen.has(name.toLowerCase())) continue
+    seen.add(name.toLowerCase())
+    const id = Number(i.productId ?? i.product_id) || 0
+    if (id) {
+      const { rowCount } = await client.query('SELECT 1 FROM products WHERE tenant_id = $1 AND id = $2', [tenantId, id])
+      if (rowCount) continue
+    }
+    const { rowCount: named } = await client.query(
+      'SELECT 1 FROM products WHERE tenant_id = $1 AND LOWER(name) = LOWER($2) AND deleted_at IS NULL LIMIT 1', [tenantId, name])
+    if (named) continue
+    // One code at a time per organisation (two purchases saved together never take the same code)
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`products:${tenantId}`])
+    const { rows: [n] } = await client.query<{ n: number }>(
+      `SELECT COALESCE(MAX(SUBSTRING(code FROM 2)::int), 0)::int AS n FROM products WHERE tenant_id = $1 AND code ~ '^P[0-9]{1,9}$'`, [tenantId])
+    const code = `P${String(n.n + 1).padStart(3, '0')}`
+    const hsn = String(i.hsn ?? i.hsnCode ?? '').trim().slice(0, 20)
+    const service = /^99/.test(hsn)
+    await client.query(
+      `INSERT INTO products (tenant_id, code, name, type, unit, purchase_price, selling_price, tax_pct, hsn, stock_qty, status, description)
+       VALUES ($1,$2,$3,$4,$5,$6,0,$7,$8,0,'Active',$9)`,
+      [tenantId, code, name.slice(0, 120), service ? 'Service' : 'Goods', String(i.unit ?? 'Nos').slice(0, 20) || 'Nos',
+       Math.max(0, Number(i.unitPrice ?? i.unit_price ?? 0) || 0), Math.min(100, Math.max(0, Number(i.taxPct ?? i.tax_pct ?? 0) || 0)), hsn,
+       'Added automatically from a purchase — set the selling price and category.'])
+    added.push(`${name} (${code})`)
+  }
+  return added
+}
+
 /** Net (pre-tax) value of the stocked lines, and the net cost per unit of each stocked product */
 async function stockedValue(client: PoolClient, tenantId: number, lines: PurchaseLine[]) {
   const stocked = await stockedProducts(client, tenantId, lines)

@@ -95,8 +95,12 @@ async function priceLines(client: PoolClient, tenantId: number, raw: Record<stri
     if (!(qty > 0) || qty > 1e6) throw new RuleError(`${p.name}: quantity must be more than zero.`)
     const unitPrice = r2(Number(it.unitPrice))
     const taxPct = Number(it.taxPct ?? 0)
-    if (Math.abs(unitPrice - r2(p.price)) > 0.005 || Math.abs(taxPct - Number(p.tax)) > 0.001) {
-      const err = new RuleError(`The price of ${p.name} has changed to ₹${r2(p.price).toFixed(2)}${Number(p.tax) ? ` + ${p.tax}% GST` : ''}. The register has been updated — check the total and charge again.`)
+    // The cashier may sell above the price list (a price changed in the cart), never below it.
+    // Below it (or a different GST rate): the price list changed since the item went in — the register updates.
+    if (!(unitPrice >= r2(p.price) - 0.005) || Math.abs(taxPct - Number(p.tax)) > 0.001) {
+      const err = new RuleError(unitPrice < r2(p.price) - 0.005 && Math.abs(taxPct - Number(p.tax)) <= 0.001
+        ? `${p.name} can't be sold below ₹${r2(p.price).toFixed(2)} (its price). The register has been updated — check the total and charge again.`
+        : `The price of ${p.name} has changed to ₹${r2(p.price).toFixed(2)}${Number(p.tax) ? ` + ${p.tax}% GST` : ''}. The register has been updated — check the total and charge again.`)
       Object.assign(err, { code: 'PRICE_CHANGED' })
       throw err
     }

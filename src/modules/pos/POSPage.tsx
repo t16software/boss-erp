@@ -197,6 +197,7 @@ export default function POSPage({
   if (lastInitial !== initialView) { setLastInitial(initialView); setView(initialView === 'config' ? 'config' : 'pos') }
   const [histSearch,       setHistSearch]       = useState('')
   const [histStatusFilter, setHistStatusFilter] = useState<'all' | 'Paid' | 'Void'>('all')
+  const [histPeriod,       setHistPeriod]       = useState<'all' | 'today' | 'week' | 'month'>('all')
 
   // counter selection
   const counters = posConfig.counters ?? []
@@ -211,7 +212,7 @@ export default function POSPage({
   const [selectedCustomerId, setSelectedCustomerId] = useState<number | null>(null)
   const [orderNote,          setOrderNote]          = useState('')
   const [showNoteInput,      setShowNoteInput]      = useState(false)
-  const [orderDiscType,      setOrderDiscType]      = useState<'pct' | 'fixed'>('pct')
+  const [orderDiscType,      setOrderDiscType]      = useState<'pct' | 'fixed'>('fixed')   // ₹ off the bill by default
   const [orderDiscValue,     setOrderDiscValue]     = useState<number | ''>('')
 
   // held · full panel shown/hidden
@@ -449,6 +450,19 @@ export default function POSPage({
     setCartItems(prev => prev.map(i => i.productId === productId ? recalcItem({ ...i, discountPct: v }) : i))
   }
 
+  // The cashier may change a line's price — up, never below the price list (the server checks too)
+  const [priceDraft, setPriceDraft] = useState<Record<number, string>>({})
+  const listPrice = (productId: number) => tenantProducts.find(x => x.id === productId)?.sellingPrice ?? 0
+  const commitPrice = (productId: number) => {
+    const raw = priceDraft[productId]
+    if (raw === undefined) return
+    setPriceDraft(d => { const n = { ...d }; delete n[productId]; return n })
+    const min = listPrice(productId)
+    const v = Math.round((Number(raw) || 0) * 100) / 100
+    if (v < min) { onError(`The price can't go below ₹${min.toFixed(2)} — use a discount to sell for less.`); return }
+    setCartItems(prev => prev.map(i => i.productId === productId ? recalcItem({ ...i, unitPrice: v }) : i))
+  }
+
   const removeItem = (productId: number) => setCartItems(prev => prev.filter(i => i.productId !== productId))
   useEffect(() => { setCartRef(newCartRef()) }, [cartItems, selectedCustomerId, orderDiscType, orderDiscValue])
 
@@ -459,9 +473,9 @@ export default function POSPage({
       let changed = false
       const next = prev.map(i => {
         const p = tenantProducts.find(x => x.id === i.productId)
-        if (!p || (p.sellingPrice === i.unitPrice && p.taxPct === i.taxPct)) return i
+        if (!p || (i.unitPrice >= p.sellingPrice && p.taxPct === i.taxPct)) return i
         changed = true
-        return recalcItem({ ...i, unitPrice: p.sellingPrice, taxPct: p.taxPct })
+        return recalcItem({ ...i, unitPrice: Math.max(i.unitPrice, p.sellingPrice), taxPct: p.taxPct })
       })
       return changed ? next : prev
     })
@@ -559,15 +573,25 @@ export default function POSPage({
   }
 
   // ── order history filter ──────────────────────────────────────────────────
+  // Today / this week (from Monday) / this month, by the bill's local day
+  const periodOrders = useMemo(() => {
+    if (histPeriod === 'all') return tenantOrders
+    const t = localToday()
+    const d = new Date(`${t}T00:00:00`)
+    const from = histPeriod === 'today' ? t
+      : histPeriod === 'week' ? localDay(new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7)).toISOString())
+      : `${t.slice(0, 7)}-01`
+    return tenantOrders.filter(o => { const day = localDay(o.date); return day >= from && day <= t })
+  }, [tenantOrders, histPeriod])
   const filteredHistory = useMemo(() => {
     const q = histSearch.toLowerCase()
-    return tenantOrders.filter(o => {
+    return periodOrders.filter(o => {
       const matchQ = !q || o.orderNo.toLowerCase().includes(q) ||
         o.customerName.toLowerCase().includes(q) || o.paymentMethod.toLowerCase().includes(q)
       const matchS = histStatusFilter === 'all' || o.status === histStatusFilter
       return matchQ && matchS
     })
-  }, [tenantOrders, histSearch, histStatusFilter])
+  }, [periodOrders, histSearch, histStatusFilter])
 
   const todayStr       = localToday()
   const todayOrders    = useMemo(() => tenantOrders.filter(o => o.status === 'Paid' && localDay(o.date) === todayStr), [tenantOrders, todayStr])
@@ -886,7 +910,16 @@ export default function POSPage({
                         <td className="pos-c-name">
                           <div className="pos-cart-item-name">{item.productName}</div>
                           <div className="pos-cart-item-sub">
-                            <Rs n={item.unitPrice} size={11}/> &times; {item.qty} {item.unit}
+                            {canWrite ? (
+                              <span className="pos-price-edit" title={`Change the price — not below ₹${listPrice(item.productId).toFixed(2)}`}>
+                                ₹<input className="pos-price-input" inputMode="decimal" aria-label={`Price of ${item.productName}`}
+                                  value={priceDraft[item.productId] ?? String(item.unitPrice)}
+                                  onChange={e => setPriceDraft(d => ({ ...d, [item.productId]: e.target.value.replace(/[^0-9.]/g, '') }))}
+                                  onBlur={() => commitPrice(item.productId)}
+                                  onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); (e.target as HTMLInputElement).blur() } if (e.key === 'Escape') { setPriceDraft(d => { const n = { ...d }; delete n[item.productId]; return n }); (e.target as HTMLInputElement).blur() } }}/>
+                              </span>
+                            ) : <Rs n={item.unitPrice} size={11}/>} &times; {item.qty} {item.unit}
+                            {item.unitPrice > listPrice(item.productId) + 0.005 && <span className="pos-cart-tax-badge pos-price-up" title={`Price list ₹${listPrice(item.productId).toFixed(2)}`}>price raised</span>}
                             {item.taxPct > 0 && <span className="pos-cart-tax-badge">+{item.taxPct}% tax</span>}
                           </div>
                         </td>
@@ -1007,6 +1040,12 @@ export default function POSPage({
                 value={histSearch} onChange={e => setHistSearch(e.target.value)}/>
               {histSearch && <button className="pos-search-clear" onClick={() => setHistSearch('')}><X size={13}/></button>}
             </div>
+            <div className="pos-hist-status-filters" role="group" aria-label="Period">
+              {([['all', 'All time'], ['today', 'Today'], ['week', 'This week'], ['month', 'This month']] as const).map(([k, label]) => (
+                <button key={k} className={`pos-hist-filter-btn${histPeriod === k ? ' active' : ''}`} aria-pressed={histPeriod === k}
+                  onClick={() => setHistPeriod(k)}>{label}</button>
+              ))}
+            </div>
             <div className="pos-hist-status-filters">
               {(['all', 'Paid', 'Void'] as const).map(s => (
                 <button key={s} className={`pos-hist-filter-btn${histStatusFilter === s ? ' active' : ''}`}
@@ -1014,8 +1053,9 @@ export default function POSPage({
               ))}
             </div>
             <div className="pos-history-stats">
-              <span className="pos-hist-stat"><b>{tenantOrders.filter(o => o.status === 'Paid').length}</b> paid</span>
-              <span className="pos-hist-stat pos-hist-stat-void"><b>{tenantOrders.filter(o => o.status === 'Void').length}</b> voided</span>
+              <span className="pos-hist-stat"><b>{periodOrders.filter(o => o.status === 'Paid').length}</b> paid</span>
+              <span className="pos-hist-stat pos-hist-stat-void"><b>{periodOrders.filter(o => o.status === 'Void').length}</b> voided</span>
+              <span className="pos-hist-stat pos-hist-stat-total"><b><Rs n={periodOrders.filter(o => o.status === 'Paid').reduce((s, o) => s + (Number(o.grandTotal) || 0), 0)}/></b> sales</span>
             </div>
           </div>
           <div className="pos-history-table-wrap">
