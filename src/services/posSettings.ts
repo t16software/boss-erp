@@ -5,7 +5,7 @@
 import type { PosConfig, PosSettings } from '../types'
 
 export const POS_SETTINGS_DEFAULTS: PosSettings = {
-  paymentMethods: ['Cash', 'Card', 'UPI'], defaultPaymentMethod: 'Cash', allowSplit: true, allowHold: true, quickCashNotes: [],
+  paymentMethods: ['Cash', 'Card', 'UPI'], defaultPaymentMethod: 'Cash', allowSplit: true, allowHold: true, allowPriceEdit: true, quickCashNotes: [],
   defaultTheme: 'light', gridDensity: 'comfortable', showStock: true, showProductCode: true, hideOutOfStock: false, beepOnAdd: false,
   paperWidth: '80mm', showStoreName: true, headerText: '', showCashier: true, showCustomer: true, showTaxBreakup: true, showBarcode: true, autoPrint: false,
   blindClose: false, varianceLimit: 0, emailOnOpen: true, emailOnClose: true, extraEmails: [],

@@ -118,6 +118,7 @@ import { WhatsNewOnUpdate } from './modules/shared/WhatsNew'
 import { setCustomerCreateAllowed, CUSTOMER_CREATED } from './services/customerQuickAdd'
 import { styleOf } from './services/accountingStyle'
 import { PRODUCTS_CHANGED } from './services/newProducts'
+import { setWholeRupeePrices } from './services/numberInputs'
 import type { SyncResult } from './services/syncResult'
 import { AppTopbar }  from './modules/shared/AppTopbar'
 import { ErrorBoundary } from './modules/shared/ErrorBoundary'
@@ -1295,6 +1296,9 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
     window.addEventListener('keydown', on)
     return () => window.removeEventListener('keydown', on)
   }, [])
+
+  // Business Control → Finance & Tax → Whole-rupee prices: price boxes round as they are left
+  useEffect(() => { setWholeRupeePrices(!!sysConfig.wholeRupeePrices) }, [sysConfig.wholeRupeePrices])
 
   // Products added on a purchase (new items received): reload the list so they can be sold straight away
   useEffect(() => {

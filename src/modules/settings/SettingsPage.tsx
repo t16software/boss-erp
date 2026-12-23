@@ -227,6 +227,16 @@ export default function SettingsPage({ config, onChange, activeUser, onSuccess, 
                   {ACCOUNTING_METHODS.map(m => <option key={m} value={m}>{m}</option>)}
                 </select>
               </label>
+              <label className="settings-field">
+                <span>Prices</span>
+                <select value={draft.wholeRupeePrices ? 'whole' : 'paise'} aria-label="Prices" onChange={e => set('wholeRupeePrices', e.target.value === 'whole')}>
+                  <option value="paise">Paise allowed (e.g. ₹199.50)</option>
+                  <option value="whole">Whole rupees only (₹199.50 → ₹200)</option>
+                </select>
+                <small className="inv-def-hint">{draft.wholeRupeePrices
+                  ? 'Product prices and line prices on sales, purchases and POS are rounded to whole rupees when entered and when saved. Totals can still show paise from GST or % discounts.'
+                  : 'Turn on to keep every price in whole rupees.'}</small>
+              </label>
               <div className="settings-field">
                 <span>GST</span>
                 <div className="gst-readonly">{draft.gstEnabled ? 'Enabled' : 'Disabled'}</div>

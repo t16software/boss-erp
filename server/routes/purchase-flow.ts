@@ -25,6 +25,7 @@ import {
   postDebitNoteLedger, postDebitNoteRefund, reverseDebitNoteRefund, addNewPurchaseProducts,
 } from '../lib/purchase-effects.js'
 import { stockedProducts } from '../lib/sales-effects.js'
+import { wholeRupeeLines } from '../lib/wholeRupee.js'
 import { limitInvoices } from '../middleware/planLimits.js'
 import { keepInternalNotes } from '../lib/internalNotes.js'
 import {
@@ -120,9 +121,10 @@ async function prepare(client: PoolClient, kind: Kind, tenantId: number, b: Reco
   const { rows: vend } = await client.query('SELECT payment_terms FROM vendors WHERE id = $1 AND tenant_id = $2', [vendorId, tenantId])
   if (!vend[0]) throw new RuleError('The selected vendor no longer exists.')
 
-  const { rows: cfg } = await client.query('SELECT gst_enabled FROM system_config WHERE tenant_id = $1', [tenantId])
+  const { rows: cfg } = await client.query('SELECT * FROM system_config WHERE tenant_id = $1', [tenantId])
   const taxMode = cfg[0]?.gst_enabled === false ? 'exempt' : (b.taxMode ?? b.tax_mode ?? 'exclusive')
-  const money = computeTotals(b.items, taxMode)
+  // Whole-rupee prices (Finance & Tax): unit prices rounded before the totals
+  const money = computeTotals(cfg[0]?.whole_rupee_prices ? wholeRupeeLines(b.items) : b.items, taxMode)
   if (money.items.length === 0) throw new RuleError('Add at least one line item.')
 
   let dueDate: string | null = null

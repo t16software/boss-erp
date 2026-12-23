@@ -260,6 +260,8 @@ export type PosSettings = {
   defaultPaymentMethod: PosPaymentMethod
   allowSplit: boolean
   allowHold: boolean
+  /** The cashier may raise a line's price in the cart (never below the price list) */
+  allowPriceEdit: boolean
   /** Fixed note amounts for the quick-cash buttons; empty = smart round-ups */
   quickCashNotes: number[]
   defaultTheme: 'light' | 'dark'

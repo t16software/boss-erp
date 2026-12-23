@@ -5,6 +5,7 @@ import { limitProducts } from '../middleware/planLimits.js'
 import { authenticate, requireRole } from '../middleware/auth.js'
 import { todayStr } from '../lib/sales-rules.js'
 import { codeNotReused } from '../lib/codes.js'
+import { wholeRupeePrices, roundRupee } from '../lib/wholeRupee.js'
 
 const categoriesRouter = crudRouter({
   table: 'product_categories',
@@ -145,8 +146,18 @@ router.get('/next-code', authenticate, async (req, res, next) => {
   } catch (err) { await c.query('ROLLBACK').catch(() => {}); next(err) } finally { c.release() }
 })
 const productCode = codeNotReused('products', 'code', 'code', 'product')
-router.post('/', authenticate, productCode, openingStock)
-router.put('/:id', authenticate, productCode, ignoreStock)
+/** Whole-rupee prices (Finance & Tax): purchase and selling prices rounded as they are saved */
+const wholeRupee = async (req: Request, _res: Response, next: NextFunction) => {
+  try {
+    if (await wholeRupeePrices(pool, req.user!.tenantId)) {
+      const b = req.body as Record<string, unknown>
+      for (const k of ['purchasePrice', 'purchase_price', 'sellingPrice', 'selling_price']) if (k in b) b[k] = roundRupee(b[k])
+    }
+    next()
+  } catch (err) { next(err) }
+}
+router.post('/', authenticate, productCode, wholeRupee, openingStock)
+router.put('/:id', authenticate, productCode, wholeRupee, ignoreStock)
 router.use(productsRouter)
 
 export default router

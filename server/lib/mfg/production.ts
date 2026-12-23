@@ -171,7 +171,7 @@ export async function issueMaterials(c: PoolClient, tenantId: number, woId: numb
     // Weighted cost of everything issued so far, so returns and costing use the right price
     const issued = num(m.qty_issued) + qty
     const avg = issued ? (num(m.qty_issued) * num(m.unit_cost) + qty * cost) / issued : cost
-    await c.query('UPDATE work_order_materials SET qty_issued = $2, unit_cost = $3 WHERE id = $1', [m.id, r4(issued), r4(avg)])
+    await c.query('UPDATE work_order_materials SET qty_issued = $2, unit_cost = $3 WHERE id = $1', [m.id, r4(issued), r2(avg)])   // cost in paise (quantities keep 4 decimals)
     total += qty * cost
   }
   if (!any) throw new RuleError('Nothing to issue — all materials are already issued.')
@@ -236,7 +236,7 @@ export async function completeWorkOrder(c: PoolClient, tenantId: number, woId: n
   byValue = r2(Math.min(byValue, material + labour + overhead))
   const total = r2(material + labour + overhead)
   const fgValue = r2(total - byValue)
-  const unit = r4(fgValue / good)
+  const unit = r2(fgValue / good)   // cost per unit in paise
   await move(c, tenantId, { type: 'Production In', productId: wo.product_id, qty: good, unitCost: unit, ref: wo.wo_no, date: o.date, notes: `Produced on ${wo.wo_no}${rejected ? ` (${rejected} rejected)` : ''}` })
   // The finished product now costs what it took to make (used for COGS on sale)
   await c.query('UPDATE products SET purchase_price = $2 WHERE id = $1', [wo.product_id, r2(unit)])

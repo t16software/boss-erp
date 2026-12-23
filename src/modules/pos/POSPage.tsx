@@ -1,4 +1,4 @@
-﻿import { useState, useMemo, useRef, useEffect, useCallback } from 'react'
+﻿import { Fragment, useState, useMemo, useRef, useEffect, useCallback } from 'react'
 import {
   Search, X, Plus, Minus, Trash2, CreditCard, Banknote, Smartphone,
   User, Clock, CheckCircle2, Receipt, ShoppingBag, Tag, Printer,
@@ -27,6 +27,7 @@ import { useDiscountPolicy, capDiscount } from '../../services/discountPolicy'
 import { useFieldErrors, FieldError, EMAIL_RE, isPhone } from '../shared/fieldErrors'
 import PhoneInput from '../shared/PhoneInput'
 import BranchTag, { branchOf } from '../shared/BranchTag'
+import { wholeRupeePricesOn } from '../../services/numberInputs'
 
 type Props = {
   products: Product[]
@@ -198,6 +199,9 @@ export default function POSPage({
   const [histSearch,       setHistSearch]       = useState('')
   const [histStatusFilter, setHistStatusFilter] = useState<'all' | 'Paid' | 'Void'>('all')
   const [histPeriod,       setHistPeriod]       = useState<'all' | 'today' | 'week' | 'month'>('all')
+  // Orders: rows opened to show their items (click a row or its arrow)
+  const [histOpen,         setHistOpen]         = useState<Set<number>>(new Set())
+  const toggleHist = (id: number) => setHistOpen(prev => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n })
 
   // counter selection
   const counters = posConfig.counters ?? []
@@ -458,7 +462,7 @@ export default function POSPage({
     if (raw === undefined) return
     setPriceDraft(d => { const n = { ...d }; delete n[productId]; return n })
     const min = listPrice(productId)
-    const v = Math.round((Number(raw) || 0) * 100) / 100
+    const v = wholeRupeePricesOn() ? Math.round(Number(raw) || 0) : Math.round((Number(raw) || 0) * 100) / 100
     if (v < min) { onError(`The price can't go below ₹${min.toFixed(2)} — use a discount to sell for less.`); return }
     setCartItems(prev => prev.map(i => i.productId === productId ? recalcItem({ ...i, unitPrice: v }) : i))
   }
@@ -473,13 +477,16 @@ export default function POSPage({
       let changed = false
       const next = prev.map(i => {
         const p = tenantProducts.find(x => x.id === i.productId)
-        if (!p || (i.unitPrice >= p.sellingPrice && p.taxPct === i.taxPct)) return i
+        if (!p) return i
+        // Price changes switched off (POS → Config): back to the price list
+        const price = settings.allowPriceEdit ? Math.max(i.unitPrice, p.sellingPrice) : p.sellingPrice
+        if (i.unitPrice === price && p.taxPct === i.taxPct) return i
         changed = true
-        return recalcItem({ ...i, unitPrice: Math.max(i.unitPrice, p.sellingPrice), taxPct: p.taxPct })
+        return recalcItem({ ...i, unitPrice: price, taxPct: p.taxPct })
       })
       return changed ? next : prev
     })
-  }, [tenantProducts])
+  }, [tenantProducts, settings.allowPriceEdit])
 
   const clearCart = () => {
     setMobilePane('products')
@@ -910,7 +917,7 @@ export default function POSPage({
                         <td className="pos-c-name">
                           <div className="pos-cart-item-name">{item.productName}</div>
                           <div className="pos-cart-item-sub">
-                            {canWrite ? (
+                            {canWrite && settings.allowPriceEdit ? (
                               <span className="pos-price-edit" title={`Change the price — not below ₹${listPrice(item.productId).toFixed(2)}`}>
                                 ₹<input className="pos-price-input" inputMode="decimal" aria-label={`Price of ${item.productName}`}
                                   value={priceDraft[item.productId] ?? String(item.unitPrice)}
@@ -1070,9 +1077,16 @@ export default function POSPage({
                 {filteredHistory.length === 0 && (
                   <tr><td colSpan={8} className="pos-hist-empty">No orders found</td></tr>
                 )}
-                {filteredHistory.map(o => (
-                  <tr key={o.id} className={o.status === 'Void' ? 'pos-hist-void' : ''}>
-                    <td className="pos-hist-orderno">{o.orderNo}<BranchTag code={branchOf(o)}/></td>
+                {filteredHistory.map(o => {
+                  const open = histOpen.has(o.id)
+                  return (<Fragment key={o.id}>
+                  <tr className={`pos-hist-row${o.status === 'Void' ? ' pos-hist-void' : ''}${open ? ' open' : ''}`} onClick={() => toggleHist(o.id)}
+                    aria-expanded={open} title={open ? 'Hide items' : 'Show items'}>
+                    <td className="pos-hist-orderno">
+                      <button type="button" className="pos-hist-toggle" aria-label={`${open ? 'Hide' : 'Show'} items of ${o.orderNo}`} aria-expanded={open}
+                        onClick={e => { e.stopPropagation(); toggleHist(o.id) }}><ChevronRight size={14}/></button>
+                      {o.orderNo}<BranchTag code={branchOf(o)}/>
+                    </td>
                     <td>{fmtDate(o.date)}</td>
                     <td>
                       <div>{o.customerName}</div>
@@ -1085,7 +1099,7 @@ export default function POSPage({
                     </td>
                     <td className="pos-td-right pos-hist-total"><Rs n={o.grandTotal}/></td>
                     <td><span className={`pos-status-badge pos-status-${o.status.toLowerCase()}`}>{o.status}</span></td>
-                    <td className="pos-hist-actions">
+                    <td className="pos-hist-actions" onClick={e => e.stopPropagation()}>
                       {o.status === 'Paid' && canWrite && (
                         <button className="pos-void-btn" title="Void"
                           onClick={() => { if (window.confirm(`Void order ${o.orderNo}?`)) voidOrder(o.id) }}>
@@ -1097,7 +1111,35 @@ export default function POSPage({
                       </button>
                     </td>
                   </tr>
-                ))}
+                  {open && (
+                    <tr className="pos-hist-detail">
+                      <td colSpan={8}>
+                        <table className="pos-hist-items">
+                          <thead><tr><th>Item</th><th className="pos-th-right">Qty</th><th className="pos-th-right">Price</th><th className="pos-th-right">Disc</th><th className="pos-th-right">GST</th><th className="pos-th-right">Amount</th></tr></thead>
+                          <tbody>
+                            {o.items.map((it, n) => (
+                              <tr key={n}>
+                                <td><b>{it.productName}</b>{it.productCode && <span className="pos-hist-code">{it.productCode}</span>}</td>
+                                <td className="pos-td-right">{it.qty} {it.unit}</td>
+                                <td className="pos-td-right"><Rs n={it.unitPrice}/></td>
+                                <td className="pos-td-right">{Number(it.discountAmount) > 0 ? <>-<Rs n={it.discountAmount}/>{it.discountPct ? <small> ({it.discountPct}%)</small> : null}</> : '—'}</td>
+                                <td className="pos-td-right">{Number(it.taxAmount) > 0 ? <><Rs n={it.taxAmount}/><small> ({it.taxPct}%)</small></> : '—'}</td>
+                                <td className="pos-td-right"><b><Rs n={it.total}/></b></td>
+                              </tr>
+                            ))}
+                          </tbody>
+                          <tfoot>
+                            <tr><td colSpan={5}>Subtotal</td><td className="pos-td-right"><Rs n={o.subtotal}/></td></tr>
+                            {Number(o.totalDiscount) > 0 && <tr><td colSpan={5}>Discount</td><td className="pos-td-right">-<Rs n={o.totalDiscount}/></td></tr>}
+                            {Number(o.totalTax) > 0 && <tr><td colSpan={5}>GST</td><td className="pos-td-right"><Rs n={o.totalTax}/></td></tr>}
+                            <tr className="pos-hist-grand"><td colSpan={5}>Total · {o.paymentMethod}{o.splitPayment ? ` + ${o.splitPayment}` : ''}{Number(o.change) > 0 ? ` · change ₹${Number(o.change).toFixed(2)}` : ''}</td><td className="pos-td-right"><Rs n={o.grandTotal}/></td></tr>
+                          </tfoot>
+                        </table>
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>)
+                })}
               </tbody>
             </table>
           </div>

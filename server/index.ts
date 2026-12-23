@@ -39,6 +39,7 @@ import { startWhatsAppJobs } from './lib/whatsapp/jobs.js'
 import { startEcomJobs }  from './lib/ecom/jobs.js'
 import { startPosAutoClose } from './lib/posAutoClose.js'
 import { startRecurringInvoices } from './lib/recurringInvoices.js'
+import { roundMoneyInBody } from './lib/moneyRound.js'
 import mailRouter         from './routes/mail.js'
 import reportsRouter      from './routes/reports.js'
 import gstRouter          from './routes/gst.js'
@@ -199,6 +200,8 @@ app.use('/api/books', booksRouter)   // Trial Balance, Day Book, Cash Flow, Bank
 app.use('/api/customers/gstin-lookup', customerGstinRouter)   // before /api/customers (its own routes)
 app.use('/api/customers',     customersRouter)
 app.use('/api/platform/gst-lookup', platformGstLookupRouter)
+// Money in paise (2 decimals) on every sales / purchase document saved (lib/moneyRound.ts)
+app.use(['/api/sales-flow', '/api/purchase-flow'], roundMoneyInBody)
 app.use('/api/vendors/gstin-lookup', customerGstinRouter)     // before /api/vendors — the same lookup with vendor rights
 app.use('/api/vendors',       vendorsRouter)
 app.use('/api/products',      productsRouter)

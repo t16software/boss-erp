@@ -172,6 +172,9 @@ export default function PosConfigPanel({ posConfig, tenantId, brandName, cashier
               <Row label="Hold bills" hint="Park a bill and serve the next customer (F4)">
                 <Switch checked={s.allowHold} disabled={ro} onChange={v => set('allowHold', v)}/>
               </Row>
+              <Row label="Change prices" hint="The cashier can raise an item's price in the cart — never below the price list (use a discount to sell for less)">
+                <Switch checked={s.allowPriceEdit} disabled={ro} onChange={v => set('allowPriceEdit', v)}/>
+              </Row>
               <Row label="Customer required" hint="A customer must be picked before payment — off = walk-in sales allowed">
                 <Switch checked={draft.requireCustomer} disabled={ro} onChange={v => setDraft(d => ({ ...d, requireCustomer: v }))}/>
               </Row>

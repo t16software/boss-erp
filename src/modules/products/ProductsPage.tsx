@@ -15,6 +15,7 @@ import DeletedRecords, { ShowDeletedToggle } from '../shared/DeletedRecords'
 import BranchTag, { branchOf } from '../shared/BranchTag'
 import { fromMax, clampFrom, clampTo, localToday } from '../../services/dates'
 import { csvRow } from '../../services/csv'
+import ColumnPicker, { useColumns } from '../shared/ColumnPicker'
 import { failed, type SyncResult } from '../../services/syncResult'
 
 
@@ -146,6 +147,17 @@ export default function ProductsPage({
     ).sort((a, b) => a.code.localeCompare(b.code))
   }, [sourceList, search, typeFilter, catFilter, statusFilter, dateFrom, dateTo])
 
+  // Columns the user shows (Columns button) — Code · Name always
+  const cols = useColumns('products', [
+    { key: 'name', label: 'Code · Name', locked: true }, { key: 'type', label: 'Type' }, { key: 'category', label: 'Category' },
+    { key: 'unit', label: 'Unit' }, { key: 'purchase', label: 'Purchase ₹' }, { key: 'selling', label: 'Selling ₹' },
+    { key: 'gst', label: 'GST' }, { key: 'hsn', label: 'HSN' }, { key: 'stock', label: 'Stock' }, { key: 'status', label: 'Status' },
+    // More, off until chosen
+    { key: 'priceInclGst', label: 'Selling incl. GST ₹', hidden: true }, { key: 'margin', label: 'Margin', hidden: true },
+    { key: 'reorder', label: 'Reorder level', hidden: true }, { key: 'stockValue', label: 'Stock value ₹', hidden: true },
+    { key: 'description', label: 'Description', hidden: true }, { key: 'branch', label: 'Branch', hidden: true },
+    { key: 'added', label: 'Added on', hidden: true },
+  ])
   const { sort: prodSort, onSort: onProdSort } = useTableSort<'code' | 'name' | 'type' | 'purchasePrice' | 'sellingPrice' | 'taxPct' | 'stockQty' | 'status'>('code', 'asc')
   const sorted = useMemo(() => applySortFilter(filtered, prodSort, (a, b) => a.code.localeCompare(b.code)), [filtered, prodSort])
 
@@ -471,6 +483,7 @@ export default function ProductsPage({
               </button>
             )}
           </div>
+          <ColumnPicker {...cols}/>
           <button
             className="coa-btn-outline"
             style={{ flexShrink: 0, ...(showDeleted ? { color: '#dc2626', borderColor: '#fca5a5', background: '#fef2f2' } : {}) }}
@@ -511,21 +524,28 @@ export default function ProductsPage({
                   </th>
                 )}
                 <SortTh col="name"          label="Code · Name"  sort={prodSort} onSort={onProdSort} style={{ width: '24%' }}/>
-                <SortTh col="type"          label="Type"          sort={prodSort} onSort={onProdSort} style={{ width: '10%' }}/>
-                <th style={{ width: '12%' }}>Category</th>
-                <th style={{ width: '6%' }}>Unit</th>
-                <SortTh col="purchasePrice" label="Purchase ₹"    sort={prodSort} onSort={onProdSort} style={{ width: '9%' }} align="right"/>
-                <SortTh col="sellingPrice"  label="Selling ₹"     sort={prodSort} onSort={onProdSort} style={{ width: '9%' }} align="right"/>
-                <SortTh col="taxPct"        label="GST"           sort={prodSort} onSort={onProdSort} style={{ width: '5%' }} align="right"/>
-                <th style={{ width: '7%' }}>HSN</th>
-                <SortTh col="stockQty"      label="Stock"         sort={prodSort} onSort={onProdSort} style={{ width: '7%' }} align="right"/>
-                <SortTh col="status"        label="Status"        sort={prodSort} onSort={onProdSort} style={{ width: '7%' }} align="center"/>
+                {cols.show('type')     && <SortTh col="type"          label="Type"          sort={prodSort} onSort={onProdSort} style={{ width: '10%' }}/>}
+                {cols.show('category') && <th style={{ width: '12%' }}>Category</th>}
+                {cols.show('unit')     && <th style={{ width: '6%' }}>Unit</th>}
+                {cols.show('purchase') && <SortTh col="purchasePrice" label="Purchase ₹"    sort={prodSort} onSort={onProdSort} style={{ width: '9%' }} align="right"/>}
+                {cols.show('selling')  && <SortTh col="sellingPrice"  label="Selling ₹"     sort={prodSort} onSort={onProdSort} style={{ width: '9%' }} align="right"/>}
+                {cols.show('gst')      && <SortTh col="taxPct"        label="GST"           sort={prodSort} onSort={onProdSort} style={{ width: '5%' }} align="right"/>}
+                {cols.show('hsn')      && <th style={{ width: '7%' }}>HSN</th>}
+                {cols.show('stock')    && <SortTh col="stockQty"      label="Stock"         sort={prodSort} onSort={onProdSort} style={{ width: '7%' }} align="right"/>}
+                {cols.show('status')   && <SortTh col="status"        label="Status"        sort={prodSort} onSort={onProdSort} style={{ width: '7%' }} align="center"/>}
+                {cols.show('priceInclGst') && <th style={{ textAlign: 'right' }}>Selling incl. GST ₹</th>}
+                {cols.show('margin')       && <th style={{ textAlign: 'right' }}>Margin</th>}
+                {cols.show('reorder')      && <th style={{ textAlign: 'right' }}>Reorder level</th>}
+                {cols.show('stockValue')   && <th style={{ textAlign: 'right' }}>Stock value ₹</th>}
+                {cols.show('description')  && <th>Description</th>}
+                {cols.show('branch')       && <th>Branch</th>}
+                {cols.show('added')        && <th>Added on</th>}
                 {canWrite && <th style={{ width: '8%', textAlign: 'center' }}>Actions</th>}
               </tr>
             </thead>
             <tbody>
               {paged.length === 0 && (
-                <tr><td colSpan={(canWrite ? 11 : 10) + (bulkProdsOn ? 1 : 0)} className="coa-empty-row">
+                <tr><td colSpan={cols.count + (canWrite ? 1 : 0) + (bulkProdsOn ? 1 : 0)} className="coa-empty-row">
                   {showDeleted ? 'No deleted products.' : 'No products found. Click "Add Product" to create one.'}
                 </td></tr>
               )}
@@ -552,28 +572,40 @@ export default function ProductsPage({
                         <span style={{ fontSize: '0.82rem', fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 220 }}>{p.name}</span>
                       </div>
                     </td>
-                    <td><span className="prod-type-badge">{p.type}</span></td>
-                    <td>
+                    {cols.show('type') && <td><span className="prod-type-badge">{p.type}</span></td>}
+                    {cols.show('category') && <td>
                       {cat
                         ? <span className="prod-cat-badge" style={{ background: cat.color + '1a', color: cat.color }}>
                             <span className="prod-cat-badge-dot" style={{ background: cat.color }}/>{cat.name}
                           </span>
                         : <span style={{ color: '#94a3b8', fontSize: '0.76rem' }}>—</span>
                       }
-                    </td>
-                    <td style={{ fontSize: '0.79rem', color: '#475569' }}>{p.unit}</td>
-                    <td style={{ textAlign: 'right', fontSize: '0.79rem', color: '#475569' }}>₹{INR(p.purchasePrice)}</td>
-                    <td style={{ textAlign: 'right', fontSize: '0.79rem', color: '#475569' }}>₹{INR(p.sellingPrice)}</td>
-                    <td style={{ textAlign: 'right', fontSize: '0.79rem', color: '#475569' }}>{p.taxPct}%</td>
-                    <td style={{ fontSize: '0.79rem', color: '#475569' }}>{p.hsn || '—'}</td>
-                    <td style={{ textAlign: 'right', fontSize: '0.79rem' }}>
+                    </td>}
+                    {cols.show('unit')     && <td style={{ fontSize: '0.79rem', color: '#475569' }}>{p.unit}</td>}
+                    {cols.show('purchase') && <td style={{ textAlign: 'right', fontSize: '0.79rem', color: '#475569' }}>₹{INR(p.purchasePrice)}</td>}
+                    {cols.show('selling')  && <td style={{ textAlign: 'right', fontSize: '0.79rem', color: '#475569' }}>₹{INR(p.sellingPrice)}</td>}
+                    {cols.show('gst')      && <td style={{ textAlign: 'right', fontSize: '0.79rem', color: '#475569' }}>{p.taxPct}%</td>}
+                    {cols.show('hsn')      && <td style={{ fontSize: '0.79rem', color: '#475569' }}>{p.hsn || '—'}</td>}
+                    {cols.show('stock')    && <td style={{ textAlign: 'right', fontSize: '0.79rem' }}>
                       <span style={{ color: p.stockQty <= p.reorderLevel && p.type !== 'Service' ? '#ef4444' : '#475569' }}>
                         {p.type === 'Service' ? '—' : p.stockQty.toLocaleString('en-IN')}
                       </span>
-                    </td>
-                    <td style={{ textAlign: 'center' }}>
+                    </td>}
+                    {cols.show('status') && <td style={{ textAlign: 'center' }}>
                       <span className={`badge ${p.status === 'Active' ? 'badge-ok' : 'badge-off'}`}>{p.status}</span>
-                    </td>
+                    </td>}
+                    {cols.show('priceInclGst') && <td style={{ textAlign: 'right', fontSize: '0.79rem', color: '#475569' }}>₹{INR(p.sellingPrice * (1 + (Number(p.taxPct) || 0) / 100))}</td>}
+                    {cols.show('margin') && (() => {
+                      const m = p.sellingPrice - p.purchasePrice, pct = p.sellingPrice > 0 ? (m / p.sellingPrice) * 100 : 0
+                      return <td style={{ textAlign: 'right', fontSize: '0.79rem', color: m < 0 ? '#dc2626' : '#047857' }} title="Selling − purchase (% of the selling price)">
+                        ₹{INR(m)} <span style={{ color: '#94a3b8' }}>· {pct.toFixed(1)}%</span>
+                      </td>
+                    })()}
+                    {cols.show('reorder') && <td style={{ textAlign: 'right', fontSize: '0.79rem', color: '#475569' }}>{p.type === 'Service' ? '—' : Number(p.reorderLevel).toLocaleString('en-IN')}</td>}
+                    {cols.show('stockValue') && <td style={{ textAlign: 'right', fontSize: '0.79rem', color: '#475569' }} title="Stock × purchase price">{p.type === 'Service' ? '—' : `₹${INR(Math.max(0, p.stockQty) * p.purchasePrice)}`}</td>}
+                    {cols.show('description') && <td style={{ fontSize: '0.78rem', color: '#64748b', maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={p.description ?? ''}>{p.description || '—'}</td>}
+                    {cols.show('branch') && <td style={{ fontSize: '0.78rem', color: '#475569' }}>{branchOf(p) || 'All'}</td>}
+                    {cols.show('added') && <td style={{ fontSize: '0.78rem', color: '#475569', whiteSpace: 'nowrap' }}>{p.createdAt ? new Date(p.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'}</td>}
                     {canWrite && (
                       <td className="coa-actions" style={{ justifyContent: 'center' }} onClick={e => e.stopPropagation()}>
                         {isDeleted ? (

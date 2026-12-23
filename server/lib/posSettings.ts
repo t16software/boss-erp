@@ -14,6 +14,8 @@ export type PosSettings = {
   defaultPaymentMethod: PayMethod
   allowSplit: boolean
   allowHold: boolean
+  /** The cashier may raise a line's price in the cart (never below the price list) */
+  allowPriceEdit: boolean
   /** Fixed note amounts for the quick-cash buttons; empty = smart round-ups */
   quickCashNotes: number[]
   // Register
@@ -46,7 +48,7 @@ export type PosSettings = {
 }
 
 export const POS_SETTINGS_DEFAULTS: PosSettings = {
-  paymentMethods: ['Cash', 'Card', 'UPI'], defaultPaymentMethod: 'Cash', allowSplit: true, allowHold: true, quickCashNotes: [],
+  paymentMethods: ['Cash', 'Card', 'UPI'], defaultPaymentMethod: 'Cash', allowSplit: true, allowHold: true, allowPriceEdit: true, quickCashNotes: [],
   defaultTheme: 'light', gridDensity: 'comfortable', showStock: true, showProductCode: true, hideOutOfStock: false, beepOnAdd: false,
   paperWidth: '80mm', showStoreName: true, headerText: '', showCashier: true, showCustomer: true, showTaxBreakup: true, showBarcode: true, autoPrint: false,
   blindClose: false, varianceLimit: 0, emailOnOpen: true, emailOnClose: true, extraEmails: [],
@@ -71,6 +73,7 @@ export function cleanPosSettings(raw: unknown): PosSettings {
     defaultPaymentMethod: paymentMethods.includes(r.defaultPaymentMethod as PayMethod) ? r.defaultPaymentMethod as PayMethod : paymentMethods[0],
     allowSplit: bool(r.allowSplit, d.allowSplit) && paymentMethods.length > 1,
     allowHold: bool(r.allowHold, d.allowHold),
+    allowPriceEdit: bool(r.allowPriceEdit, d.allowPriceEdit),
     quickCashNotes: notes,
     defaultTheme: pick(r.defaultTheme, ['light', 'dark'] as const, d.defaultTheme),
     gridDensity: pick(r.gridDensity, ['compact', 'comfortable', 'large'] as const, d.gridDensity),

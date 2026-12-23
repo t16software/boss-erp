@@ -43,8 +43,10 @@ export const RELEASES: Release[] = [
       'The app version is shown on the sign-in page and at the bottom of the menu, with this "What\'s new" list.',
     ],
     improved: [
-      'POS: the cashier can raise a line’s price in the cart (never below the price list — use a discount to sell for less); the bill discount starts in ₹; Orders can be shown for Today, This week or This month with the sales total; the POS overview shows GST collected (CGST / SGST / IGST).',
+      'POS: the cashier can raise a line’s price in the cart (never below the price list — use a discount to sell for less), switched on or off in POS → Config → Billing rules → Change prices; on phones the products show as a compact list; the bill discount starts in ₹; Orders can be shown for Today, This week or This month with the sales total; the POS overview shows GST collected (CGST / SGST / IGST).',
       'Number boxes everywhere: typing 1 into a box that shows 0 gives 1, not 01.',
+      'Whole-rupee prices (Business Control → Finance & Tax → Prices): when on, product prices and the prices on sales, purchase and POS lines are whole rupees — ₹199.50 becomes ₹200 as you leave the box and when saved.',
+      'Products: a Columns button shows or hides columns — Type, Category, Unit, prices, GST, HSN, Stock, Status, and more on request: selling price incl. GST, margin, reorder level, stock value, description, branch and date added; remembered on this device. The select boxes in the header and rows now line up.',
       'Every new record starts with its code filled in, and you can still change it: products P001…, vendors V001…, customers C001…, employees and assets from their number series, accounts by type (1xxx assets … 5xxx expenses), warehouse WH-01 / Z-01 / A-01 / R-01 / B-01, and from the name for departments (Human Resources → HR), branches, leave types, work centres, tour packages, bus routes and organisations; coupons get a random code.',
       'BOSS is now BOSS Cloud — the Business Operating System Software.',
       'A new sign-in page: it fits every screen without scrolling and stays steady when a sign-in error appears.',

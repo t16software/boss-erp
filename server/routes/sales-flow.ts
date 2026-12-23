@@ -30,6 +30,7 @@ import {
 import { limitInvoices } from '../middleware/planLimits.js'
 import { keepInternalNotes } from '../lib/internalNotes.js'
 import { refreshRecurring, makeDueInvoices } from '../lib/recurringInvoices.js'
+import { wholeRupeeLines } from '../lib/wholeRupee.js'
 import {
   RuleError, assertTransition, nextDocNo, reverseVoucher, isVoucherOpen,
   sqlDate, todayStr, assertDate, termsToDays, addDays, computeTotals,
@@ -480,8 +481,8 @@ async function prepareInvoice(client: PoolClient, tenantId: number, b: Record<st
   const isPos = !!(b.posOrderId ?? b.pos_order_id)
   if (!isPos && !customerId) throw new RuleError('Customer is required.')
 
-  // GST switched off in Settings → every invoice is tax-exempt
-  const { rows: cfg } = await client.query('SELECT gst_enabled FROM system_config WHERE tenant_id = $1', [tenantId])
+  // GST switched off in Settings → every invoice is tax-exempt; whole-rupee prices → unit prices rounded
+  const { rows: cfg } = await client.query('SELECT * FROM system_config WHERE tenant_id = $1', [tenantId])
   const gstOn = cfg[0]?.gst_enabled !== false
   const taxMode = gstOn ? (b.taxMode ?? b.tax_mode ?? 'exclusive') : 'exempt'
 
@@ -495,7 +496,7 @@ async function prepareInvoice(client: PoolClient, tenantId: number, b: Record<st
     }
     if (!(money.grandTotal >= 0) || !(money.totalTax >= 0)) throw new RuleError('Invoice totals are invalid.')
   } else {
-    money = computeTotals(b.items, taxMode)
+    money = computeTotals(cfg[0]?.whole_rupee_prices ? wholeRupeeLines(b.items) : b.items, taxMode)
   }
   if (money.items.length === 0) throw new RuleError('Add at least one line item.')
 

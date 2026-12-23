@@ -529,3 +529,28 @@
 .pos-shell.pos-dark .pos-price-input { background: #0f1729; border-color: #24324d; color: #e2e8f0; }
 .pos-shell.pos-dark .pos-price-edit { color: #94a3b8; }
 .pos-shell.pos-dark .pos-cart-tax-badge.pos-price-up { background: #3a2a0c; color: #fbbf24; }
+
+/* Phones: the compact product list in the dark theme */
+@media (max-width: 760px) {
+  .pos-shell.pos-dark .pos-product-card { background: #151e30; border: 1px solid #24324d; border-left: 4px solid var(--cat); box-shadow: none; }
+  .pos-shell.pos-dark .pos-product-card:hover:not(:disabled) { background: color-mix(in srgb, var(--cat) 8%, #151e30); box-shadow: none; }
+  .pos-shell.pos-dark .pos-product-card.in-cart { background: color-mix(in srgb, var(--bp) 14%, #151e30); border-color: color-mix(in srgb, var(--bp) 45%, #24324d); border-left-color: var(--bp); }
+  .pos-shell.pos-dark .pos-product-card.out-of-stock { background: #111827; border-left-color: #334155; }
+  .pos-shell.pos-dark .pos-pc-qty { box-shadow: 0 0 0 2px #151e30; }
+}
+
+/* POS → Orders: opened rows in the dark theme */
+.pos-shell.pos-dark .pos-history-table tr.pos-hist-row:hover td { background: #1a2438; }
+.pos-shell.pos-dark .pos-history-table tr.pos-hist-row.open td, .pos-shell.pos-dark .pos-hist-detail > td { background: #18223a; }
+.pos-shell.pos-dark .pos-hist-items { background: #111a2b; border-color: #24324d; }
+.pos-shell.pos-dark .pos-hist-items th, .pos-shell.pos-dark .pos-hist-items tfoot td { background: #151e30; color: #94a3b8; }
+.pos-shell.pos-dark .pos-hist-items td { border-top-color: #1e2a40; color: #e2e8f0; }
+.pos-shell.pos-dark .pos-hist-items tfoot .pos-hist-grand td { color: #f8fafc; border-top-color: #2a3a58; }
+.pos-shell.pos-dark .pos-hist-toggle:hover { background: #24324d; color: #e2e8f0; }
+
+/* POS on phones: order cards in the dark theme */
+@media (max-width: 760px) {
+  .pos-shell.pos-dark .pos-history-table > tbody > tr.pos-hist-row { border-bottom-color: #24324d; }
+  .pos-shell.pos-dark .pos-history-table tr.pos-hist-row.open { background: #18223a; }
+  .pos-shell.pos-dark .pos-hist-row > td:nth-child(2), .pos-shell.pos-dark .pos-hist-row > td:nth-child(4) { color: #94a3b8; }
+}

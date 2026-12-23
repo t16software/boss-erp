@@ -290,6 +290,8 @@ export type SystemConfig = {
   accountingMethod: AccountingMethod
   /** Finance & Tax → Accounting style: 'boss' (default) or 'tally' — Tally's words and groups (display only) */
   accountingStyle?: 'boss' | 'tally'
+  /** Business Control → Finance & Tax: prices in whole rupees (rounded when entered and when saved) */
+  wholeRupeePrices?: boolean
   theme: AppTheme
   /** Show org-type selection step on the signup / onboarding page */
   enableOrgTypeSelection: boolean

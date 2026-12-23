@@ -8,6 +8,7 @@ import { insertSalesInvoice, cancelPosInvoice } from './sales-flow.js'
 import { notifyPosSession, posMailPlan, sessionBills, summarise, paymentsOf, type SessionRow } from '../lib/posSession.js'
 import { checkPosDiscounts } from '../lib/discountPolicy.js'
 import { cleanPosSettings, loadPosSettings } from '../lib/posSettings.js'
+import { wholeRupeePrices } from '../lib/wholeRupee.js'
 import { tenantToday } from '../lib/tenantTime.js'
 
 const router = Router()
@@ -74,7 +75,7 @@ type SaleLine = {
  * its current price and GST rate (the register can't change prices), and the line / bill amounts are
  * recomputed from those — so a tampered or out-of-date register can't sell at the wrong price.
  */
-async function priceLines(client: PoolClient, tenantId: number, raw: Record<string, unknown>[]): Promise<SaleLine[]> {
+async function priceLines(client: PoolClient, tenantId: number, raw: Record<string, unknown>[], allowPriceEdit = true, wholeRupee = false): Promise<SaleLine[]> {
   if (raw.length === 0) throw new RuleError('The cart is empty.')
   if (raw.length > 500) throw new RuleError('A bill can have up to 500 lines.')
   const ids = raw.map((it, n) => {
@@ -93,14 +94,17 @@ async function priceLines(client: PoolClient, tenantId: number, raw: Record<stri
     if (p.status !== 'Active') throw new RuleError(`${p.name} is inactive and can't be sold — remove it from the cart.`)
     const qty = Number(it.qty)
     if (!(qty > 0) || qty > 1e6) throw new RuleError(`${p.name}: quantity must be more than zero.`)
-    const unitPrice = r2(Number(it.unitPrice))
+    // Whole-rupee prices (Finance & Tax): the line and the price list it is checked against, both in whole rupees
+    const unitPrice = wholeRupee ? Math.round(Number(it.unitPrice)) : r2(Number(it.unitPrice))
+    const listPrice = wholeRupee ? Math.round(Number(p.price)) : r2(p.price)
     const taxPct = Number(it.taxPct ?? 0)
     // The cashier may sell above the price list (a price changed in the cart), never below it.
     // Below it (or a different GST rate): the price list changed since the item went in — the register updates.
-    if (!(unitPrice >= r2(p.price) - 0.005) || Math.abs(taxPct - Number(p.tax)) > 0.001) {
-      const err = new RuleError(unitPrice < r2(p.price) - 0.005 && Math.abs(taxPct - Number(p.tax)) <= 0.001
-        ? `${p.name} can't be sold below ₹${r2(p.price).toFixed(2)} (its price). The register has been updated — check the total and charge again.`
-        : `The price of ${p.name} has changed to ₹${r2(p.price).toFixed(2)}${Number(p.tax) ? ` + ${p.tax}% GST` : ''}. The register has been updated — check the total and charge again.`)
+    if (!allowPriceEdit && unitPrice > listPrice + 0.005) throw new RuleError(`Changing prices at the register is switched off (POS → Config) — ${p.name} sells at ₹${listPrice.toFixed(2)}.`)
+    if (!(unitPrice >= listPrice - 0.005) || Math.abs(taxPct - Number(p.tax)) > 0.001) {
+      const err = new RuleError(unitPrice < listPrice - 0.005 && Math.abs(taxPct - Number(p.tax)) <= 0.001
+        ? `${p.name} can't be sold below ₹${listPrice.toFixed(2)} (its price). The register has been updated — check the total and charge again.`
+        : `The price of ${p.name} has changed to ₹${listPrice.toFixed(2)}${Number(p.tax) ? ` + ${p.tax}% GST` : ''}. The register has been updated — check the total and charge again.`)
       Object.assign(err, { code: 'PRICE_CHANGED' })
       throw err
     }
@@ -160,7 +164,7 @@ router.post('/orders', requireRole(...POS_ROLES), async (req, res) => {
   const client = await pool.connect()
   try {
     await client.query('BEGIN')
-    const lines = await priceLines(client, tenantId, Array.isArray(items) ? items : [])
+    const lines = await priceLines(client, tenantId, Array.isArray(items) ? items : [], settings.allowPriceEdit, await wholeRupeePrices(client, tenantId))
     const lineSum = r2(lines.reduce((s, l) => s + l.total, 0))
     const orderDisc = r2(Number(order.orderDiscountAmt ?? 0))
     if (!(orderDisc >= 0 && orderDisc <= lineSum)) throw new RuleError('The bill discount must be between zero and the bill total.')
