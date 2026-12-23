@@ -92,6 +92,7 @@ const StickerPrintPage = React.lazy(() => import('./modules/print/StickerPrintPa
 const CreateLetterPage = React.lazy(() => import('./modules/print/CreateLetterPage'))
 const QuickInvoicePage = React.lazy(() => import('./modules/print/QuickInvoicePage'))
 const QuickGrnPage     = React.lazy(() => import('./modules/purchases/QuickGrnPage'))
+const QuickExpensePage = React.lazy(() => import('./modules/vouchers/QuickExpensePage'))
 const DashboardPage    = React.lazy(() => import('./modules/shared/DashboardPage'))
 
 /** Coerce Postgres NUMERIC string fields on PosCashSession rows to numbers */
@@ -361,6 +362,13 @@ function App() {
     return (
       <React.Suspense fallback={<div style={{ display:'flex', alignItems:'center', justifyContent:'center', height:'100vh', color:'#64748b', fontSize:14 }}>Loading…</div>}>
         <QuickInvoicePage />
+      </React.Suspense>
+    )
+  }
+  if (location.pathname === '/quick-expense') {
+    return (
+      <React.Suspense fallback={<div style={{ display:'flex', alignItems:'center', justifyContent:'center', height:'100vh', color:'#64748b', fontSize:14 }}>Loading…</div>}>
+        <QuickExpensePage />
       </React.Suspense>
     )
   }

@@ -19,6 +19,7 @@ import supportRouter      from './routes/support.js'
 import searchRouter       from './routes/search.js'
 import departmentsRouter  from './routes/departments.js'
 import lettersRouter      from './routes/letters.js'
+import expensesRouter     from './routes/expenses.js'
 import brandingRouter     from './routes/branding.js'
 import vouchersRouter     from './routes/vouchers.js'
 import fleetRouter        from './routes/fleet.js'
@@ -177,6 +178,7 @@ app.use('/api/support',       supportRouter)
 app.use('/api/search',        searchRouter)
 app.use('/api/departments',   departmentsRouter)
 app.use('/api/letters',       lettersRouter)
+app.use('/api/expenses',      expensesRouter)     // Quick Access → Record Expense (EXP- vouchers)
 app.use('/api/branding',      brandingRouter)
 app.use('/api/vouchers',      vouchersRouter)
 app.use('/api/fleet',         fleetRouter)

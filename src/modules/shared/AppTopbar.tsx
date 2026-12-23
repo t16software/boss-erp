@@ -32,6 +32,7 @@ import {
   Search,
   X,
   PackageCheck,
+  ReceiptIndianRupee,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useShell } from '../../contexts/ShellContext'
@@ -207,6 +208,18 @@ export function AppTopbar() {
                     }}
                   >
                     <PackageCheck size={14}/> Goods Received (GRN)
+                  </button>
+                )}
+                {canPage(QUICK_PAGE.expense) && (
+                  <button
+                    className="topbar-menu-item"
+                    title="Record a simple expense — rent, travel, tea, courier — with a note"
+                    onMouseDown={() => {
+                      window.open('/quick-expense', '_blank')
+                      setShowQuickAccess(false)
+                    }}
+                  >
+                    <ReceiptIndianRupee size={14}/> Record Expense
                   </button>
                 )}
               </div>

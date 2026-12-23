@@ -31,7 +31,8 @@ const TYPES: { key: VType; label: string; prefix: string; main: 'credit' | 'debi
   { key: 'credit-note', label: 'Credit Note', prefix: 'CRN-', main: 'credit', mainLabel: 'Customer Account (Credited)', linesLabel: 'Debit To',      help: 'Reduce what a customer owes — returns, discounts, rate differences. The customer account is credited.' },
   { key: 'debit-note',  label: 'Debit Note',  prefix: 'DBN-', main: 'debit',  mainLabel: 'Supplier Account (Debited)',  linesLabel: 'Credit To',     help: 'Reduce what you owe a supplier — purchase returns, short supply, rate differences. The supplier account is debited.' },
 ]
-const typeDef = (t: VType) => TYPES.find(x => x.key === t)!
+// Expense vouchers (Quick Access → Record Expense) are listed here too: money paid out like a payment
+const typeDef = (t: string) => TYPES.find(x => x.key === t) ?? { ...TYPES[0], key: t as VType, label: t === 'expense' ? 'Expense' : t, prefix: 'EXP-' }
 const CASH_BANK = ['Cash & Bank', 'Bank']
 
 type Voucher = {
@@ -161,7 +162,7 @@ export default function VouchersPage({ canWrite, coaList, tenantId, companyName,
   const totals = useMemo(() => {
     const posted = filtered.filter(v => v.status === 'Posted')
     const sum = (t: VType) => posted.filter(v => v.type === t).reduce((s, v) => s + Number(v.amount), 0)
-    return { receipts: sum('receipt'), payments: sum('payment'), cancelled: filtered.length - posted.length }
+    return { receipts: sum('receipt'), payments: sum('payment') + posted.filter(v => String(v.type) === 'expense').reduce((s, v) => s + Number(v.amount), 0), cancelled: filtered.length - posted.length }
   }, [filtered])
 
   // ── New voucher form (modal ⇄ full page share formBody / formFooter) ──────────

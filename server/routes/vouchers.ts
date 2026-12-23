@@ -16,8 +16,9 @@ import { Router } from 'express'
 import pool from '../db.js'
 import { authenticate, requireRole } from '../middleware/auth.js'
 import { toCamel } from '../lib/transform.js'
-import { RuleError, nextDocNo, sqlDate, todayStr } from '../lib/sales-rules.js'
+import { RuleError, nextDocNo, sqlDate } from '../lib/sales-rules.js'
 import { checkLines, checkPostable, insertLines, voucherNoTaken, type JournalLine } from '../lib/journal.js'
+import { cancelVoucher } from '../lib/voucherCancel.js'
 
 const router = Router()
 router.use(authenticate)
@@ -97,7 +98,7 @@ router.get('/', async (req, res) => {
   const q = req.query as Record<string, string>
   const where = ['tenant_id = $1'], params: unknown[] = [req.user!.tenantId]
   const add = (sql: string, v: unknown) => { params.push(v); where.push(sql.replace('?', `$${params.length}`)) }
-  if (q.type && Object.hasOwn(VOUCHER_TYPES, q.type)) add('type = ?', q.type)
+  if (q.type && (Object.hasOwn(VOUCHER_TYPES, q.type) || q.type === 'expense')) add('type = ?', q.type)
   if (q.status === 'Posted' || q.status === 'Cancelled') add('status = ?', q.status)
   if (/^\d{4}-\d{2}-\d{2}$/.test(q.from ?? '')) add('date >= ?', q.from)
   if (/^\d{4}-\d{2}-\d{2}$/.test(q.to ?? '')) add('date <= ?', q.to)
@@ -165,35 +166,9 @@ router.post('/', WRITERS, async (req, res) => {
 
 /** POST /api/vouchers/:id/cancel — { reason } — posts the reversing entry REV-<no> dated today */
 router.post('/:id/cancel', WRITERS, async (req, res) => {
-  const u = req.user!
-  const reason = str((req.body as { reason?: unknown }).reason, 300)
-  if (!reason) throw new RuleError('Give a reason for cancelling the voucher.')
-  const client = await pool.connect()
-  try {
-    await client.query('BEGIN')
-    const { rows } = await client.query('SELECT * FROM vouchers WHERE id = $1 AND tenant_id = $2 FOR UPDATE', [Number(req.params.id), u.tenantId])
-    const v = rows[0]
-    if (!v) { await client.query('ROLLBACK'); res.status(404).json({ error: 'Voucher not found' }); return }
-    if (v.status === 'Cancelled') throw new RuleError(`Voucher ${v.voucher_no} is already cancelled.`)
-
-    const { rows: orig } = await client.query('SELECT coa_code, debit, credit, branch_code FROM ledger_entries WHERE tenant_id = $1 AND voucher_no = $2', [u.tenantId, v.voucher_no])
-    const reversal: JournalLine[] = orig.map(l => ({ coaCode: l.coa_code, debit: Number(l.credit), credit: Number(l.debit), branchCode: l.branch_code, narration: `Cancelled ${v.voucher_no}: ${reason}` }))
-    const today = todayStr()
-    await checkPostable(u.tenantId, today, reversal)
-    const reversalNo = `REV-${v.voucher_no}`.slice(0, 40)
-    await insertLines(client, u.tenantId, reversalNo, today, reversal)
-    const { rows: upd } = await client.query(
-      `UPDATE vouchers SET status = 'Cancelled', reversal_no = $3, cancel_reason = $4, cancelled_by = $5, cancelled_at = NOW()
-        WHERE id = $1 AND tenant_id = $2 RETURNING *`,
-      [v.id, u.tenantId, reversalNo, reason, u.name ?? u.email])
-    await client.query('COMMIT')
-    res.json(toCamel(upd[0]))
-  } catch (err) {
-    await client.query('ROLLBACK').catch(() => {})
-    throw err
-  } finally {
-    client.release()
-  }
+  const v = await cancelVoucher(req.user!, Number(req.params.id), (req.body as { reason?: unknown }).reason)
+  if (!v) { res.status(404).json({ error: 'Voucher not found' }); return }
+  res.json(toCamel(v))
 })
 
 export default router

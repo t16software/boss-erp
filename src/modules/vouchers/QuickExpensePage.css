@@ -1,0 +1,68 @@
+/* Record Expense (/quick-expense) — on Quick GRN's look (QuickGrnPage.css: .qg header band, step cards,
+   floating bar, light / dark colours). Only what an expense needs is styled here, in the GRN colours. */
+
+/* Amount */
+.qe-amount { display: block; }
+.qe-amount > div { display: flex; align-items: center; gap: 8px; padding: 4px 16px; border: 1.5px solid var(--qg-line); border-radius: 14px; background: var(--qg-field); transition: border-color .15s, box-shadow .15s; }
+.qe-amount > div:focus-within { border-color: var(--qg-accent); background: var(--qg-card); box-shadow: 0 0 0 4px var(--qg-accent-soft); }
+.qe-amount b { font-size: 28px; font-weight: 600; color: var(--qg-faint); }
+.qg .qe-amount input { flex: 1; min-width: 0; height: 60px; padding: 0; border: 0 !important; background: transparent !important; box-shadow: none !important; color: var(--qg-text);
+  font: inherit; font-size: 34px !important; font-weight: 800; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; outline: none; }
+
+/* Expense type: small one-line chips, the full list below */
+.qe-amount { margin-bottom: 14px; }
+.qe-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.qg .qe-chips button {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 13px;
+  border: 1.5px solid var(--qg-line); border-radius: 999px; background: var(--qg-card); color: var(--qg-text); font: inherit; font-size: 0.88rem; font-weight: 600; cursor: pointer;
+}
+.qg .qe-chips button svg { width: 16px; height: 16px; color: var(--qg-accent); flex: none; }
+.qg .qe-chips button.on { border-color: var(--qg-accent); background: var(--qg-accent); color: #fff; }
+.qg .qe-chips button.on svg { color: #fff; }
+.qg .qe-chips button:focus-visible { outline: 2px solid var(--qg-accent); outline-offset: 2px; }
+.qg .qe-more { width: 100%; min-height: 50px; padding: 12px 14px; border: 1.5px solid var(--qg-line); border-radius: 12px; background: var(--qg-field); color: var(--qg-text); font-size: 16px; font-weight: 500; outline: 0; }
+.qg .qe-more:focus { border-color: var(--qg-accent); box-shadow: 0 0 0 4px var(--qg-accent-soft); }
+
+/* Paid from: one-tap buttons */
+.qe-paid-from { margin-bottom: 12px; }
+.qe-label { display: block; margin-bottom: 6px; font-size: 0.78rem; font-weight: 600; color: var(--qg-muted); }
+.qe-seg { display: flex; gap: 8px; flex-wrap: wrap; }
+.qg .qe-seg button {
+  flex: 1 1 0; display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 50px; padding: 0 12px;
+  border: 1.5px solid var(--qg-line); border-radius: 12px; background: var(--qg-field); color: var(--qg-text); font: inherit; font-size: 0.95rem; font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+.qg .qe-seg button.on { border-color: var(--qg-accent); background: var(--qg-accent-soft); color: var(--qg-accent); }
+
+.qe-paid-from + .qg-field { margin-bottom: 0; }
+@media (min-width: 600px) { .qe-grid { grid-template-columns: 1fr 1fr; } }
+.qe-extra { margin-top: 12px; }
+.qg .qe-add { margin-top: 10px; padding: 6px 0; border: 0; background: none; color: var(--qg-accent); font: inherit; font-size: 0.9rem; font-weight: 700; cursor: pointer; }
+
+/* Saved */
+.qe-ok { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; padding: 12px 14px; border-radius: 14px; background: var(--qg-ok-soft); color: #166534; font-weight: 600; }
+@media (prefers-color-scheme: dark) { .qe-ok { background: color-mix(in srgb, var(--qg-ok) 18%, transparent); color: #86efac; } }
+
+/* Recent expenses */
+.qe-search { display: flex; align-items: center; gap: 8px; height: 46px; margin-bottom: 6px; padding: 0 12px; border: 1.5px solid var(--qg-line); border-radius: 12px; background: var(--qg-field); color: var(--qg-faint); }
+.qg .qe-search input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0 !important; background: transparent !important; box-shadow: none !important; color: var(--qg-text); font: inherit; font-size: 15px; outline: none; }
+.qe-list .qg-step-aside b { color: var(--qg-text); }
+.qe-list ul { margin: 0; padding: 0; list-style: none; }
+.qe-list li { display: flex; align-items: flex-start; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--qg-line); }
+.qe-list li:last-child { border-bottom: 0; padding-bottom: 2px; }
+.qe-li-icon { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 12px; background: var(--qg-accent-soft); color: var(--qg-accent); }
+.qe-li-main { flex: 1; display: flex; flex-direction: column; min-width: 0; line-height: 1.35; }
+.qe-li-main span { color: var(--qg-muted); font-size: 0.88rem; overflow-wrap: anywhere; }
+.qe-li-main small { color: var(--qg-faint); font-size: 0.76rem; }
+.qe-li-side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: none; }
+.qe-li-side b { font-weight: 800; font-variant-numeric: tabular-nums; }
+.qg .qe-cancel { display: inline-flex; align-items: center; gap: 3px; padding: 4px 9px; border: 1.5px solid var(--qg-line); border-radius: 10px; background: transparent; color: var(--qg-muted); font: inherit; font-size: 0.76rem; font-weight: 600; cursor: pointer; }
+.qg .qe-cancel:hover { border-color: var(--qg-danger); color: var(--qg-danger); }
+.qe-list li.is-cancelled { opacity: 0.6; }
+.qe-list li.is-cancelled .qe-li-side b { text-decoration: line-through; }
+.qe-list li.is-cancelled .qe-li-icon { background: var(--qg-field); color: var(--qg-faint); }
+.qe-empty { margin: 8px 0 0; text-align: center; color: var(--qg-faint); }
+
+
+/* The big amount stays big on phones: index.css sets touch-screen fields to 16px (to stop zooming) with a
+   longer selector — a 34px field doesn't zoom, so it may keep its size */
+.qg .qe-amount input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]) { font-size: 34px !important; }

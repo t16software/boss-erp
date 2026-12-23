@@ -172,7 +172,7 @@ export function templateGrants(key: string, catalog: CatalogModule[]): Grants {
   const pages = catalog.flatMap(m => m.pages.map(p => ({ p, m })))
   if (t.key === 'viewer') { for (const { p } of pages) g.set(p.key, new Set(eventsForLevel(p, 'read'))); return g }
   // Every team gets the Dashboard and Create letter; quick billing / receiving go with the team's work
-  const quick: Rule[] = [['dashboard', 'read'], ['quick.letter', 'read'],
+  const quick: Rule[] = [['dashboard', 'read'], ['quick.letter', 'read'], ['quick.expense', ['view', 'create']],
     ...(['sales'].includes(t.key) ? [['quick.invoice', 'read'], ['quick.quotation', 'read']] as Rule[] : []),
     ...(['purchase', 'stores', 'qa'].includes(t.key) ? [['quick.grn', 'read']] as Rule[] : [])]
   for (const [target, what] of [...quick, ...t.rules]) {
@@ -243,7 +243,7 @@ export const INVENTORY_TAB_PAGE: Record<string, string> = {
   stocks: 'inventory.stock', movements: 'inventory.stock', adjustments: 'inventory.adjustment', valuation: 'inventory.valuation',
 }
 /** Quick Access item → page */
-export const QUICK_PAGE = { invoice: 'quick.invoice', quotation: 'quick.quotation', letter: 'quick.letter', grn: 'quick.grn' } as const
+export const QUICK_PAGE = { invoice: 'quick.invoice', quotation: 'quick.quotation', letter: 'quick.letter', grn: 'quick.grn', expense: 'quick.expense' } as const
 
 /** Sales / purchase tabs → page */
 export const SALES_TAB_PAGE: Record<string, string> = {

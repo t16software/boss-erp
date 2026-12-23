@@ -64,6 +64,7 @@ export const CATALOG: ModuleDef[] = [
     { key: 'quick.quotation', label: 'Quick quotation', api: [], events: ['view'] },
     { key: 'quick.letter', label: 'Create letter', api: [], events: ['view'] },
     { key: 'quick.grn', label: 'Receive goods (GRN)', api: [], events: ['view'] },
+    { key: 'quick.expense', label: 'Record expense', api: ['/api/expenses'], events: ['view', 'create', 'cancel'], actions: [[/\/cancel$/, 'cancel']] },
   ] },
   // ── Sales ────────────────────────────────────────────────────────────────────
   { key: 'customers', label: 'Customers', group: 'Sales', legacy: ['customer'], pages: [
