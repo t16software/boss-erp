@@ -1,5 +1,5 @@
 import { Fragment, useState, useMemo, useEffect, useRef } from 'react'
-import { Plus, Search, Pencil, Trash2, ChevronLeft, ChevronRight, X, Package, Tag, Maximize2, Minimize2, ArrowLeft, RotateCcw, CalendarDays, Clock, Download, Upload, AlertCircle, CheckCircle2, ArrowRightLeft } from 'lucide-react'
+import { Plus, Search, Pencil, Trash2, ChevronLeft, ChevronRight, X, Package, Tag, Maximize2, Minimize2, ArrowLeft, RotateCcw, CalendarDays, Clock, Download, Upload, AlertCircle, CheckCircle2, ArrowRightLeft, Barcode } from 'lucide-react'
 import type { Product, ProductCategory, ProductType, StockMovement } from '../../types'
 import StockLedger from '../shared/StockLedger'
 import type { GstRate } from '../../types'
@@ -492,7 +492,6 @@ export default function ProductsPage({
           >
             <Trash2 size={13}/> {showDeleted ? 'Hide Deleted' : 'Show Deleted'}
           </button>
-          <button className="coa-btn-outline" style={{ flexShrink: 0 }} onClick={() => window.open('/sticker-print', '_blank', 'noopener,noreferrer')}>🏷 Print Stickers</button>
           {!showDeleted && <DataFileButton title="Products" sections={['productCategories', 'products']} canImport={canImport && canWrite}
             onImported={() => { onReload?.(); onReloadCategories?.() }} onSuccess={onSuccess} onError={onError}/>}
           {bulkProdsOn && tenantedProds.length > 0 && (
@@ -613,6 +612,7 @@ export default function ProductsPage({
                         ) : (
                           <>
                             <button className="coa-btn-edit" onClick={() => openEdit(p)} title="Edit"><Pencil size={13}/></button>
+                            <button className="coa-btn-edit" style={{ color: '#0f766e' }} onClick={() => window.open(`/sticker-print?product=${p.id}`, '_blank', 'noopener,noreferrer')} title="Print stickers" aria-label={`Print stickers for ${p.name}`}><Barcode size={13}/></button>
                             <button className="coa-btn-edit" style={{ color: '#7c3aed' }} onClick={() => setLogDoc(p)} title="Activity Log"><Clock size={13}/></button>
                             <button className="coa-btn-edit" style={{ color: '#dc2626' }} onClick={() => setConfirmDelete(p)} title="Delete"><Trash2 size={13}/></button>
                           </>

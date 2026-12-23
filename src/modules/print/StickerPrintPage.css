@@ -1,0 +1,180 @@
+/* Product stickers (StickerPrintPage.tsx) */
+.skp { display: flex; flex-direction: column; min-height: 100dvh; background: #eef1f6; font-family: 'Inter', 'Segoe UI', system-ui, sans-serif; color: #0f172a; }
+
+/* Header */
+.skp-top { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 20px; background: #fff; border-bottom: 1px solid #e2e8f0; box-shadow: 0 1px 0 #e2e8f0, 0 6px 16px -14px rgba(15, 23, 42, 0.35); }
+.skp-title { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.skp-icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; background: color-mix(in srgb, var(--bp, #2545d3) 12%, #fff); color: var(--bp, #2545d3); flex-shrink: 0; }
+.skp-title h1 { margin: 0; font-size: 1.05rem; font-weight: 800; }
+.skp-title p { margin: 2px 0 0; font-size: 0.78rem; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.skp-top-actions { display: flex; gap: 8px; flex-shrink: 0; }
+.skp-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 16px; border-radius: 10px; border: 1px solid #e2e8f0; background: #fff; color: #334155; font: inherit; font-size: 0.86rem; font-weight: 700; cursor: pointer; }
+.skp-btn.ghost:hover { background: #f8fafc; }
+.skp-btn.primary { background: var(--bp, #2545d3); border-color: var(--bp, #2545d3); color: #fff; box-shadow: 0 8px 18px -10px var(--bp, #2545d3); }
+.skp-btn.primary:hover:not(:disabled) { filter: brightness(1.06); }
+.skp-btn:disabled { opacity: 0.5; cursor: not-allowed; box-shadow: none; }
+
+/* Layout */
+.skp-body { display: flex; flex: 1; min-height: 0; }
+.skp-panel { width: 360px; flex-shrink: 0; display: flex; flex-direction: column; gap: 12px; padding: 16px; overflow-y: auto; }
+.skp-preview { flex: 1; min-width: 0; padding: 24px; overflow: auto; }
+
+/* Cards */
+.skp-card { background: #fff; border: 1px solid #e5e9f2; border-radius: 14px; padding: 14px; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04); }
+.skp-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.skp-card-head b { font-size: 0.9rem; }
+.skp-card-head small { font-size: 0.74rem; color: #94a3b8; margin-right: auto; margin-left: 6px; }
+.skp-link { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: var(--bp, #2545d3); font: inherit; font-size: 0.76rem; font-weight: 700; cursor: pointer; }
+.skp-field-label { margin: 12px 0 6px; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #64748b; }
+.skp-field-label:first-of-type { margin-top: 0; }
+
+/* Search + results */
+.skp-search { position: relative; display: flex; align-items: center; gap: 8px; height: 42px; padding: 0 12px; border: 1.5px solid #e2e8f0; border-radius: 11px; background: #f8fafc; color: #94a3b8; }
+.skp-search:focus-within { border-color: var(--bp, #2545d3); background: #fff; box-shadow: 0 0 0 3px color-mix(in srgb, var(--bp, #2545d3) 14%, transparent); }
+.skp-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font: inherit; font-size: 0.88rem; color: #0f172a; }
+.skp-x { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 7px; background: none; color: #94a3b8; cursor: pointer; }
+.skp-x:hover { background: #eef2f7; color: #0f172a; }
+.skp-drop { position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 30; margin: 0; padding: 6px; list-style: none; max-height: 320px; overflow-y: auto; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; box-shadow: 0 16px 36px -12px rgba(15, 23, 42, 0.3); }
+.skp-drop button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px; border: 0; border-radius: 9px; background: none; text-align: left; font: inherit; cursor: pointer; color: #0f172a; }
+.skp-drop button:hover { background: color-mix(in srgb, var(--bp, #2545d3) 7%, #fff); }
+.skp-none { padding: 12px; font-size: 0.84rem; color: #94a3b8; }
+.skp-avatar { display: grid; place-items: center; width: 34px; height: 34px; flex-shrink: 0; border-radius: 9px; background: color-mix(in srgb, var(--bp, #2545d3) 12%, #fff); color: var(--bp, #2545d3); font-size: 0.74rem; font-weight: 800; }
+.skp-drop-text { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
+.skp-drop-text b { font-size: 0.86rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.skp-drop-text small { font-size: 0.74rem; color: #64748b; }
+.skp-plus { color: var(--bp, #2545d3); flex-shrink: 0; }
+.skp-added { display: inline-flex; align-items: center; gap: 3px; padding: 2px 8px; border-radius: 999px; background: #dcfce7; color: #166534; font-size: 0.72rem; font-weight: 700; }
+
+/* Chosen products */
+.skp-empty { margin: 12px 0 2px; font-size: 0.82rem; color: #94a3b8; line-height: 1.5; }
+.skp-items { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; }
+.skp-items li { display: flex; align-items: center; gap: 8px; padding: 9px 0; border-top: 1px solid #f1f5f9; }
+.skp-item-text { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
+.skp-item-text b { font-size: 0.86rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.skp-item-text small { font-size: 0.74rem; color: #64748b; }
+.skp-step { display: inline-flex; align-items: center; border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden; flex-shrink: 0; }
+.skp-step button { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; background: #f8fafc; color: #334155; cursor: pointer; }
+.skp-step button:hover { background: #eef2f7; }
+.skp-step input { width: 40px; height: 34px; border: 0; border-left: 1px solid #e2e8f0; border-right: 1px solid #e2e8f0; text-align: center; font: inherit; font-size: 0.88rem; font-weight: 700; outline: 0; }
+.skp-del { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 9px; background: none; color: #94a3b8; cursor: pointer; flex-shrink: 0; }
+.skp-del:hover { background: #fef2f2; color: #dc2626; }
+
+/* Size cards */
+.skp-sizes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.skp-sizes button { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 8px 10px; border: 1.5px solid #e2e8f0; border-radius: 11px; background: #fff; font: inherit; font-size: 0.8rem; font-weight: 600; color: #334155; cursor: pointer; }
+.skp-sizes button.on { border-color: var(--bp, #2545d3); background: color-mix(in srgb, var(--bp, #2545d3) 6%, #fff); color: var(--bp, #2545d3); }
+.skp-size-art { width: 30px; flex-shrink: 0; border: 1.5px solid currentColor; border-radius: 3px; opacity: 0.6; }
+
+/* Segmented + switches */
+.skp-seg { display: flex; padding: 3px; gap: 3px; border-radius: 11px; background: #f1f5f9; }
+.skp-seg button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 36px; border: 0; border-radius: 8px; background: none; font: inherit; font-size: 0.8rem; font-weight: 600; color: #475569; cursor: pointer; }
+.skp-seg button.on { background: #fff; color: var(--bp, #2545d3); box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12); }
+.skp-toggles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+.skp-switch { display: flex; align-items: center; gap: 8px; font-size: 0.82rem; color: #334155; cursor: pointer; min-height: 30px; }
+.skp-switch.off { color: #cbd5e1; cursor: default; }
+.skp-switch input { position: absolute; opacity: 0; pointer-events: none; }
+.skp-switch-ui { position: relative; width: 34px; height: 20px; flex-shrink: 0; border-radius: 999px; background: #cbd5e1; transition: background 0.15s; }
+.skp-switch-ui::after { content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2); transition: transform 0.15s; }
+.skp-switch input:checked + .skp-switch-ui { background: var(--bp, #2545d3); }
+.skp-switch input:checked + .skp-switch-ui::after { transform: translateX(14px); }
+.skp-switch input:focus-visible + .skp-switch-ui { outline: 2px solid var(--bp, #2545d3); outline-offset: 2px; }
+
+/* Colours */
+.skp-swatches { display: flex; flex-wrap: wrap; gap: 8px; }
+.skp-swatches > button, .skp-custom { width: 32px; height: 32px; padding: 0; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px #e2e8f0; cursor: pointer; }
+.skp-swatches > button.on { box-shadow: 0 0 0 2px var(--bp, #2545d3); }
+.skp-custom { position: relative; display: grid; place-items: center; background: conic-gradient(#ef4444, #f59e0b, #22c55e, #0ea5e9, #8b5cf6, #ef4444); color: #fff; font-weight: 800; overflow: hidden; }
+.skp-custom input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.skp-custom span { text-shadow: 0 1px 2px rgba(0, 0, 0, 0.4); pointer-events: none; }
+
+/* Preview */
+.skp-preview-head { margin: 0 auto 12px; max-width: 210mm; font-size: 0.8rem; color: #64748b; font-weight: 600; }
+.sk-sheet { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 2mm; max-width: 210mm; min-height: 120mm; margin: 0 auto; padding: 8mm; background: #fff; border-radius: 6px; box-shadow: 0 10px 30px -12px rgba(15, 23, 42, 0.25), 0 0 0 1px #e2e8f0; }
+.skp-preview-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 60px auto 0; text-align: center; color: #64748b; font-size: 0.86rem; }
+.skp-preview-empty b { margin-top: 14px; color: #0f172a; font-size: 1rem; }
+.skp-demo { padding: 22px; background: #fff; border-radius: 12px; box-shadow: 0 10px 30px -12px rgba(15, 23, 42, 0.25), 0 0 0 1px #e2e8f0; transform: scale(1.5); transform-origin: center; margin: 30px 0 18px; }
+
+/* ── The label (sizes in mm, so print = screen) ──
+   Per size: padding, type sizes, barcode height and QR size — text leads, the code takes only what it needs. */
+.sk { --pad: 1.8mm; --name: 3mm; --price: 3.8mm; --code: 1.9mm; --shop: 1.7mm; --bar: 9mm; --qr: 22mm;
+  --sk: #2545d3; box-sizing: border-box; display: flex; flex-direction: column; justify-content: space-between; gap: 0.7mm;
+  padding: var(--pad); background: #fff; border: 0.25mm solid #d5dbe5; border-radius: 1.6mm; overflow: hidden; break-inside: avoid;
+  color: #111827; font-family: 'Inter', 'Segoe UI', Arial, sans-serif; }
+.sk-38x25  { --pad: 1.3mm; --name: 2.5mm; --price: 3.1mm; --code: 1.6mm; --shop: 1.4mm; --bar: 7.5mm;  --qr: 18.5mm; }
+.sk-50x30  { --pad: 1.7mm; --name: 3mm;   --price: 3.8mm; --code: 1.9mm; --shop: 1.7mm; --bar: 9.5mm;  --qr: 22.5mm; }
+.sk-60x40  { --pad: 2.1mm; --name: 3.6mm; --price: 4.6mm; --code: 2.2mm; --shop: 2mm;   --bar: 13mm;   --qr: 31mm; }
+.sk-100x50 { --pad: 3mm;   --name: 5mm;   --price: 6.6mm; --code: 3mm;   --shop: 2.6mm; --bar: 16mm;   --qr: 40mm; }
+
+.sk-text { display: flex; flex-direction: column; justify-content: space-between; gap: 0.6mm; flex: 1; min-width: 0; min-height: 0; }
+.sk-head { display: flex; flex-direction: column; gap: 0.3mm; min-width: 0; }
+.sk-shop { font-size: var(--shop); font-weight: 800; letter-spacing: 0.15mm; text-transform: uppercase; color: var(--sk); line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sk-name { font-size: var(--name); font-weight: 800; line-height: 1.15; letter-spacing: -0.03mm; color: #0b1220; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.sk-foot { display: flex; align-items: flex-end; justify-content: space-between; gap: 1.2mm; min-width: 0; }
+.sk-sku { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: var(--code); font-weight: 600; color: #475569; letter-spacing: 0.08mm; line-height: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sk-price-wrap { display: inline-flex; flex-direction: column; align-items: flex-end; margin-left: auto; flex-shrink: 0; line-height: 1; }
+.sk-mrp { font-size: calc(var(--code) * 0.8); font-weight: 800; letter-spacing: 0.15mm; color: #64748b; margin-bottom: 0.25mm; }
+.sk-price { font-size: var(--price); font-weight: 800; color: var(--sk); white-space: nowrap; font-variant-numeric: tabular-nums; letter-spacing: -0.05mm; line-height: 1; }
+.sk-price small { font-size: 0.6em; font-weight: 700; }
+.sk-taxnote { font-size: calc(var(--code) * 0.7); color: #64748b; margin-top: 0.25mm; white-space: nowrap; }
+.sk-style-tag .sk-price { background: var(--sk); color: #fff; padding: 0.45mm 1.3mm 0.55mm; border-radius: 1.1mm; }
+
+/* Barcode: name · barcode (fixed height) · code and price */
+.sk-code-barcode .sk-codebox { height: var(--bar); flex: none; display: flex; padding: 0 0.3mm; }
+.sk-bar { display: block; width: 100%; height: 100%; }
+
+/* QR: the code at the label's height on the left, the text column on the right */
+.sk-side { flex-direction: row; align-items: stretch; gap: 1.8mm; }
+.sk-side .sk-codebox { width: var(--qr); max-height: 100%; flex: none; display: flex; align-items: center; justify-content: center; }
+.sk-qr { display: block; width: 100%; height: auto; max-height: 100%; }
+.sk-side .sk-text { justify-content: space-between; }
+.sk-side .sk-name { -webkit-line-clamp: 3; }
+.sk-side .sk-foot { flex-direction: column; align-items: flex-start; gap: 0.5mm; }
+.sk-side .sk-price-wrap { margin-left: 0; align-items: flex-start; }
+.sk-code-qr:not(.sk-side) .sk-codebox { flex: 1; min-height: 0; }
+
+/* No code: the name and price fill the label */
+.sk-code-none .sk-name { font-size: calc(var(--name) * 1.25); -webkit-line-clamp: 3; }
+.sk-code-none .sk-price { font-size: calc(var(--price) * 1.3); }
+
+/* Smallest label: one-line name and no tax note beside the QR */
+.sk-38x25 .sk-name { -webkit-line-clamp: 2; }
+.sk-38x25 .sk-taxnote { display: none; }
+
+/* Panel: shop name box */
+.skp-text-input { width: 100%; box-sizing: border-box; height: 40px; padding: 0 12px; border: 1.5px solid #e2e8f0; border-radius: 10px; background: #fff; font: inherit; font-size: 0.86rem; color: #0f172a; outline: none; }
+.skp-text-input:focus { border-color: var(--bp, #2545d3); box-shadow: 0 0 0 3px color-mix(in srgb, var(--bp, #2545d3) 14%, transparent); }
+.skp-opt { text-transform: none; letter-spacing: 0; font-weight: 500; color: #94a3b8; }
+
+/* Phones and small tablets: panel above the preview */
+@media (max-width: 860px) {
+  .skp-body { flex-direction: column; }
+  .skp-panel { width: auto; overflow: visible; padding: 12px; }
+  .skp-preview { padding: 12px; overflow-x: auto; }
+  .skp-top { padding: 10px 12px; }
+  .skp-btn.ghost { padding: 0 12px; }
+  .sk-sheet { padding: 4mm; min-height: 0; }
+}
+@media (max-width: 420px) {
+  .skp-title p { display: none; }
+  .skp-btn.ghost span, .skp-btn.ghost { font-size: 0; gap: 0; width: 40px; padding: 0; justify-content: center; }
+  .skp-btn.ghost svg { width: 18px; height: 18px; }
+}
+@media print { .skp-top, .skp-panel { display: none; } .skp-preview { padding: 0; } .sk-sheet { box-shadow: none; padding: 0; } }
+
+/* Polish: the search box is one box (not the app's input style inside it) */
+.skp .skp-search input { height: 100%; padding: 0; border: 0 !important; border-radius: 0; background: transparent !important; box-shadow: none !important; min-height: 0; }
+/* Code switch: labels on one line */
+.skp-seg button { white-space: nowrap; padding: 0 6px; }
+
+/* One tidy block: content grouped and centred vertically with even spacing (no empty band in the middle) */
+.sk { justify-content: center; gap: 0.9mm; }
+.sk-text { justify-content: center; gap: 1.1mm; flex: 0 1 auto; }
+.sk-side .sk-text { flex: 1; justify-content: center; gap: 1.2mm; }
+.sk-side .sk-foot { gap: 0.6mm; }
+.sk-code-barcode .sk-text { gap: 1mm; }
+/* Barcode labels: the barcode takes the room a one-line name leaves (up to 1.6 × its height), so no white bands */
+.sk-code-barcode { justify-content: space-between; }
+.sk-code-barcode .sk-text { flex: 1 1 auto; justify-content: space-between; }
+.sk-code-barcode .sk-codebox { flex: 1 1 auto; height: auto; min-height: var(--bar); max-height: calc(var(--bar) * 1.6); }
+/* The name wraps in full (lines set per layout, type fitted in StickerPrintPage.tsx) */
+.sk-name, .sk-side .sk-name, .sk-code-none .sk-name, .sk-38x25 .sk-name { word-break: normal; overflow-wrap: anywhere; hyphens: auto; }
