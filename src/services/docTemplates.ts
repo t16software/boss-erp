@@ -19,6 +19,8 @@ export type LayoutStyle  = 'modern' | 'classic'
 export type FontFamily   = 'system' | 'serif' | 'mono'
 export type FontSize     = 'small' | 'normal' | 'large' | 'xlarge'
 export type LetterFormat = 'plain' | 'formal' | 'memo' | 'certificate'
+/** Letter Pad design: the standard letterhead, or BOSS (colour stripe, contact chips, dark footer band) */
+export type LetterDesign = 'standard' | 'boss'
 
 export type TemplateConfig = {
   // From the organisation profile / branding (read-only in the template editor)
@@ -34,6 +36,7 @@ export type TemplateConfig = {
   showWatermark: boolean; watermarkText: string
   termsText: string; footerNote: string
   letterFormat: LetterFormat; letterRefNo: string; showLetterDate: boolean; showToBlock: boolean; showSubjectLine: boolean
+  letterDesign: LetterDesign; showVerifyQr: boolean
   // Payslip (Payroll extension) — rendered on the server: lib/hr/payslipDoc.ts
   showAttendance: boolean; showEmployerContrib: boolean; showYtd: boolean; showTaxNote: boolean; showEmpBank: boolean
 }
@@ -48,6 +51,7 @@ export const TEMPLATE_DEFAULTS: TemplateConfig = {
   termsText: 'Payment due within the agreed credit period. Goods once sold will not be taken back.',
   footerNote: 'Thank you for your business!',
   letterFormat: 'plain', letterRefNo: '', showLetterDate: true, showToBlock: true, showSubjectLine: true,
+  letterDesign: 'standard', showVerifyQr: true,
   showAttendance: true, showEmployerContrib: true, showYtd: true, showTaxNote: false, showEmpBank: true,
 }
 
@@ -165,6 +169,7 @@ export function mergeTemplate(type: TemplateType, saved: SavedTemplates, company
     ...company, logoUrl: base.logoUrl ?? '',
   }
   if (cfg.layoutStyle !== 'classic') cfg.layoutStyle = 'modern'   // older templates had more styles
+  if (cfg.letterDesign !== 'boss') cfg.letterDesign = 'standard'
   return cfg
 }
 

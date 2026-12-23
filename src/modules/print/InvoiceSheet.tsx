@@ -14,6 +14,8 @@ import { documentHtml } from '../../services/mailDoc'
 import { useFitPage } from '../../services/fitPage'
 import './QuickInvoicePage.css'
 import { Watermark } from '../shared/DocTemplateParts'
+import { VerifyBlock } from '../shared/VerifyBlock'
+import { VERIFIABLE } from '../../services/verifyLink'
 import { usePageAccess, DOC_PAGE } from '../../services/rolePermissions'
 
 export type InvoiceStyle = 'modern' | 'classic'
@@ -25,6 +27,8 @@ export type InvoiceBranding = {
   sealUrl: string; signatureUrl: string; signatureLabel: string
   bank: string; terms: string
   watermark: string
+  /** Templates → "Show verify QR": a QR to the public verify page beside the signatures */
+  showVerifyQr: boolean
   /** Brand kit typeface (CSS font stack) and text size multiplier */
   font?: string; fontScale?: number
 }
@@ -48,6 +52,7 @@ export function brandingFromTemplate(cfg: TemplateConfig): InvoiceBranding {
     bank: cfg.showBankDetails ? cfg.bankDetails.trim() : '',
     terms: cfg.termsText,
     watermark: cfg.showWatermark ? cfg.watermarkText.trim() : '',
+    showVerifyQr: cfg.showVerifyQr !== false,
     font: FONT_STACK[cfg.fontFamily] ?? FONT_STACK.system, fontScale: fontScale(cfg.fontSize),
   }
 }
@@ -152,10 +157,13 @@ export type InvoiceSheetData = {
   notes?: string
   signNote: string                    // left signature box caption
   signLabel: string                   // left signature box label
+  /** The document behind the sheet, for the verify QR (/verify/<org>?doc=&type=) — none on previews */
+  verify?: { docNo: string; type: string }
 }
 
 export function InvoiceSheet({ data, branding }: { data: InvoiceSheetData; branding: InvoiceBranding }) {
   const { company } = branding
+  const verifyOn = branding.showVerifyQr && !!data.verify?.docNo
   const [party, setParty] = useState<PartyRow | null>(null)
   const [hsnByName, setHsnByName] = useState<Map<string, string>>(new Map())
 
@@ -321,12 +329,13 @@ export function InvoiceSheet({ data, branding }: { data: InvoiceSheetData; brand
           <div style={{ whiteSpace: 'pre-line', color: 'var(--qi-soft)' }}>{terms}</div>
         </section>
 
-        <section className="qi-sign">
+        <section className={`qi-sign${verifyOn ? ' has-verify' : ''}`}>
           <div>
             <div className="qi-sign-for qi-sign-note">{data.signNote}</div>
             <div className="qi-sign-space"/>
             <div className="qi-sign-label">{data.signLabel}</div>
           </div>
+          {verifyOn && <div className="qi-sign-verify"><VerifyBlock docNo={data.verify!.docNo} docType={data.verify!.type} color="var(--qi-primary)"/></div>}
           <div className="r">
             <div className="qi-sign-for">For <b>{(company.name || 'Your Company').toUpperCase()}</b></div>
             <div className="qi-sign-space qi-sign-art">
@@ -375,6 +384,8 @@ export function InvoiceSheetViewer({ data, onClose, toolbarTitle, kind = 'sales'
     document.title = prev
   }
   const vars = sheetVars(branding)
+  // A saved document (it has a type and a number) carries the verify QR
+  const sheetData = useMemo(() => (docType && VERIFIABLE.has(docType) && number && !data.verify ? { ...data, verify: { docNo: number, type: docType } } : data), [data, docType, number])
   return (
     <div className="qi qi-viewer" style={vars}>
       <header className="qi-toolbar">
@@ -389,7 +400,7 @@ export function InvoiceSheetViewer({ data, onClose, toolbarTitle, kind = 'sales'
         </div>
       </header>
       <main className="qi-desk" ref={deskRef}>
-        {branding ? <InvoiceSheet data={data} branding={branding}/> : <div className="qi-sheet" aria-busy="true"/>}
+        {branding ? <InvoiceSheet data={sheetData} branding={branding}/> : <div className="qi-sheet" aria-busy="true"/>}
       </main>
       {emailing && branding && (
         <EmailDocumentDialog
@@ -405,7 +416,7 @@ export function InvoiceSheetViewer({ data, onClose, toolbarTitle, kind = 'sales'
         />
       )}
       {branding && createPortal(
-        <div className="qi qi-print-copy" style={vars}><InvoiceSheet data={data} branding={branding}/></div>,
+        <div className="qi qi-print-copy" style={vars}><InvoiceSheet data={sheetData} branding={branding}/></div>,
         document.body,
       )}
     </div>

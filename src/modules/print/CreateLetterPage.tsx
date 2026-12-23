@@ -16,10 +16,12 @@ import EmailDocumentDialog from '../shared/EmailDocumentDialog'
 import { documentHtml } from '../../services/mailDoc'
 import './CreateLetterPage.css'
 import { Watermark } from '../shared/DocTemplateParts'
+import { BossStripe, BossTagline, BossContact, BossWatermark, BossMeta, BossTo, BossSubject, BossSign, BossFooter } from './BossLetterParts'
+import { verifyQr, verifyPageUrl, verifyShortUrl, useVerifyCode } from '../../services/verifyLink'
 
 type Company = {
   name: string; address: string; phone: string; email: string; gstNo: string; tagline: string
-  logoUrl?: string; logoText?: string; primary: string
+  logoUrl?: string; logoText?: string; primary: string; website?: string
 }
 
 type LetterData = {
@@ -103,7 +105,7 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
 
 /** Letterhead company block and seal from the Letter Pad design */
 const padCompany = (tpl: TemplateConfig): Company => ({
-  name: tpl.companyName, address: tpl.address, phone: tpl.phone, email: tpl.email, gstNo: tpl.gstNumber, tagline: tpl.tagline,
+  name: tpl.companyName, address: tpl.address, phone: tpl.phone, email: tpl.email, gstNo: tpl.gstNumber, tagline: tpl.tagline, website: tpl.website,
   logoUrl: tpl.showLogo ? tpl.logoUrl || undefined : undefined, primary: tpl.primaryColor,
 })
 const padSeal = (tpl: TemplateConfig) => ({ sealUrl: tpl.showStamp ? tpl.stampUrl : '', signatureUrl: tpl.showSignature ? tpl.signatureUrl : '' })
@@ -150,6 +152,8 @@ export default function CreateLetterPage() {
   const [letters, setLetters]     = useState<SavedLetter[] | null>(null)
   const [listQuery, setListQuery] = useState('')
   const [nextRef, setNextRef]     = useState('')
+  // Organisation code for the "Verify with us" QR (BOSS design): /verify/<code>?doc=<ref no>
+  const orgCode = useVerifyCode()
 
   useEffect(() => {
     const get = <T,>(url: string) => api.get<T>(url).catch(() => null)
@@ -355,7 +359,14 @@ export default function CreateLetterPage() {
   ].filter((x): x is string => !!x)
   const initials = (company.logoText || company.name || 'CO').slice(0, 2).toUpperCase()
   const sealArt = showSeal && (seal.sealUrl || seal.signatureUrl)
-  const signBlock = (
+  // BOSS design (Templates → Letter Pad → Design); memos and certificates keep their own body layout
+  const boss = pad?.letterDesign === 'boss'
+  const verifyUrl = boss && pad?.showVerifyQr && orgCode ? verifyPageUrl(orgCode, d.refNo ? fill(d.refNo) : '', 'letter') : ''
+  const qrUrl = useMemo(() => (verifyUrl ? verifyQr(verifyUrl) : ''), [verifyUrl])
+  const signBlock = boss && !isCert ? (
+    <BossSign closing={fill(d.closing)} company={company.name} signatoryName={d.signatoryName} signatoryTitle={d.signatoryTitle}
+      signatureUrl={sealArt ? seal.signatureUrl : ''} sealUrl={sealArt ? seal.sealUrl : ''} qrUrl={qrUrl} verifyText={verifyShortUrl(verifyUrl)}/>
+  ) : (
     <div className="lt-sign">
       {!isCert && <div className="lt-closing">{fill(d.closing)}</div>}
       <div className="lt-sign-art">
@@ -509,19 +520,23 @@ export default function CreateLetterPage() {
 
         {/* ── A4 sheet ───────────────────────────────────────────────────── */}
         <main className="lt-desk">
-          <article className={`lt-sheet is-${d.format}`} aria-label="Letter preview">
+          <article className={`lt-sheet is-${d.format}${boss ? ' is-boss' : ''}`} aria-label="Letter preview">
+            {boss && <BossStripe/>}
+            {boss && <BossWatermark logoUrl={company.logoUrl}/>}
             {/* Letterhead */}
             <header className="lt-head">
               {pad?.showLogo === false ? null : company.logoUrl ? <img className="lt-logo-img" src={company.logoUrl} alt={company.name}/> : <span className="lt-logo">{initials}</span>}
               <div className="lt-head-text">
                 <h1>{company.name || 'Your Company'}</h1>
-                {company.tagline && <p className="lt-tagline">{company.tagline}</p>}
+                {company.tagline && (boss ? <BossTagline text={company.tagline}/> : <p className="lt-tagline">{company.tagline}</p>)}
               </div>
-              <div className="lt-head-contact">
-                {company.address && <span>{company.address}</span>}
-                {company.phone && <span>Ph: {company.phone}</span>}
-                {company.email && <span>{company.email}</span>}
-              </div>
+              {boss ? <BossContact phone={company.phone} email={company.email} website={company.website}/> : (
+                <div className="lt-head-contact">
+                  {company.address && <span>{company.address}</span>}
+                  {company.phone && <span>Ph: {company.phone}</span>}
+                  {company.email && <span>{company.email}</span>}
+                </div>
+              )}
             </header>
 
             <div className="lt-content">
@@ -550,6 +565,19 @@ export default function CreateLetterPage() {
                         </tbody>
                       </table>
                     </>
+                  ) : boss ? (
+                    <>
+                      <BossMeta refNo={d.refNo && fill(d.refNo)} date={pad?.showLetterDate !== false && longDate(d.date)}/>
+                      {pad?.showToBlock !== false && (d.toName || d.toDesignation || d.toAddress) && (
+                        <BossTo>
+                          {d.toName && <b>{d.toName}</b>}
+                          {d.toDesignation && <span>{d.toDesignation}</span>}
+                          {d.toAddress && <span className="lt-pre">{d.toAddress}</span>}
+                        </BossTo>
+                      )}
+                      {pad?.showSubjectLine !== false && d.subject && <BossSubject text={fill(d.subject)}/>}
+                      {d.salutation && <div className="lt-salutation">{fill(d.salutation)}</div>}
+                    </>
                   ) : (
                     <>
                       <div className="lt-meta">
@@ -577,10 +605,12 @@ export default function CreateLetterPage() {
             </div>
 
             {pad?.showWatermark && <Watermark text={pad.watermarkText} color="var(--lt-primary)"/>}
-            <footer className="lt-foot">
-              {pad?.footerNote && <div className="lt-foot-note">{pad.footerNote}</div>}
-              {[company.name, company.gstNo && `GSTIN: ${company.gstNo}`, company.phone, company.email].filter(Boolean).join('  ·  ')}
-            </footer>
+            {boss ? <BossFooter address={company.address} gstNo={company.gstNo} note={pad?.footerNote} website={company.website}/> : (
+              <footer className="lt-foot">
+                {pad?.footerNote && <div className="lt-foot-note">{pad.footerNote}</div>}
+                {[company.name, company.gstNo && `GSTIN: ${company.gstNo}`, company.phone, company.email].filter(Boolean).join('  ·  ')}
+              </footer>
+            )}
           </article>
         </main>
       </div>

@@ -479,3 +479,7 @@ select.qi-field { cursor: pointer; appearance: none; -webkit-appearance: none; }
 /* Sheet embedded in another page (Templates editor / card previews) */
 .qi.qi-embed { min-height: 0; display: block; background: transparent; }
 .qi-embed .qi-sheet { margin: 0; box-shadow: none; }
+
+/* Verify QR (Templates → "Show verify QR") between the two signature boxes */
+.qi-sign.has-verify { grid-template-columns: 1fr auto 1fr; }
+.qi-sign > .qi-sign-verify { justify-content: center; align-items: center; padding: 1.5mm 3mm; }

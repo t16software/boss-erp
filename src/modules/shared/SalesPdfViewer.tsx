@@ -19,6 +19,8 @@ import { documentHtml } from '../../services/mailDoc'
 import JsBarcode from 'jsbarcode'
 import { useDocTemplate, FONT_STACK } from '../../services/docTemplates'
 import { DocLetterhead, DocClosing, DocFooter, DocWatermark } from './DocTemplateParts'
+import { VerifyBlock } from './VerifyBlock'
+import { VERIFIABLE } from '../../services/verifyLink'
 import { InvoiceSheetViewer, fmtDate as sheetDate, type InvoiceSheetData } from '../print/InvoiceSheet'
 import BranchTag from './BranchTag'
 
@@ -653,6 +655,9 @@ export default function SalesPdfViewer({ doc, onClose, autoEmail, onEmailed }: P
               showBank={priced && doc.type !== 'credit-note'}
               showTerms={priced}
             />
+            {tpl.showVerifyQr !== false && VERIFIABLE.has(doc.type) && doc.docNo && (
+              <div style={{ marginTop: '1rem' }}><VerifyBlock docNo={doc.docNo} docType={doc.type} color={tpl.primaryColor} align="left"/></div>
+            )}
             <DocFooter cfg={tpl} />
           </div>
         </div>

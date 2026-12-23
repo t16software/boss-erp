@@ -62,6 +62,7 @@ const CrmPage          = React.lazy(() => import('./modules/crm/CrmPage'))
 const HrmPage          = React.lazy(() => import('./modules/hrm/HrmPage'))
 const VehiclePage      = React.lazy(() => import('./modules/vehicle/VehiclePage'))
 const DriverTrackPage  = React.lazy(() => import('./modules/vehicle/DriverTrackPage'))
+const VerifyDocumentPage = React.lazy(() => import('./modules/verify/VerifyDocumentPage'))
 const TravelPage       = React.lazy(() => import('./modules/travel/TravelPage'))
 const EcommercePage    = React.lazy(() => import('./modules/ecommerce/EcommercePage'))
 const ChatbotPage      = React.lazy(() => import('./modules/chatbot/ChatbotPage'))
@@ -308,6 +309,16 @@ function App() {
     return (
       <React.Suspense fallback={<div style={{ padding: 24, color: '#64748b' }}>Loading…</div>}>
         <DriverTrackPage trackKey={trackMatch[1]}/>
+      </React.Suspense>
+    )
+  }
+
+  // Public document verification (QR on letters) — anyone, no sign-in
+  const verifyMatch = location.pathname.match(/^\/verify\/([A-Za-z0-9_-]{2,30})\/?$/)
+  if (verifyMatch) {
+    return (
+      <React.Suspense fallback={<div style={{ padding: 24, color: '#64748b' }}>Loading…</div>}>
+        <VerifyDocumentPage orgCode={verifyMatch[1]}/>
       </React.Suspense>
     )
   }

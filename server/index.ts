@@ -72,6 +72,7 @@ import onboardRouter      from './routes/onboard.js'
 import activityLogsRouter from './routes/activity-logs.js'
 import billingRouter      from './routes/billing.js'
 import { publicLeadsRouter } from './routes/crmCapture.js'
+import { docVerifyRouter } from './routes/docVerify.js'
 import errorsRouter from './routes/errors.js'
 import { recordError, requestInfo, describe } from './lib/errorLog.js'
 import { BASE_DOMAIN } from './lib/subdomain.js'
@@ -167,6 +168,7 @@ app.use('/api/public/leads',  publicLeadsRouter)
 app.use('/api/public/ecom',   ecomWebhookRouter)  // store webhooks (token + signature)
 app.use('/api/public/ai',     aiPublicRouter)     // AI chat widget
 app.use('/api/public/whatsapp', waWebhookRouter)  // WhatsApp Cloud API webhook (token + signature)
+app.use('/api/public/verify', docVerifyRouter)    // document verification page (/verify/<org code>)
 app.use('/api/errors',        errorsRouter)
 app.use('/api/onboard',       onboardRouter)
 app.use('/api/auth',          authRouter)

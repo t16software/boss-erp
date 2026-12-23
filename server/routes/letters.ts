@@ -4,7 +4,7 @@
  * Deleting is for Admins, or the person who wrote the letter.
  */
 import { Router } from 'express'
-import pool from '../db.js'
+import pool, { masterPool } from '../db.js'
 import { authenticate } from '../middleware/auth.js'
 import { toCamel } from '../lib/transform.js'
 import { RuleError } from '../lib/sales-rules.js'
@@ -66,6 +66,26 @@ router.get('/', async (req, res) => {
         `SELECT ${LIST_COLS} FROM letters WHERE tenant_id = $1
          ORDER BY letter_date DESC NULLS LAST, id DESC LIMIT 500`, [req.user!.tenantId])
   res.json(rows.map(toCamel))
+})
+
+/**
+ * Who verified the organisation's documents on the public /verify page (newest first).
+ * ?docType=letter|invoice|delivery|… and ?docId= narrow it to one document (letterId= still works).
+ */
+router.get('/verifications', async (req, res) => {
+  const id = Number(req.query.docId ?? req.query.letterId)
+  const type = req.query.letterId ? 'letter' : str(req.query.docType, 20)
+  const { rows } = await pool.query(
+    `SELECT id, doc_type, doc_id, doc_no, verifier_name, verifier_email, verifier_phone, purpose, verified_at, created_at
+       FROM document_verifications WHERE tenant_id = $1 AND ($2 = '' OR doc_type = $2) AND ($3::int IS NULL OR doc_id = $3)
+      ORDER BY created_at DESC LIMIT 500`, [req.user!.tenantId, type, Number.isInteger(id) && id > 0 ? id : null])
+  res.json(rows.map(toCamel))
+})
+
+/** The organisation's code for its public verify link: /verify/<code>?doc=<ref no> */
+router.get('/verify-code', async (req, res) => {
+  const { rows: [t] } = await masterPool.query('SELECT code FROM tenants WHERE id = $1', [req.user!.tenantId])
+  res.json({ code: t?.code ?? '' })
 })
 
 router.get('/:id', async (req, res) => {

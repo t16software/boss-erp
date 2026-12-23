@@ -8,7 +8,7 @@ import {
 /* ─── Types ─────────────────────────────────────────────────────────────────── */
 import {
   BRAND_FIELDS, FONT_STACK, FONT_SCALE, fontScale, loadTemplateData, templateFor, splitDesign, clearTemplateCache, peekTemplateData, peekTemplate, appPrimary,
-  type TemplateType, type LayoutStyle, type FontFamily, type FontSize, type LetterFormat, type TemplateConfig,
+  type TemplateType, type LayoutStyle, type FontFamily, type FontSize, type LetterFormat, type LetterDesign, type TemplateConfig,
 } from '../../services/docTemplates'
 import { api, getToken } from '../../services/api'
 import { listBankAccounts } from '../../services/bankAccounts'
@@ -17,6 +17,8 @@ const API_BASE = import.meta.env.VITE_API_BASE_URL ?? '/api'
 import { InvoiceSheet, brandingFromTemplate, sheetVars, clearInvoiceBranding, type InvoiceSheetData, type BrandingKind } from '../print/InvoiceSheet'
 import '../print/CreateLetterPage.css'
 import { Watermark } from '../shared/DocTemplateParts'
+import { BossStripe, BossTagline, BossContact, BossWatermark, BossMeta, BossTo, BossSubject, BossSign, BossFooter } from '../print/BossLetterParts'
+import { verifyQr, verifyPageUrl, verifyShortUrl, useVerifyCode } from '../../services/verifyLink'
 
 
 type Props = {
@@ -54,6 +56,7 @@ const SAMPLE_INVOICE: InvoiceSheetData = {
   ],
   treatment: 'inter',
   signNote: 'Received the above goods in good condition', signLabel: 'Customer Seal & Signature',
+  verify: { docNo: 'INV-0001', type: 'invoice' },
 }
 const SAMPLE_PO: InvoiceSheetData = {
   title: 'Purchase Order', noun: 'purchase order', offline: true, wordsLabel: 'Order Value (in words)',
@@ -66,6 +69,7 @@ const SAMPLE_PO: InvoiceSheetData = {
   ],
   treatment: 'intra',
   signNote: 'We accept this order and its terms', signLabel: 'Supplier Seal & Signature',
+  verify: { docNo: 'PO-0001', type: 'purchase-order' },
 }
 
 function InvoicePreview({ cfg, kind }: { cfg: TemplateConfig; kind: BrandingKind }) {
@@ -82,7 +86,16 @@ function LetterPreview({ cfg }: { cfg: TemplateConfig }) {
   const initials = (cfg.companyName || 'Co').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase()
   const fmt = cfg.letterFormat
   const today = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
-  const sign = (
+  const boss = cfg.letterDesign === 'boss'
+  // Sample: the organisation's verify page for a letter numbered LTR-0001
+  const orgCode = useVerifyCode(boss)
+  const verifyUrl = boss && cfg.showVerifyQr && orgCode ? verifyPageUrl(orgCode, 'LTR-0001') : ''
+  const qrUrl = useMemo(() => (verifyUrl ? verifyQr(verifyUrl) : ''), [verifyUrl])
+  const logo = cfg.showLogo ? cfg.logoUrl : ''
+  const sign = boss && fmt !== 'certificate' ? (
+    <BossSign closing="Warm regards," company={cfg.companyName || 'Your Company'} signatoryName="" signatoryTitle={cfg.signatureLabel}
+      signatureUrl={cfg.showSignature ? cfg.signatureUrl : ''} sealUrl={cfg.showStamp ? cfg.stampUrl : ''} qrUrl={qrUrl} verifyText={verifyShortUrl(verifyUrl)}/>
+  ) : (
     <div className="lt-sign">
       {fmt !== 'certificate' && <div className="lt-closing">Yours faithfully,</div>}
       <div className="lt-sign-art">
@@ -95,18 +108,22 @@ function LetterPreview({ cfg }: { cfg: TemplateConfig }) {
   )
   return (
     <div className="lt lt-embed" style={{ '--lt-primary': cfg.primaryColor, '--lt-font': FONT_STACK[cfg.fontFamily], '--lt-fs': String(fontScale(cfg.fontSize)) } as React.CSSProperties}>
-      <article className={`lt-sheet is-${fmt}`}>
+      <article className={`lt-sheet is-${fmt}${boss ? ' is-boss' : ''}`}>
+        {boss && <BossStripe/>}
+        {boss && <BossWatermark logoUrl={logo}/>}
         <header className="lt-head">
           {!cfg.showLogo ? <span/> : cfg.logoUrl ? <img className="lt-logo-img" src={cfg.logoUrl} alt=""/> : <span className="lt-logo">{initials}</span>}
           <div className="lt-head-text">
             <h1>{cfg.companyName || 'Your Company'}</h1>
-            {cfg.tagline && <p className="lt-tagline">{cfg.tagline}</p>}
+            {cfg.tagline && (boss ? <BossTagline text={cfg.tagline}/> : <p className="lt-tagline">{cfg.tagline}</p>)}
           </div>
-          <div className="lt-head-contact">
-            {cfg.address && <span>{cfg.address}</span>}
-            {cfg.phone && <span>Ph: {cfg.phone}</span>}
-            {cfg.email && <span>{cfg.email}</span>}
-          </div>
+          {boss ? <BossContact phone={cfg.phone} email={cfg.email} website={cfg.website}/> : (
+            <div className="lt-head-contact">
+              {cfg.address && <span>{cfg.address}</span>}
+              {cfg.phone && <span>Ph: {cfg.phone}</span>}
+              {cfg.email && <span>{cfg.email}</span>}
+            </div>
+          )}
         </header>
         <div className="lt-content">
           {fmt === 'certificate' ? (
@@ -128,6 +145,13 @@ function LetterPreview({ cfg }: { cfg: TemplateConfig }) {
                     <tr><th>From</th><td>{cfg.companyName || 'Management'}</td><th>Ref</th><td>{cfg.letterRefNo || '—'}</td></tr>
                     <tr><th>Subject</th><td colSpan={3}><b>Subject of the memo</b></td></tr>
                   </tbody></table>
+                </>
+              ) : boss ? (
+                <>
+                  <BossMeta refNo={cfg.letterRefNo} date={cfg.showLetterDate && today}/>
+                  {cfg.showToBlock && <BossTo><b>The Manager</b><span>Recipient Company Pvt Ltd</span><span>City, State – PIN</span></BossTo>}
+                  {cfg.showSubjectLine && <BossSubject text="Subject of the letter"/>}
+                  <div className="lt-salutation">Dear Sir/Madam,</div>
                 </>
               ) : (
                 <>
@@ -154,10 +178,12 @@ function LetterPreview({ cfg }: { cfg: TemplateConfig }) {
           )}
         </div>
         {cfg.showWatermark && <Watermark text={cfg.watermarkText} color="var(--lt-primary)"/>}
-        <footer className="lt-foot">
-          {cfg.footerNote && <div className="lt-foot-note">{cfg.footerNote}</div>}
-          {[cfg.companyName, cfg.gstNumber && `GSTIN: ${cfg.gstNumber}`, cfg.phone, cfg.email].filter(Boolean).join('  ·  ')}
-        </footer>
+        {boss ? <BossFooter address={cfg.address} gstNo={cfg.gstNumber} note={cfg.footerNote} website={cfg.website}/> : (
+          <footer className="lt-foot">
+            {cfg.footerNote && <div className="lt-foot-note">{cfg.footerNote}</div>}
+            {[cfg.companyName, cfg.gstNumber && `GSTIN: ${cfg.gstNumber}`, cfg.phone, cfg.email].filter(Boolean).join('  ·  ')}
+          </footer>
+        )}
       </article>
     </div>
   )
@@ -278,7 +304,7 @@ function EditorSidebar({ cfg, update, type, canWrite }: {
   type: TemplateType
   canWrite: boolean
 }) {
-  const toggle = (key: 'showLogo' | 'showStamp' | 'showSignature' | 'showBankDetails' | 'showWatermark' | 'showLetterDate' | 'showToBlock' | 'showSubjectLine'
+  const toggle = (key: 'showLogo' | 'showStamp' | 'showSignature' | 'showBankDetails' | 'showWatermark' | 'showLetterDate' | 'showToBlock' | 'showSubjectLine' | 'showVerifyQr'
     | 'showAttendance' | 'showEmployerContrib' | 'showYtd' | 'showTaxNote' | 'showEmpBank', label: string, note?: string) => (
     <label className="tpl-toggle">
       <input type="checkbox" checked={cfg[key]} onChange={e => update(key, e.target.checked)} disabled={!canWrite}/>
@@ -383,6 +409,7 @@ function EditorSidebar({ cfg, update, type, canWrite }: {
         {toggle('showSignature', 'Show signature', cfg.signatureUrl ? undefined : 'Upload a signature in the Brand Kit')}
         {type === 'sales' && toggle('showBankDetails', 'Show bank details', cfg.bankDetails.trim() ? undefined : 'Add a bank account in Settings → Finance')}
         {toggle('showWatermark', 'Show watermark')}
+        {type !== 'letterpad' && toggle('showVerifyQr', 'Show verify QR', 'Anyone can check the document is genuine at your verify page')}
         {cfg.showWatermark && (
           <label className="tpl-field" style={{ marginTop: 4 }}>Watermark text
             <input value={cfg.watermarkText} onChange={e => update('watermarkText', e.target.value.toUpperCase())} placeholder="ORIGINAL" maxLength={20} disabled={!canWrite}/>
@@ -399,6 +426,24 @@ function EditorSidebar({ cfg, update, type, canWrite }: {
           </label>
         )}
       </Section>}
+
+      {type === 'letterpad' && (
+        <Section title="Letter Design" icon={<Palette size={13}/>}>
+          <div className="tpl-header-grid">
+            {([
+              { key: 'standard', label: 'Standard', desc: 'Classic letterhead with a colour rule' },
+              { key: 'boss',     label: 'BOSS',     desc: 'Colour stripe, contact chips, dark footer' },
+            ] as { key: LetterDesign; label: string; desc: string }[]).map(f => (
+              <button key={f.key} type="button" className={`tpl-header-opt${cfg.letterDesign === f.key ? ' active' : ''}`} onClick={() => update('letterDesign', f.key)} disabled={!canWrite}>
+                <span className="tpl-header-opt-label">{f.label}</span>
+                <span className="tpl-header-opt-desc">{f.desc}</span>
+              </button>
+            ))}
+          </div>
+          {cfg.letterDesign === 'boss' && toggle('showVerifyQr', 'Show "Verify with us" QR', 'Opens the verify page with the letter number filled in')}
+          {cfg.letterDesign === 'boss' && <p className="tpl-hint">The footer shows the company address, GSTIN, website and the footer note.</p>}
+        </Section>
+      )}
 
       {type === 'letterpad' && (
         <Section title="Letter Format" icon={<FileText size={13}/>}>
@@ -645,6 +690,14 @@ export function TemplateEditorStandalone() {
 
             <div className="tpl-toolbar-divider"/>
 
+            {type === 'letterpad' && (
+              <div className="tpl-style-group">
+                <span className="tpl-style-label">Design:</span>
+                {([['standard', 'Standard'], ['boss', 'BOSS']] as [LetterDesign, string][]).map(([s, label]) => (
+                  <button key={s} className={`tpl-style-btn${cfg.letterDesign === s ? ' active' : ''}`} onClick={() => update('letterDesign', s)}>{label}</button>
+                ))}
+              </div>
+            )}
             {type !== 'letterpad' && (
               <div className="tpl-style-group">
                 <span className="tpl-style-label">Style:</span>
@@ -685,7 +738,7 @@ export function TemplateEditorStandalone() {
           <div className="tpl-canvas-inner">
             <div className="tpl-paper-label">
               {typeLabel} — Live Preview
-              <span className="tpl-paper-badge">{type === 'letterpad' ? cfg.letterFormat : cfg.layoutStyle}</span>
+              <span className="tpl-paper-badge">{type === 'letterpad' ? `${cfg.letterDesign === 'boss' ? 'BOSS · ' : ''}${cfg.letterFormat}` : cfg.layoutStyle}</span>
             </div>
             <div style={{ transformOrigin: 'top center', transform: `scale(${zoom / 100})`, marginBottom: `${(zoom / 100 - 1) * 1123}px` }}>
               <div className="tpl-paper">
