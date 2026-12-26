@@ -1,8 +1,7 @@
 import { useState, useMemo, useEffect, useRef } from 'react'
 import {
   Plus, Search, Pencil, Trash2, ChevronLeft, ChevronRight, ChevronDown,
-  X, Maximize2, Minimize2, ArrowLeft, Printer, Clock, CalendarDays,
-} from 'lucide-react'
+  X, Maximize2, Minimize2, ArrowLeft, Printer, Clock, CalendarDays, RotateCcw } from 'lucide-react'
 import { statusOptions, formStatusOptions, isLocked, canDelete, lockedReason } from './salesFlow'
 import { SalesTable, SalesRow, DocCell, DateCell, TextCell, ItemsCell, AmountCell, StatusCell, ActionsCell, RowAction, EmptyRow, TotalsRow } from './SalesTable'
 import { branchOf } from '../shared/BranchTag'
@@ -375,6 +374,16 @@ export default function CreditNoteTab({ customers, branches, products, tenantId,
     } catch (e: unknown) { onError(e instanceof Error ? e.message : String(e)) }
   }
 
+  /** Restore a deleted document (Show Deleted): it is back in the list; the server and this log record the restore */
+  const handleRestore = async (d: { id: number; docNo: string }) => {
+    try {
+      await api.patch(`/sales-flow/credit-notes/${d.id}/restore`, {})
+      setDocs(prev => prev.filter(x => x.id !== d.id))
+      onSuccess(`${d.docNo} restored`)
+      void logActivity({ tenantId, docType: 'credit-note', docId: d.id, docNo: d.docNo, action: 'restored' })
+    } catch (e: unknown) { onError(e instanceof Error ? e.message : String(e)) }
+  }
+
 
   const handleStatusChange = async (d: CNDoc, status: CNStatus) => {
     try {
@@ -520,7 +529,10 @@ export default function CreditNoteTab({ customers, branches, products, tenantId,
                 {canWrite && (
                   <ActionsCell>
                     {isDeleted ? (
-                      <span title="Deleted documents cannot be restored" style={{ fontSize: '0.72rem', fontWeight: 600, color: '#94a3b8' }}>Deleted</span>
+                      <>
+                        <RowAction icon={<RotateCcw size={13}/>} label="Restore" tone="accent" onClick={() => void handleRestore(d)}/>
+                        <RowAction icon={<Clock size={13}/>} label="Activity log" tone="log" onClick={() => setLogDoc(d)}/>
+                      </>
                     ) : (
                       <>
                         {!isLocked('creditNote', d.status) && <RowAction icon={<Pencil size={13}/>} label="Edit" tone="primary" onClick={() => openEdit(d)}/>}

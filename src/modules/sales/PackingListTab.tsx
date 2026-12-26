@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect } from 'react'
-import { Plus, Search, Pencil, Trash2, ChevronLeft, ChevronRight, X, Package, Truck, Maximize2, Minimize2, ArrowLeft, FileText, Printer, Clock, CalendarDays } from 'lucide-react'
+import { Plus, Search, Pencil, Trash2, ChevronLeft, ChevronRight, X, Package, Truck, Maximize2, Minimize2, ArrowLeft, FileText, Printer, Clock, CalendarDays, RotateCcw } from 'lucide-react'
 import { statusOptions, formStatusOptions, isLocked, canDelete, lockedReason } from './salesFlow'
 import { SalesTable, SalesRow, DocCell, DateCell, TextCell, ItemsCell, NumCell, StatusCell, ActionsCell, RowAction, EmptyRow } from './SalesTable'
 import { branchOf } from '../shared/BranchTag'
@@ -336,6 +336,16 @@ export default function PackingListTab({ customers, branches, products, location
     }
   }
 
+  /** Restore a deleted document (Show Deleted): it is back in the list; the server and this log record the restore */
+  const handleRestore = async (l: { id: number; plNo: string }) => {
+    try {
+      await api.patch(`/sales-flow/packing-lists/${l.id}/restore`, {})
+      setLists(prev => prev.filter(x => x.id !== l.id))
+      onSuccess(`${l.plNo} restored`)
+      void logActivity({ tenantId, docType: 'packing-list', docId: l.id, docNo: l.plNo, action: 'restored' })
+    } catch (e: unknown) { onError(e instanceof Error ? e.message : String(e)) }
+  }
+
 
   const handleStatus = async (l: PLDoc, status: PLStatus) => {
     try {
@@ -448,7 +458,10 @@ export default function PackingListTab({ customers, branches, products, location
                 {canWrite && (
                   <ActionsCell>
                     {isDeleted ? (
-                      <span title="Deleted documents cannot be restored" style={{ fontSize: '0.72rem', fontWeight: 600, color: '#94a3b8' }}>Deleted</span>
+                      <>
+                        <RowAction icon={<RotateCcw size={13}/>} label="Restore" tone="accent" onClick={() => void handleRestore(l)}/>
+                        <RowAction icon={<Clock size={13}/>} label="Activity log" tone="log" onClick={() => setLogDoc(l)}/>
+                      </>
                     ) : (
                       <>
                         {l.status !== 'Cancelled' && <RowAction icon={<Truck size={13}/>} label="Create delivery voucher" tone="accent" onClick={() => createDeliveryVoucher(l)}/>}

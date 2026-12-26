@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect } from 'react'
-import { Plus, Search, Pencil, Trash2, ChevronLeft, ChevronRight, X, FileText, Send, CheckCircle, XCircle, Maximize2, Minimize2, ArrowLeft, Package, Printer, Clock, CalendarDays, Receipt } from 'lucide-react'
+import { Plus, Search, Pencil, Trash2, ChevronLeft, ChevronRight, X, FileText, Send, CheckCircle, XCircle, Maximize2, Minimize2, ArrowLeft, Package, Printer, Clock, CalendarDays, Receipt, RotateCcw } from 'lucide-react'
 import { statusOptions, formStatusOptions, isLocked, canDelete, lockedReason } from './salesFlow'
 import { SalesTable, SalesRow, DocCell, DateCell, ItemsCell, AmountCell, StatusCell, ActionsCell, RowAction, EmptyRow, TotalsRow } from './SalesTable'
 import { branchOf } from '../shared/BranchTag'
@@ -282,6 +282,16 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
     }
   }
 
+  /** Restore a deleted document (Show Deleted): it is back in the list; the server and this log record the restore */
+  const handleRestore = async (p: { id: number; proposalNo: string }) => {
+    try {
+      await api.patch(`/sales-flow/proposals/${p.id}/restore`, {})
+      setProposals(prev => prev.filter(x => x.id !== p.id))
+      onSuccess(`${p.proposalNo} restored`)
+      void logActivity({ tenantId, docType: 'proposal', docId: p.id, docNo: p.proposalNo, action: 'restored' })
+    } catch (e: unknown) { onError(e instanceof Error ? e.message : String(e)) }
+  }
+
 
   const handleStatus = async (p: SalesProposal, status: SalesProposalStatus) => {
     if (status === 'Sent' && p.status !== 'Sent') {
@@ -425,7 +435,10 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
                 {canWrite && (
                   <ActionsCell>
                     {isDeleted ? (
-                      <span title="Deleted documents cannot be restored" style={{ fontSize: '0.72rem', fontWeight: 600, color: '#94a3b8' }}>Deleted</span>
+                      <>
+                        <RowAction icon={<RotateCcw size={13}/>} label="Restore" tone="accent" onClick={() => void handleRestore(p)}/>
+                        <RowAction icon={<Clock size={13}/>} label="Activity log" tone="log" onClick={() => setLogDoc(p)}/>
+                      </>
                     ) : (
                       <>
                         {onCreatePackingList && <RowAction icon={<Package size={13}/>} label="Create packing list" tone="accent" onClick={() => onCreatePackingList(p)}/>}

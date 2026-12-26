@@ -368,6 +368,7 @@ export default function CustomersPage({
   const handleRestore = async (c: Customer) => {
     try {
       await api.patch(`/customers/${c.id}/restore`, {})
+      void logActivity({ tenantId, docType: 'customer', docId: c.id, docNo: c.code, action: 'restored' })
       setDeletedDocs(prev => prev.filter(d => d.id !== c.id))
       onReload?.()
       onSuccess(`"${c.name}" restored`)

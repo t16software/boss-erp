@@ -2,10 +2,11 @@
  * Tenant Management → Controls: one organisation's access, plan, security and removal.
  */
 import { useEffect, useState } from 'react'
-import { Power, CreditCard, ShieldCheck, KeyRound, UserX, UserCheck, Trash2, X, Users, Clock, Globe, Copy, Check } from 'lucide-react'
+import { Power, CreditCard, ShieldCheck, KeyRound, UserX, UserCheck, Trash2, X, Users, Clock, Globe, Copy, Check, Eraser } from 'lucide-react'
 import type { Plan, Tenant } from '../../types'
 import { api } from '../../services/api'
 import type { TenantSummary } from './TenantUsersPanel'
+import TenantDataWipe from './TenantDataWipe'
 
 type Props = {
   tenant: Tenant
@@ -34,6 +35,7 @@ export default function TenantControlsPanel({ tenant, summary, baseDomain, onSum
   const [delOpen, setDelOpen] = useState(false)
   const [delText, setDelText] = useState('')
   const [copied, setCopied]   = useState(false)
+  const [wipeOpen, setWipeOpen] = useState(false)
 
   useEffect(() => { api.get<Plan[]>('/plans').then(p => setPlans(Array.isArray(p) ? p : [])).catch(() => setPlans([])) }, [])
   useEffect(() => { setPlanId(tenant.planId ?? '') }, [tenant.planId])
@@ -160,6 +162,17 @@ export default function TenantControlsPanel({ tenant, summary, baseDomain, onSum
       </section>
 
       {/* Danger zone */}
+      {!isPlatform && (
+        <section className="tcx-card tcx-card--danger">
+          <div className="tcx-card-icon"><Eraser size={16}/></div>
+          <div className="tcx-card-body">
+            <h4>Delete all business data <span className="dw-tag">Testing</span></h4>
+            <p>Permanently deletes everything {tenant.name} has entered — customers, vendors, products, stock, sales, purchases, POS, accounts entries, HR, letters, documents and more. The business profile, settings and users stay. Needs the organisation code and two email codes (platform and business email).</p>
+          </div>
+          <button className="coa-btn-primary tu-danger-btn" onClick={() => setWipeOpen(true)}>Delete data…</button>
+        </section>
+      )}
+      {wipeOpen && <TenantDataWipe tenant={tenant} onClose={() => setWipeOpen(false)} onDone={r => onSuccess(`${r.total} records deleted from ${tenant.name}`)}/>}
       {!isPlatform && (
         <section className="tcx-card tcx-card--danger">
           <div className="tcx-card-icon"><Trash2 size={16}/></div>

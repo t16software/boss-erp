@@ -2,8 +2,7 @@
 import {
   Plus, Search, Pencil, Trash2, X, Clock, Printer,
   Maximize2, Minimize2, ArrowLeft,
-  ChevronLeft, ChevronRight, ChevronDown, Send, ShoppingCart, Truck, Receipt, FileMinus, CalendarDays,
-} from 'lucide-react'
+  ChevronLeft, ChevronRight, ChevronDown, Send, ShoppingCart, Truck, Receipt, FileMinus, CalendarDays, RotateCcw } from 'lucide-react'
 import type { Vendor, Branch, Product } from '../../types'
 import { api } from '../../services/api'
 import { newProductsNote } from '../../services/newProducts'
@@ -547,6 +546,16 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
     } catch (e: unknown) { onError(e instanceof Error ? e.message : String(e)) }
   }
 
+  /** Restore a deleted document (Show Deleted): it is back in the list; the server and this log record the restore */
+  const handleRestore = async (d: PurchaseDoc) => {
+    try {
+      await api.patch(`${tab.endpoint}/${d.id}/restore`, {})
+      setDocs(prev => prev.filter(x => x.id !== d.id))
+      onSuccess(`${d.docNo} restored`)
+      void logActivity({ tenantId, docType: DOC_TYPE_MAP[tab.key], docId: d.id, docNo: d.docNo, action: 'restored' })
+    } catch (e: unknown) { onError(e instanceof Error ? e.message : String(e)) }
+  }
+
 
   const handleStatusChange = async (d: PurchaseDoc, status: string) => {
     if (status === 'Sent' && d.status !== 'Sent') {
@@ -903,7 +912,10 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
                   {canWrite && (
                     <td className="coa-actions" style={{ justifyContent: 'center' }} onClick={e => e.stopPropagation()}>
                       {isDeleted ? (
-                        <span title="Deleted documents cannot be restored" style={{ fontSize: '0.72rem', fontWeight: 600, color: '#94a3b8' }}>Deleted</span>
+                        <>
+                          <button className="coa-btn-edit" style={{ color: '#16a34a' }} title="Restore" aria-label={`Restore ${d.docNo}`} onClick={() => void handleRestore(d)}><RotateCcw size={13}/></button>
+                          <button className="coa-btn-edit" style={{ color: '#7c3aed' }} title="Activity log" aria-label={`Activity log of ${d.docNo}`} onClick={() => setLogDoc(d)}><Clock size={13}/></button>
+                        </>
                       ) : (
                         <>
                           <button className="coa-btn-edit" title="Edit" onClick={() => openEdit(d)}><Pencil size={13}/></button>

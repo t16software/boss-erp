@@ -7,9 +7,12 @@
  * With whole-rupee prices on (Finance & Tax), price boxes also round to whole rupees when left.
  * The value is set through the native setter, so React still sees the change and the form's onChange gets "1".
  */
+// A box holding a code made of digits (an email code, autocomplete="one-time-code", or marked data-code) is not
+// a number: its leading zeros are part of it ("020575")
 const isNumberBox = (t: EventTarget | null): t is HTMLInputElement =>
   t instanceof HTMLInputElement && !t.readOnly && !t.disabled &&
-  (t.type === 'number' || t.inputMode === 'decimal' || t.inputMode === 'numeric')
+  (t.type === 'number' || t.inputMode === 'decimal' || t.inputMode === 'numeric') &&
+  t.autocomplete !== 'one-time-code' && !('code' in t.dataset)
 
 const setNative = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
 

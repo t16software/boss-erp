@@ -5,7 +5,7 @@
  *   <ActivityLogViewer docType="invoice" docId={5} docNo="SINV-0001" onClose={() => setLogDoc(null)} />
  */
 import { useState, useEffect } from 'react'
-import { X, Clock, Pencil, Plus, Trash2, RefreshCw, ChevronDown } from 'lucide-react'
+import { X, Clock, Pencil, Plus, Trash2, RefreshCw, ChevronDown, RotateCcw } from 'lucide-react'
 import { api } from '../../services/api'
 
 export type ActivityLogEntry = {
@@ -32,6 +32,7 @@ const ACTION_ICON: Record<string, React.ReactNode> = {
   updated:        <Pencil size={13}/>,
   status_changed: <RefreshCw size={13}/>,
   deleted:        <Trash2 size={13}/>,
+  restored:       <RotateCcw size={13}/>,
 }
 
 const ACTION_COLOR: Record<string, string> = {
@@ -39,6 +40,7 @@ const ACTION_COLOR: Record<string, string> = {
   updated:        '#0891b2',
   status_changed: '#7c3aed',
   deleted:        '#dc2626',
+  restored:       '#059669',
 }
 
 const ACTION_LABEL: Record<string, string> = {
@@ -46,6 +48,12 @@ const ACTION_LABEL: Record<string, string> = {
   updated:        'Updated',
   status_changed: 'Status Changed',
   deleted:        'Deleted',
+  restored:       'Restored',
+}
+/** Entries written by the server ("Created", "Edited", "Restored", "Status changed" …) on the screen's labels */
+const actionKey = (a: string) => {
+  const k = a.toLowerCase().replace(/ /g, '_')
+  return k === 'edited' ? 'updated' : k === 'bulk_deleted' ? 'deleted' : k
 }
 
 const fmtTs = (ts: string) => {
@@ -126,9 +134,10 @@ export default function ActivityLogViewer({ docType, docId, docNo, onClose }: Pr
               <div style={{ position: 'absolute', left: 15, top: 0, bottom: 0, width: 2, background: '#f1f5f9', zIndex: 0 }}/>
 
               {logs.map((log, idx) => {
-                const color = ACTION_COLOR[log.action] ?? '#64748b'
-                const icon  = ACTION_ICON[log.action] ?? <ChevronDown size={13}/>
-                const label = ACTION_LABEL[log.action] ?? log.action.replace(/_/g, ' ')
+                const key   = actionKey(log.action)
+                const color = ACTION_COLOR[key] ?? '#64748b'
+                const icon  = ACTION_ICON[key] ?? <ChevronDown size={13}/>
+                const label = ACTION_LABEL[key] ?? log.action.replace(/_/g, ' ')
                 const isLast = idx === logs.length - 1
 
                 return (

@@ -239,7 +239,7 @@ export default function VendorsPage({ vendors, groups, onUpdate, onGroupsUpdate,
         </div>
         <DeletedRecords<Vendor>
           endpoint="/vendors" tenantId={tenantId} noun="vendors" canWrite={canWrite}
-          label={v => v.name}
+          label={v => v.name} logAs={{ docType: 'vendor', docNo: v => v.code }}
           columns={[
             { label: 'Code', render: v => <code style={{ fontSize: '0.75rem' }}>{v.code}</code> },
             { label: 'Name', render: v => <span style={{ fontWeight: 600 }}>{v.name}</span> },

@@ -252,6 +252,7 @@ export default function ProductsPage({
   const handleRestore = async (p: Product) => {
     try {
       await api.patch(`/products/${p.id}/restore`, {})
+      void logActivity({ tenantId, docType: 'product', docId: p.id, docNo: p.code, action: 'restored' })
       setDeletedProds(prev => prev.filter(d => d.id !== p.id))
       onReload?.()
       onSuccess(`"${p.name}" restored`)

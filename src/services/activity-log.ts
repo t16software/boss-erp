@@ -63,7 +63,7 @@ export async function logActivity(params: {
   docType: DocType
   docId: number
   docNo: string
-  action: 'created' | 'updated' | 'status_changed' | 'deleted'
+  action: 'created' | 'updated' | 'status_changed' | 'deleted' | 'restored'
   notes?: string
 }): Promise<void> {
   try {

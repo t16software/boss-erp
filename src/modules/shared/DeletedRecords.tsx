@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { RotateCcw, Trash2 } from 'lucide-react'
 import { api } from '../../services/api'
+import { logActivity, type DocType } from '../../services/activity-log'
 import { usePagedRows } from './tableUtils'
 
 // ── Deleted (soft-deleted) records: toolbar toggle + restorable list ───────────
@@ -32,10 +33,12 @@ type Props<T> = {
   onSuccess: (m: string) => void
   onError: (m: string) => void
   label: (row: T) => string
+  /** Also write the restore to the record's own Activity log (records that have one) */
+  logAs?: { docType: DocType; docNo: (row: T) => string }
 }
 
 export default function DeletedRecords<T extends { id: number; tenantId?: number; deletedAt?: string | null }>(
-  { endpoint, tenantId, noun, columns, canWrite, onRestored, onSuccess, onError, label }: Props<T>,
+  { endpoint, tenantId, noun, columns, canWrite, onRestored, onSuccess, onError, label, logAs }: Props<T>,
 ) {
   const [rows, setRows] = useState<T[] | null>(null)
   const [busy, setBusy] = useState<number | null>(null)
@@ -56,6 +59,7 @@ export default function DeletedRecords<T extends { id: number; tenantId?: number
       setRows(p => (p ?? []).filter(x => x.id !== row.id))
       onRestored(row)
       onSuccess(`"${label(row)}" restored`)
+      if (logAs) void logActivity({ tenantId, docType: logAs.docType, docId: row.id, docNo: logAs.docNo(row), action: 'restored' })
     } catch (e) {
       onError(e instanceof Error ? e.message : 'Restore failed')
     } finally { setBusy(null) }
