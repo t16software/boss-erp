@@ -1,18 +1,19 @@
 /**
  * Tenant Management → Controls → "Delete all business data" (testing). Super Admin only.
  *   1 · the warning: what is deleted (with counts) and what stays; tick "I understand" and type the organisation code
- *   2 · two email codes — one sent to the platform's email, one to the business email — both needed to delete
+ *   2 · the platform's delete key (DATA_WIPE_KEY in the server's .env — fixed, like a password) and a code emailed
+ *       to the business email — both needed to delete
  *   3 · what was deleted
  * Server: /api/tenants/:id/data-wipe (routes/tenants.ts, lib/dataWipe.ts).
  */
 import { useEffect, useState } from 'react'
-import { AlertTriangle, CheckCircle2, Mail, ShieldAlert, Trash2, X } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Eye, EyeOff, KeyRound, Mail, ShieldAlert, Trash2, X } from 'lucide-react'
 import type { Tenant } from '../../types'
 import { api } from '../../services/api'
 
 type Preview = {
   groups: { label: string; count: number }[]; total: number; kept: string[]
-  emails: { platform: string; business: string }; notTouched: string[]
+  businessEmail: string; keySet: boolean; notTouched: string[]
   lastWipe: { requestedBy: string; doneAt: string } | null
 }
 type Result = { groups: { label: string; count: number }[]; total: number }
@@ -24,8 +25,9 @@ export default function TenantDataWipe({ tenant, onClose, onDone }: { tenant: Te
   const [step, setStep] = useState<'warn' | 'codes' | 'done'>('warn')
   const [agree, setAgree] = useState(false)
   const [typed, setTyped] = useState('')
-  const [request, setRequest] = useState<{ requestId: string; emails: Preview['emails']; minutes: number } | null>(null)
-  const [pc, setPc] = useState('')
+  const [request, setRequest] = useState<{ requestId: string; businessEmail: string; minutes: number } | null>(null)
+  const [key, setKey] = useState('')
+  const [showKey, setShowKey] = useState(false)
   const [bc, setBc] = useState('')
   const [result, setResult] = useState<Result | null>(null)
   const [busy, setBusy] = useState(false)
@@ -38,20 +40,21 @@ export default function TenantDataWipe({ tenant, onClose, onDone }: { tenant: Te
   const sendCodes = async () => {
     setBusy(true); setError('')
     try {
-      const r = await api.post<{ requestId: string; emails: Preview['emails']; minutes: number }>(`/tenants/${tenant.id}/data-wipe/start`, { code: typed.trim() })
-      setRequest(r); setPc(''); setBc(''); setStep('codes')
+      const r = await api.post<{ requestId: string; businessEmail: string; minutes: number }>(`/tenants/${tenant.id}/data-wipe/start`, { code: typed.trim() })
+      setRequest(r); setBc(''); setStep('codes')
     } catch (e) { setError(errText(e, 'Could not send the codes')) } finally { setBusy(false) }
   }
   const wipe = async () => {
     if (!request) return
     setBusy(true); setError('')
     try {
-      const r = await api.post<Result>(`/tenants/${tenant.id}/data-wipe/confirm`, { requestId: request.requestId, platformCode: pc, businessCode: bc })
+      const r = await api.post<Result>(`/tenants/${tenant.id}/data-wipe/confirm`, { requestId: request.requestId, key, businessCode: bc })
       setResult(r); setStep('done'); onDone(r)
     } catch (e) { setError(errText(e, 'The data was not deleted')) } finally { setBusy(false) }
   }
 
-  const noBusinessEmail = preview && !preview.emails.business
+  const noBusinessEmail = preview && !preview.businessEmail
+  const noKey = preview && !preview.keySet
   return (
     <div className="coa-modal-backdrop">
       <div className="coa-modal dw-modal" role="dialog" aria-modal="true" aria-label={`Delete all business data of ${tenant.name}`} onClick={e => e.stopPropagation()}>
@@ -87,8 +90,9 @@ export default function TenantDataWipe({ tenant, onClose, onDone }: { tenant: Te
               </div>
               {preview.lastWipe && <p className="dw-muted">Last deleted {new Date(preview.lastWipe.doneAt).toLocaleString('en-IN')} by {preview.lastWipe.requestedBy}.</p>}
               <div className="dw-steps">
-                <p><b>Confirmation 1 of 2.</b> Then a code goes to each of these emails, and both are needed:</p>
-                <p className="dw-mails"><Mail size={13}/> Platform: <b>{preview.emails.platform}</b> <Mail size={13}/> Business: <b>{preview.emails.business || 'not set'}</b></p>
+                <p><b>Confirmation 1 of 2.</b> Then you need the platform’s delete key and a code sent to the business email:</p>
+                <p className="dw-mails"><KeyRound size={13}/> Delete key: <b>{preview.keySet ? 'set on the server' : 'not set'}</b> <Mail size={13}/> Business: <b>{preview.businessEmail || 'not set'}</b></p>
+                {noKey && <p className="field-error">Deleting is turned off: set DATA_WIPE_KEY (at least 8 characters) in the server’s .env and restart the server.</p>}
                 {noBusinessEmail && <p className="field-error">{tenant.name} has no business email. Add it to the organisation first.</p>}
                 <label className="dw-check">
                   <input type="checkbox" checked={agree} onChange={e => setAgree(e.target.checked)}/>
@@ -103,18 +107,21 @@ export default function TenantDataWipe({ tenant, onClose, onDone }: { tenant: Te
 
           {step === 'codes' && request && (
             <div className="dw-steps">
-              <p><b>Confirmation 2 of 2.</b> Enter both 6-digit codes. They work for {request.minutes} minutes.</p>
+              <p><b>Confirmation 2 of 2.</b> Enter the platform’s delete key and the code sent to the business email (it works for {request.minutes} minutes).</p>
               <div className="dw-codes">
-                <label>Code sent to the platform email
-                  <small>{request.emails.platform}</small>
-                  <input className="coa-input dw-otp" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={pc} onChange={e => setPc(digits(e.target.value))} placeholder="••••••" autoFocus aria-label="Platform email code"/>
+                <label>Delete key
+                  <small>DATA_WIPE_KEY, set on the server</small>
+                  <span className="dw-key">
+                    <input className="coa-input" type={showKey ? 'text' : 'password'} autoComplete="off" maxLength={200} value={key} onChange={e => setKey(e.target.value)} placeholder="Delete key" autoFocus aria-label="Delete key"/>
+                    <button type="button" onClick={() => setShowKey(v => !v)} aria-label={showKey ? 'Hide the key' : 'Show the key'} title={showKey ? 'Hide' : 'Show'}>{showKey ? <EyeOff size={15}/> : <Eye size={15}/>}</button>
+                  </span>
                 </label>
                 <label>Code sent to the business email
-                  <small>{request.emails.business}</small>
+                  <small>{request.businessEmail}</small>
                   <input className="coa-input dw-otp" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={bc} onChange={e => setBc(digits(e.target.value))} placeholder="••••••" aria-label="Business email code"/>
                 </label>
               </div>
-              <button type="button" className="dw-link" disabled={busy} onClick={() => void sendCodes()}>Didn’t get them? Send new codes</button>
+              <button type="button" className="dw-link" disabled={busy} onClick={() => void sendCodes()}>Didn’t get it? Send a new code</button>
             </div>
           )}
 
@@ -136,12 +143,12 @@ export default function TenantDataWipe({ tenant, onClose, onDone }: { tenant: Te
           ) : (<>
             <button className="coa-btn-outline" onClick={onClose} disabled={busy}>Cancel</button>
             {step === 'warn' && (
-              <button className="coa-btn-primary tu-danger-btn" disabled={busy || !preview || !agree || typed.trim() !== tenant.code || !!noBusinessEmail} onClick={() => void sendCodes()}>
-                {busy ? 'Sending…' : 'Send the 2 email codes'}
+              <button className="coa-btn-primary tu-danger-btn" disabled={busy || !preview || !agree || typed.trim() !== tenant.code || !!noBusinessEmail || !!noKey} onClick={() => void sendCodes()}>
+                {busy ? 'Sending…' : 'Continue — email the code'}
               </button>
             )}
             {step === 'codes' && (
-              <button className="coa-btn-primary tu-danger-btn" disabled={busy || pc.length !== 6 || bc.length !== 6} onClick={() => void wipe()}>
+              <button className="coa-btn-primary tu-danger-btn" disabled={busy || !key.trim() || bc.length !== 6} onClick={() => void wipe()}>
                 <Trash2 size={14}/> {busy ? 'Deleting…' : 'Delete all data permanently'}
               </button>
             )}

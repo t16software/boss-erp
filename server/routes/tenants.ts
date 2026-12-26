@@ -711,21 +711,25 @@ router.post('/:id/users-action', SA, async (req, res, next) => {
 })
 
 // ── Delete all business data (testing) — lib/dataWipe.ts ──
-// Two confirmations: the organisation code typed on the warning, then two email codes — one to the platform's
-// email, one to the business email — both needed. Every request is kept in data_wipes (master).
+// Two confirmations: the organisation code typed on the warning, then the platform's delete key (DATA_WIPE_KEY in
+// the server's .env — fixed, like a password, known only to whoever runs the platform) together with a code emailed
+// to the business email. Without DATA_WIPE_KEY set the feature is off. Every request is kept in data_wipes (master).
 const WIPE_MINUTES = 10
 const WIPE_TRIES = 5
 const wipeHash = (s: string) => crypto.createHash('sha256').update(s).digest('hex')
 const wipeCode = () => String(crypto.randomInt(0, 1_000_000)).padStart(6, '0')
 const escHtml = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!))
 
-/** The two addresses: the platform organisation's email (else the Super Admin's own) and the business email */
-async function wipeEmails(t: Record<string, unknown>, userEmail: string) {
-  const { rows: [p] } = await pool.query('SELECT email FROM tenants WHERE id = $1', [PLATFORM_TENANT_ID])
-  const platform = String(p?.email ?? '').trim() || userEmail
-  const business = String(t.email ?? '').trim()
-  return { platform, business: USER_EMAIL_RE.test(business) ? business : '' }
+const WIPE_KEY_MIN = 8
+/** The delete key from the server's environment ('' = not set: deleting is off) */
+const wipeKey = () => { const k = (process.env.DATA_WIPE_KEY ?? '').trim(); return k.length >= WIPE_KEY_MIN ? k : '' }
+const keyMatches = (given: string) => {
+  const k = wipeKey()
+  return !!k && crypto.timingSafeEqual(Buffer.from(wipeHash(`key:${given}`)), Buffer.from(wipeHash(`key:${k}`)))
 }
+/** Where the code goes: the business email */
+const businessEmail = (t: Record<string, unknown>) => { const e = String(t.email ?? '').trim(); return USER_EMAIL_RE.test(e) ? e : '' }
+const NO_KEY = `Deleting business data is turned off: set DATA_WIPE_KEY (at least ${WIPE_KEY_MIN} characters) in the server's .env and restart the server.`
 
 async function sendWipeCode(to: string, code: string, which: string, t: Record<string, unknown>, by: string) {
   const org = `${String(t.name)} (${String(t.code)})`
@@ -734,11 +738,11 @@ async function sendWipeCode(to: string, code: string, which: string, t: Record<s
     <div style="height:4px;background:#dc2626;border-radius:2px"></div>
     <p style="margin-top:18px"><b>${escHtml(by)}</b> asked to <b style="color:#b91c1c">delete all business data</b> of <b>${escHtml(org)}</b>:
       customers, vendors, products, stock, sales, purchases, POS, accounts entries, HR, letters, documents and more. The business profile, settings and users stay.</p>
-    <p>This is the <b>${escHtml(which)}</b> code. Both codes are needed:</p>
+    <p>The ${escHtml(which)} code (needed together with the platform's delete key):</p>
     <p style="font-size:30px;font-weight:800;letter-spacing:8px;margin:18px 0;color:#b91c1c">${code}</p>
     <p style="color:#64748b;font-size:13px">It works for ${WIPE_MINUTES} minutes. If you did not expect this, do not share the code — nothing is deleted without it.</p>
   </div>`
-  const text = `${by} asked to DELETE ALL BUSINESS DATA of ${org}. ${which} code: ${code} (works for ${WIPE_MINUTES} minutes). Both codes are needed. If you did not expect this, do not share it.`
+  const text = `${by} asked to DELETE ALL BUSINESS DATA of ${org}. ${which} code: ${code} (works for ${WIPE_MINUTES} minutes), needed together with the platform's delete key. If you did not expect this, do not share it.`
   const m = platformMailer()
   if (m) { await m.transport.sendMail({ from: m.from, to, subject, html, text }); return }
   if (process.env.NODE_ENV === 'production') throw new Error('Email is not set up on the server, so the codes cannot be sent.')
@@ -756,13 +760,13 @@ router.get('/:id/data-wipe', SA, async (req, res, next) => {
       `SELECT requested_by, status, deleted, done_at FROM data_wipes WHERE tenant_id = $1 AND status = 'Done' ORDER BY done_at DESC LIMIT 1`, [t.id])
     res.json({
       groups, total: groups.reduce((s, g) => s + g.count, 0), kept: KEPT_LABELS,
-      emails: await wipeEmails(t, req.user!.email), notTouched: await unclassified(t.id as number),
+      businessEmail: businessEmail(t), keySet: !!wipeKey(), notTouched: await unclassified(t.id as number),
       lastWipe: last[0] ? toCamel(last[0]) : null,
     })
   } catch (err) { next(err) }
 })
 
-/** POST /api/tenants/:id/data-wipe/start { code } — the organisation code; emails the two codes */
+/** POST /api/tenants/:id/data-wipe/start { code } — the organisation code; emails the code to the business email */
 router.post('/:id/data-wipe/start', SA, async (req, res, next) => {
   try {
     const t = await tenantRow(Number(req.params.id))
@@ -771,50 +775,51 @@ router.post('/:id/data-wipe/start', SA, async (req, res, next) => {
     if (String((req.body as { code?: unknown }).code ?? '').trim() !== String(t.code)) {
       res.status(400).json({ error: `Type the organisation code ${String(t.code)} exactly to continue.` }); return
     }
+    if (!wipeKey()) { res.status(400).json({ error: NO_KEY }); return }
     const u = req.user!
-    const emails = await wipeEmails(t, u.email)
-    if (!emails.business) { res.status(400).json({ error: `${String(t.name)} has no business email. Add it to the organisation first — one code is sent there.` }); return }
+    const email = businessEmail(t)
+    if (!email) { res.status(400).json({ error: `${String(t.name)} has no business email. Add it to the organisation first — one code is sent there.` }); return }
     const { rows: [recent] } = await pool.query(
       `SELECT COUNT(*)::int AS n FROM data_wipes WHERE tenant_id = $1 AND created_at > NOW() - INTERVAL '1 hour'`, [t.id])
     if (recent.n >= 5) { res.status(429).json({ error: 'Too many requests for this organisation. Try again in an hour.' }); return }
     // A new request replaces any earlier one still waiting
     await pool.query(`UPDATE data_wipes SET status = 'Replaced' WHERE tenant_id = $1 AND status = 'Pending'`, [t.id])
     const token = crypto.randomBytes(24).toString('hex')
-    const platformCode = wipeCode(), businessCode = wipeCode()
+    const businessCode = wipeCode()
     const by = `${u.name || u.email} (${u.email})`
     await pool.query(
       `INSERT INTO data_wipes (tenant_id, token, requested_by_id, requested_by, platform_email, business_email, platform_code_hash, business_code_hash, expires_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW() + make_interval(mins => $9))`,
-      [t.id, token, u.userId, by, emails.platform, emails.business, wipeHash(`${token}:p:${platformCode}`), wipeHash(`${token}:b:${businessCode}`), WIPE_MINUTES])
+      [t.id, token, u.userId, by, '(delete key)', email, '', wipeHash(`${token}:b:${businessCode}`), WIPE_MINUTES])
     try {
-      await sendWipeCode(emails.platform, platformCode, 'platform', t, by)
-      await sendWipeCode(emails.business, businessCode, 'business', t, by)
+      await sendWipeCode(email, businessCode, 'business', t, by)
     } catch (e) {
       await pool.query(`UPDATE data_wipes SET status = 'Failed', error = $2 WHERE token = $1`, [token, (e as Error).message])
-      res.status(502).json({ error: `The codes could not be emailed: ${(e as Error).message}` }); return
+      res.status(502).json({ error: `The code could not be emailed: ${(e as Error).message}` }); return
     }
-    res.json({ requestId: token, emails, minutes: WIPE_MINUTES })
+    res.json({ requestId: token, businessEmail: email, minutes: WIPE_MINUTES })
   } catch (err) { next(err) }
 })
 
-/** POST /api/tenants/:id/data-wipe/confirm { requestId, platformCode, businessCode } — deletes everything */
+/** POST /api/tenants/:id/data-wipe/confirm { requestId, key, businessCode } — the delete key + the emailed code; deletes everything */
 router.post('/:id/data-wipe/confirm', SA, async (req, res, next) => {
   try {
     const t = await tenantRow(Number(req.params.id))
     if (!t || t.id === PLATFORM_TENANT_ID) { res.status(404).json({ error: 'Not found' }); return }
-    const b = req.body as { requestId?: unknown; platformCode?: unknown; businessCode?: unknown }
-    const token = String(b.requestId ?? ''), pc = String(b.platformCode ?? '').trim(), bc = String(b.businessCode ?? '').trim()
+    if (!wipeKey()) { res.status(400).json({ error: NO_KEY }); return }
+    const b = req.body as { requestId?: unknown; key?: unknown; businessCode?: unknown }
+    const token = String(b.requestId ?? ''), key = String(b.key ?? '').slice(0, 200), bc = String(b.businessCode ?? '').trim()
     const { rows: [w] } = await pool.query(
-      `SELECT id, platform_code_hash, business_code_hash, attempts, status, expires_at < NOW() AS expired, requested_by_id
+      `SELECT id, business_code_hash, attempts, status, expires_at < NOW() AS expired, requested_by_id
          FROM data_wipes WHERE tenant_id = $1 AND token = $2`, [t.id, token])
     if (!w || w.status !== 'Pending' || w.requested_by_id !== req.user!.userId) { res.status(400).json({ error: 'This request is no longer open. Start again.' }); return }
     if (w.expired) { await pool.query(`UPDATE data_wipes SET status = 'Expired' WHERE id = $1`, [w.id]); res.status(400).json({ error: 'The codes have expired. Start again.' }); return }
     const same = (h: string, s: string) => crypto.timingSafeEqual(Buffer.from(wipeHash(s)), Buffer.from(h))
-    const ok = /^\d{6}$/.test(pc) && /^\d{6}$/.test(bc) && same(w.platform_code_hash, `${token}:p:${pc}`) && same(w.business_code_hash, `${token}:b:${bc}`)
+    const ok = keyMatches(key) && /^\d{6}$/.test(bc) && same(w.business_code_hash, `${token}:b:${bc}`)
     if (!ok) {
       const tries = w.attempts + 1
       await pool.query(`UPDATE data_wipes SET attempts = $2, status = CASE WHEN $2 >= ${WIPE_TRIES} THEN 'Blocked' ELSE status END WHERE id = $1`, [w.id, tries])
-      res.status(400).json({ error: tries >= WIPE_TRIES ? 'Too many wrong codes. Start again.' : `One or both codes are wrong. ${WIPE_TRIES - tries} tries left.` }); return
+      res.status(400).json({ error: tries >= WIPE_TRIES ? 'Too many wrong tries. Start again.' : `The delete key or the code is wrong. ${WIPE_TRIES - tries} tries left.` }); return
     }
     // Only one run, even if confirmed twice at once
     const { rowCount } = await pool.query(`UPDATE data_wipes SET status = 'Running' WHERE id = $1 AND status = 'Pending'`, [w.id])

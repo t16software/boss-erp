@@ -1,8 +1,9 @@
 /**
  * Migration 0115 — "Delete all business data" requests (Tenant Management → Controls, lib/dataWipe.ts).
- * Master DB only: one row per request the Super Admin starts — who asked, where the two email codes went
- * (platform and business), the codes' hashes, tries, and what was deleted. It stays as the record of the wipe
- * after the organisation's own data (and its activity log) is gone.
+ * Master DB only: one row per request the Super Admin starts — who asked, where the email code went (the
+ * business email), its hash, tries, and what was deleted. It stays as the record of the wipe after the
+ * organisation's own data (and its activity log) is gone. The platform side is the delete key (DATA_WIPE_KEY in
+ * the server's .env), never stored here: platform_email reads "(delete key)" and platform_code_hash is empty.
  */
 import type pg from 'pg'
 import { MASTER_DB_NAME } from '../db.js'

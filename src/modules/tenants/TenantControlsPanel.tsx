@@ -167,7 +167,7 @@ export default function TenantControlsPanel({ tenant, summary, baseDomain, onSum
           <div className="tcx-card-icon"><Eraser size={16}/></div>
           <div className="tcx-card-body">
             <h4>Delete all business data <span className="dw-tag">Testing</span></h4>
-            <p>Permanently deletes everything {tenant.name} has entered — customers, vendors, products, stock, sales, purchases, POS, accounts entries, HR, letters, documents and more. The business profile, settings and users stay. Needs the organisation code and two email codes (platform and business email).</p>
+            <p>Permanently deletes everything {tenant.name} has entered — customers, vendors, products, stock, sales, purchases, POS, accounts entries, HR, letters, documents and more. The business profile, settings and users stay. Needs the organisation code, the platform’s delete key (DATA_WIPE_KEY on the server) and a code emailed to the business.</p>
           </div>
           <button className="coa-btn-primary tu-danger-btn" onClick={() => setWipeOpen(true)}>Delete data…</button>
         </section>

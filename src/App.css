@@ -2078,6 +2078,10 @@ label.tma-card.locked:hover { border-color: #e2e8f0; box-shadow: none; }
 .dw-codes { display: grid; grid-template-columns: 1fr 1fr; gap: 0.8rem; }
 .dw-codes label { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.82rem; font-weight: 600; }
 .dw-codes small { font-weight: 400; color: #64748b; word-break: break-all; }
+.dw-key { position: relative; display: block; }
+.dw-key input { width: 100%; padding-right: 2.4rem; font-family: ui-monospace, monospace; }
+.dw-key button { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 30px; height: 30px; min-height: 30px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 6px; background: transparent; color: #64748b; cursor: pointer; }
+.dw-key button:hover { background: #f1f5f9; color: #0f172a; }
 .dw-otp { font-size: 1.35rem; letter-spacing: 0.45em; text-align: center; font-family: ui-monospace, monospace; font-weight: 700; }
 .dw-link { align-self: flex-start; border: 0; background: none; padding: 0; color: var(--bp); font-size: 0.8rem; font-weight: 600; cursor: pointer; }
 .dw-link:hover { text-decoration: underline; }
