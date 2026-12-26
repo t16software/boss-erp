@@ -58,8 +58,9 @@ type Props = {
   onClear?: () => void
   /** Accessible name (defaults to the placeholder) */
   ariaLabel?: string
-  /** Offer "+ Add …" when the typed text names no option (e.g. add a customer right here) */
-  onCreate?: (text: string) => void
+  /** Offer "+ Add …" when the typed text names no option (e.g. add a customer right here). When it returns the new
+   *  record's id (a promise), the option is selected as soon as it appears in `options` — as if it had been picked. */
+  onCreate?: (text: string) => void | Promise<number | string | null | undefined>
   /** The label of that option (default: Add “text”) */
   createLabel?: (text: string) => string
 }
@@ -145,10 +146,20 @@ export default function SearchCombo({
   const typedText = value.trim()
   const showCreate = !!onCreate && !!typedText && !options.some(o => o.primary.trim().toLowerCase() === typedText.toLowerCase())
   const rows = filtered.length + (showCreate ? 1 : 0)
+  // A record added from "+ Add …": picked as soon as it shows up in the options
+  const [pendingId, setPendingId] = useState<number | string | null>(null)
   const create = () => {
     setOpen(false)
-    onCreate?.(typedText)   // the form takes the focus; leaving this field then clears the unmatched text
+    const r = onCreate?.(typedText)   // the form takes the focus; leaving this field then clears the unmatched text
+    if (r && typeof (r as Promise<unknown>).then === 'function') {
+      void (r as Promise<number | string | null | undefined>).then(id => { if (id != null) setPendingId(id) }).catch(() => {})
+    }
   }
+  useEffect(() => {
+    if (pendingId == null) return
+    const o = options.find(x => x.id === pendingId)
+    if (o) { setPendingId(null); typed.current = false; onSelect(o) }
+  }, [pendingId, options, onSelect])
 
   // Keyboard: ↑ ↓ move, Enter picks, Esc closes
   const [active, setActive] = useState(0)

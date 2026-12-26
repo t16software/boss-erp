@@ -78,12 +78,12 @@ export function Modal({ title, width = 700, onClose, footer, children, expandabl
   }
   return (
     <div className="coa-modal-overlay" style={zIndex ? { zIndex } : undefined}>
-      <div className="coa-modal" style={{ width: `min(${width}px,95vw)` }} onClick={e => e.stopPropagation()}>
+      <div className="coa-modal" role="dialog" aria-modal="true" style={{ width: `min(${width}px,95vw)` }} onClick={e => e.stopPropagation()}>
         <div className="coa-modal-header">
           <h4 className="coa-form-title">{title}</h4>
           <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
             {expandable && <button className="coa-modal-close" title="Expand" onClick={() => setFull(true)}><Maximize2 size={14}/></button>}
-            <button className="coa-modal-close" onClick={onClose}><X size={15}/></button>
+            <button className="coa-modal-close" onClick={onClose} aria-label="Close"><X size={15}/></button>
           </div>
         </div>
         <div className="coa-modal-body">{children}</div>

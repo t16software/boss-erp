@@ -22,6 +22,9 @@ import BranchTag from '../shared/BranchTag'
 import { InternalNotesField, InternalNotesView } from '../shared/InternalNotes'
 import SearchSelect from '../shared/SearchSelect'
 import { useQuickCustomer } from '../shared/QuickCustomer'
+import { docPartyName, snapOf } from '../../services/partySnapshot'
+import { BulkDeleteDocs } from '../shared/BulkDeleteDocs'
+import { useQuickProduct } from '../shared/QuickProduct'
 
 type PIStatus = 'Draft' | 'Sent' | 'Converted' | 'Cancelled'
 const PI_STATUSES: PIStatus[] = ['Draft', 'Sent', 'Converted', 'Cancelled']
@@ -115,6 +118,8 @@ type Props = {
   products:   Product[]
   tenantId:   number
   canWrite:   boolean
+  /** Admins: Delete all (the listed documents) */
+  canBulkDelete?: boolean
   gstEnabled?: boolean
   onError:    (msg: string) => void
   onSuccess:  (msg: string) => void
@@ -122,7 +127,7 @@ type Props = {
   onCountsChange?: (counts: Record<string, number>) => void
 }
 
-export default function ProformaTab({ customers, branches, products, tenantId, canWrite, gstEnabled = true, onError, onSuccess, onConvertToInvoice, onCountsChange }: Props) {
+export default function ProformaTab({ customers, branches, products, tenantId, canWrite, canBulkDelete = false, gstEnabled = true, onError, onSuccess, onConvertToInvoice, onCountsChange }: Props) {
   // Business Control → Discounts: the Disc % field is hidden when discounts are off, and capped
   const discPolicy = useDiscountPolicy()
   const [docs, setDocs]                 = useState<ProformaDoc[]>([])
@@ -179,9 +184,9 @@ export default function ProformaTab({ customers, branches, products, tenantId, c
         q === '' ||
         d.docNo.toLowerCase().includes(q) ||
         (d.notes ?? '').toLowerCase().includes(q) ||
-        customers.find(c => c.id === d.partyId)?.name.toLowerCase().includes(q)
+        docPartyName('customer', d, customers, d.partyId, '').toLowerCase().includes(q)
       )
-      .map(d => ({ ...d, customerName: customers.find(c => c.id === d.partyId)?.name ?? '' }))
+      .map(d => ({ ...d, customerName: docPartyName('customer', d, customers, d.partyId, '') }))
     return applySortFilter(base, sort as { col: string | null; dir: 'asc' | 'desc' }, (a, b) => b.id - a.id)
   }, [docs, search, statusFilter, customerFilter, dateFrom, dateTo, tenantId, customers, sort])
 
@@ -204,7 +209,7 @@ export default function ProformaTab({ customers, branches, products, tenantId, c
 
   const openEdit = (d: ProformaDoc) => {
     setEditId(d.id)
-    setCustQuery(customers.find(c => c.id === d.partyId)?.name ?? '')
+    setCustQuery(docPartyName('customer', d, customers, d.partyId, ''))
     fe.reset()
     setForm({
       partyId:    d.partyId,
@@ -368,7 +373,8 @@ export default function ProformaTab({ customers, branches, products, tenantId, c
   const buildPdf = (d: ProformaDoc): PdfDocData => ({
     type: 'proforma',
     docNo: d.docNo, date: d.date, status: d.status,
-    customerName: customerName(d.partyId),
+    customerName: docPartyName('customer', d, customers, d.partyId, '—'),
+    partySnapshot: snapOf(d),
     branchCode: d.branchCode,
     subtotal: Number(d.subtotal) || 0,
     totalDiscount: Number(d.totalDiscount) || 0,
@@ -392,6 +398,7 @@ export default function ProformaTab({ customers, branches, products, tenantId, c
 
   // "+ Add customer" in the customer search: a short form, then the new customer is selected here
   const quickCust = useQuickCustomer(tenantCustomers, id => handleCustomerChange(id), tenantId)
+  const quickProduct = useQuickProduct(tenantId, 'a proforma invoice')
 
   return (
     <div>
@@ -425,6 +432,10 @@ export default function ProformaTab({ customers, branches, products, tenantId, c
         >
           <Trash2 size={13}/> {showDeleted ? 'Hide Deleted' : 'Show Deleted'}
         </button>
+        {canBulkDelete && canWrite && !showDeleted && (
+          <BulkDeleteDocs path="sales-flow/proforma" ids={filtered.map(d => d.id)} noun="proforma invoice" plural="proforma invoices" filtered={filtered.length !== docs.length}
+            onDone={() => loadDocs(false)} onSuccess={onSuccess} onError={onError}/>
+        )}
         {canWrite && <button className="coa-btn-primary" style={{ flexShrink: 0 }} onClick={openAdd}><Plus size={14}/> New Proforma</button>}
       </div>
 
@@ -448,7 +459,7 @@ export default function ProformaTab({ customers, branches, products, tenantId, c
             const isDeleted = !!d.deletedAt
             return (
               <SalesRow key={d.id} deleted={isDeleted} onOpen={() => setShowDetail(d)}>
-                <DocCell party={customerName(d.partyId)} no={d.docNo} branch={branchOf(d)} deleted={isDeleted}/>
+                <DocCell party={docPartyName('customer', d, customers, d.partyId, '—')} no={d.docNo} branch={branchOf(d)} deleted={isDeleted}/>
                 <DateCell date={d.date}/>
                 <td className="sl-c-text">
                   {d.taxMode === 'inclusive' ? <span className="sl-tag sl-tag--info">Tax inclusive</span>
@@ -599,7 +610,7 @@ export default function ProformaTab({ customers, branches, products, tenantId, c
             <div style={{ position: 'fixed', inset: 0, zIndex: 1100, background: 'var(--bg)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', padding: '0.6rem 1.2rem', background: 'var(--surface)', borderBottom: '1px solid var(--border)', flexShrink: 0 }}>
                 <button className="coa-btn-outline" style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }} onClick={closeDetail}><ArrowLeft size={14}/> Back</button>
-                <h4 style={{ margin: 0, fontSize: '0.95rem', color: 'var(--text-primary)', fontWeight: 700, flex: 1 }}>{d.docNo} — {customerName(d.partyId)}</h4>
+                <h4 style={{ margin: 0, fontSize: '0.95rem', color: 'var(--text-primary)', fontWeight: 700, flex: 1 }}>{d.docNo} — {docPartyName('customer', d, customers, d.partyId, '—')}</h4>
                 <button style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#64748b', padding: '0.25rem' }} title="Back to modal" onClick={() => setDetailFullPage(false)}><Minimize2 size={14}/></button>
               </div>
               <div style={{ flex: 1, overflowY: 'auto', padding: '1.2rem max(1.5rem, calc(50vw - 480px))' }}>{detailBody}</div>
@@ -612,7 +623,7 @@ export default function ProformaTab({ customers, branches, products, tenantId, c
           <div className="coa-modal-overlay">
             <div className="coa-modal" style={{ width: 'min(700px,95vw)' }} onClick={e => e.stopPropagation()}>
               <div className="coa-modal-header">
-                <h4 className="coa-form-title">{d.docNo} — {customerName(d.partyId)}</h4>
+                <h4 className="coa-form-title">{d.docNo} — {docPartyName('customer', d, customers, d.partyId, '—')}</h4>
                 <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
                   <button className="coa-modal-close" title="Expand" onClick={() => setDetailFullPage(true)}><Maximize2 size={14}/></button>
                   <button className="coa-modal-close" onClick={closeDetail}><X size={15}/></button>
@@ -732,7 +743,7 @@ export default function ProformaTab({ customers, branches, products, tenantId, c
                     placeholder="Product name"
                     inputClassName="po-item-input wide"
                     wrapperStyle={{ flex: '2 1 160px', minWidth: 0 }}
-                  />
+                   onCreate={quickProduct.onCreate} createLabel={t => `Add product “${t}”`}/>
                   <input className="po-item-input" style={{ flex: '0 0 58px' }} type="number" min={0.01} step={0.01} placeholder="Qty"   value={it.qty}         onChange={e => updateItem(idx, 'qty',         Number(e.target.value))}/>
                   <input maxLength={20} className="po-item-input" style={{ flex: '0 0 58px' }}                              placeholder="Unit"            value={it.unit}        onChange={e => updateItem(idx, 'unit',        e.target.value)}/>
                   <input className="po-item-input" style={{ flex: '1 0 80px' }} type="number" min={0}       step={0.01} placeholder="Price" value={it.unitPrice}   onChange={e => updateItem(idx, 'unitPrice',   Number(e.target.value))}/>
@@ -832,6 +843,7 @@ export default function ProformaTab({ customers, branches, products, tenantId, c
         </div>
       )}
       {quickCust.dialog}
+      {quickProduct.dialog}
     </div>
   )
 }

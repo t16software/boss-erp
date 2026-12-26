@@ -23,6 +23,7 @@ import { VerifyBlock } from './VerifyBlock'
 import { VERIFIABLE } from '../../services/verifyLink'
 import { InvoiceSheetViewer, fmtDate as sheetDate, type InvoiceSheetData } from '../print/InvoiceSheet'
 import BranchTag from './BranchTag'
+import { sheetPartyDetails, type PartySnapshot } from '../../services/partySnapshot'
 
 const INR = (n: number | undefined) =>
   (Number(n) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })
@@ -59,7 +60,7 @@ export type PdfDocData =
   | {
       type: 'invoice'
       docNo: string; date: string; status: string
-      customerName: string; branchCode: string
+      customerName: string; branchCode: string; partySnapshot?: PartySnapshot
       dueDate?: string; billTo?: string; shipTo?: string
       subtotal: number; totalDiscount: number; totalTax: number; grandTotal: number
       gstType?: string
@@ -69,7 +70,7 @@ export type PdfDocData =
   | {
       type: 'credit-note'
       docNo: string; date: string; status: string
-      customerName: string; branchCode: string
+      customerName: string; branchCode: string; partySnapshot?: PartySnapshot
       refDocNo?: string; reason?: string
       subtotal: number; totalDiscount: number; totalTax: number; grandTotal: number
       gstType?: string
@@ -79,7 +80,7 @@ export type PdfDocData =
   | {
       type: 'delivery'
       docNo: string; date: string; status: string
-      customerName: string; branchCode: string
+      customerName: string; branchCode: string; partySnapshot?: PartySnapshot
       deliveryAddress?: string
       notes?: string; updatedBy?: string
       items: PdfItemData[]
@@ -87,7 +88,7 @@ export type PdfDocData =
   | {
       type: 'proposal'
       docNo: string; date: string; status: string
-      customerName: string; branchCode: string
+      customerName: string; branchCode: string; partySnapshot?: PartySnapshot
       email?: string; validUntil?: string; subject?: string
       introText?: string; terms?: string; grandTotal: number
       notes?: string; updatedBy?: string
@@ -96,7 +97,7 @@ export type PdfDocData =
   | {
       type: 'packing-list'
       docNo: string; date: string; status: string
-      customerName: string; branchCode: string
+      customerName: string; branchCode: string; partySnapshot?: PartySnapshot
       soRef?: string; carrier?: string; trackingNo?: string
       deliveryAddress?: string; packingNotes?: string
       totalPackedQty?: number; totalWeightKg?: number
@@ -106,7 +107,7 @@ export type PdfDocData =
   | {
       type: 'proforma'
       docNo: string; date: string; status: string
-      customerName: string; branchCode: string
+      customerName: string; branchCode: string; partySnapshot?: PartySnapshot
       proposalRef?: string
       subtotal: number; totalDiscount: number; totalTax: number; grandTotal: number
       taxMode?: string
@@ -287,12 +288,13 @@ function toInvoiceSheet(doc: PdfDocData): InvoiceSheetData | null {
     }
   })
   const treatment = 'gstType' in doc && doc.gstType === 'igst' ? 'inter' as const : 'intra' as const
-  const base = { partyKind: 'customer' as const, partyName: doc.customerName, lines, treatment, grandTotal: doc.grandTotal }
+  // The customer's details as they were on the document (history never changes), over today's record
+  const base = { partyKind: 'customer' as const, partyName: doc.customerName, ...sheetPartyDetails(doc), lines, treatment, grandTotal: doc.grandTotal }
   const customerSign = { signNote: 'Received the above goods in good condition', signLabel: 'Customer Seal & Signature' }
   switch (doc.type) {
     case 'invoice': return {
       ...base, ...customerSign, title: 'Tax Invoice', noun: 'invoice', copyLabel: 'Original for Recipient', partyLabel: 'Billed To',
-      partyAddress: doc.billTo, shipTo: doc.shipTo, notes: doc.notes,
+      partyAddress: doc.billTo || doc.partySnapshot?.address, shipTo: doc.shipTo, notes: doc.notes,
       details: [['Invoice No', doc.docNo], ['Invoice Date', sheetDate(doc.date)], ['Due Date', sheetDate(doc.dueDate)], ['Branch', doc.branchCode]],
     }
     case 'proforma': return {

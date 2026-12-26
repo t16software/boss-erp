@@ -24,6 +24,7 @@ import { CrmReports } from './CrmReports'
 import PhoneInput from '../shared/PhoneInput'
 import AssigneeSelect from './AssigneeSelect'
 import SearchSelect from '../shared/SearchSelect'
+import { RecordInternalNotes } from '../shared/InternalNotes'
 
 type Props = {
   canWrite: boolean
@@ -427,6 +428,7 @@ export default function CrmPage({ canWrite, activeTab, onTabChange, customers = 
           <div className="coa-label">Assigned To<AssigneeSelect scope="leads" value={leadForm.assignedTo} onChange={v => setLeadForm({ ...leadForm, assignedTo: v })} placeholder="Search sales person…"/></div>
           <label className="coa-label full">Their message<textarea maxLength={2000} className="coa-input" rows={2} value={leadForm.message ?? ''} onChange={e => setLeadForm({ ...leadForm, message: e.target.value })} placeholder="What they asked for"/></label>
           <label className="coa-label full">Notes<textarea maxLength={2000} className="coa-input" rows={2} value={leadForm.notes} onChange={e => setLeadForm({ ...leadForm, notes: e.target.value })}/></label>
+          <RecordInternalNotes path="crm/leads" id={leadForm.id} party="lead" readOnly={!canWrite}/>
         </FormModal>
       )}
       {dealForm && (
@@ -456,6 +458,7 @@ export default function CrmPage({ canWrite, activeTab, onTabChange, customers = 
           </div>
           <label className="coa-label full">Description<textarea maxLength={2000} className="coa-input" rows={3} value={dealForm.description} onChange={e => setDealForm({ ...dealForm, description: e.target.value })} placeholder="Requirement, scope, decision makers…"/></label>
           {dealForm.stage === 'Closed Lost' && <label className="coa-label full">Lost reason<input maxLength={200} className="coa-input" value={dealForm.lostReason} onChange={e => setDealForm({ ...dealForm, lostReason: e.target.value })}/></label>}
+          <RecordInternalNotes path="crm/deals" id={dealForm.id} party="customer" readOnly={!canWrite}/>
         </FormModal>
       )}
       {contactForm && (
@@ -474,6 +477,7 @@ export default function CrmPage({ canWrite, activeTab, onTabChange, customers = 
           <label className="coa-label">Email<input maxLength={200} className={contactFe.cls('email', 'coa-input')} type="email" value={contactForm.email} onChange={e => setContactForm({ ...contactForm, email: e.target.value })}/><FieldError msg={contactFe.errors.email}/></label>
           <label className="coa-label">Phone<PhoneInput className={contactFe.cls('phone', 'coa-input')} value={contactForm.phone} onChange={e => setContactForm({ ...contactForm, phone: e.target.value })}/><FieldError msg={contactFe.errors.phone}/></label>
           <label className="coa-label full">Tags (comma separated)<input maxLength={255} className="coa-input" value={contactForm.tags.join(', ')} onChange={e => setContactForm({ ...contactForm, tags: e.target.value.split(',').map(t => t.trim()).filter(Boolean) })} placeholder="e.g. Key account, Decision maker"/></label>
+          <RecordInternalNotes path="crm/contacts" id={contactForm.id} party="contact" readOnly={!canWrite}/>
         </FormModal>
       )}
       {actForm && (

@@ -19,6 +19,7 @@ import { pageNums, usePageSize, RowsSelect } from '../shared/tableUtils'
 import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import type { CoaAccount } from '../../types'
 import { fromMax, clampFrom, clampTo, localToday } from '../../services/dates'
+import { RecordInternalNotes } from '../shared/InternalNotes'
 
 // ── Voucher types ─────────────────────────────────────────────────────────────
 type VType = 'payment' | 'receipt' | 'contra' | 'journal' | 'credit-note' | 'debit-note'
@@ -651,6 +652,7 @@ export default function VouchersPage({ canWrite, coaList, tenantId, companyName,
                   ))}
                 </div>
               )}
+              <RecordInternalNotes path="vouchers" id={detail.id} party="party" readOnly={!canWrite}/>
             </div>
             <div className="coa-modal-footer">
               {canWrite && detail.status === 'Posted' && (

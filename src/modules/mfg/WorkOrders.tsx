@@ -7,6 +7,7 @@ import { Badge, CodeCell, INR, Modal, Pagination, Segmented, errMsg, fmtDate } f
 import { n, qtyFmt, type BomRow, type WoDetail, type WoOp, type WorkOrder, type WoStatus } from './mfgTypes'
 import { usePageSize } from '../shared/tableUtils'
 import { useLatest } from '../../services/useLatest'
+import { RecordInternalNotes } from '../shared/InternalNotes'
 
 type Props = { canWrite: boolean; openId: number | null; setOpenId: (id: number | null) => void; onSuccess: (m: string) => void; onError: (m: string) => void }
 type Filter = 'open' | WoStatus | 'all'
@@ -205,6 +206,7 @@ function OrderDetail({ id, canWrite, onBack, onSuccess, onError }: { id: number;
       </div>
     )}
     {w.status !== 'Completed' && w.vouchers.length > 0 && <p className="trv-help" style={{ marginTop: 8 }}>Posted so far: {w.vouchers.join(' · ')}</p>}
+    <div style={{ marginTop: 12 }}><RecordInternalNotes path="mfg/work-orders" id={w.id} party="customer" readOnly={!canWrite}/></div>
 
     {issue && (
       <Modal title={`Issue Materials · ${w.woNo}`} width={640} onClose={() => !busy && setIssue(null)} footer={<>

@@ -74,6 +74,8 @@ import activityLogsRouter from './routes/activity-logs.js'
 import billingRouter      from './routes/billing.js'
 import { publicLeadsRouter } from './routes/crmCapture.js'
 import { docVerifyRouter } from './routes/docVerify.js'
+import { recordNotesRouter } from './routes/recordNotes.js'
+import { docBulkDeleteRouter } from './routes/docBulkDelete.js'
 import errorsRouter from './routes/errors.js'
 import { recordError, requestInfo, describe } from './lib/errorLog.js'
 import { BASE_DOMAIN } from './lib/subdomain.js'
@@ -171,6 +173,8 @@ app.use('/api/public/ai',     aiPublicRouter)     // AI chat widget
 app.use('/api/public/whatsapp', waWebhookRouter)  // WhatsApp Cloud API webhook (token + signature)
 app.use('/api/public/verify', docVerifyRouter)    // document verification page (/verify/<org code>)
 app.use('/api/errors',        errorsRouter)
+app.use(recordNotesRouter)                       // /api/<module>/:id/internal-notes — team-only notes on any record
+app.use(docBulkDeleteRouter)                     // /api/sales-flow|purchase-flow/<kind>/bulk-delete — Delete all (Admins)
 app.use('/api/onboard',       onboardRouter)
 app.use('/api/auth',          authRouter)
 app.use('/api/tenants',       tenantsRouter)

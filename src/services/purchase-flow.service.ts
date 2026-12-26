@@ -5,6 +5,8 @@ import type {
   PFItem, ServiceResult, Vendor,
 } from '../types'
 import { localToday } from './dates'
+import { localDay } from './sales-flow.service'
+import { docPartyName, rememberParties } from './partySnapshot'
 
 const today = () => localToday()
 const dueDate30 = () => { const d = new Date(); d.setDate(d.getDate() + 30); return d.toISOString().slice(0, 10) }
@@ -221,6 +223,36 @@ export function createDebitNoteFromInvoice(data: PurchaseFlowData, pinvId: numbe
   return { ok: true, data: { ...data, debitNotes: [...data.debitNotes, dn] } }
 }
 
-export function getVendorName(vendors: Vendor[], id: number) {
-  return vendors.find(v => v.id === id)?.name ?? '—'
+/** The vendor's name — on a document (doc), as it was then (party_snapshot); else the record, or a deleted vendor's last name */
+export function getVendorName(vendors: Vendor[], id: number, doc?: unknown) {
+  return docPartyName('vendor', doc, vendors, id)
+}
+
+/**
+ * The /purchase-flow API returns every document's number as docNo (and NUMERIC as strings). Map them onto
+ * the PurchaseFlowData shape the dashboard, search, reports and activity log read (pinvNo, grnNo …),
+ * keeping the original fields so either name works — as normalizeSalesFlow does for sales.
+ */
+export function normalizePurchaseFlow(raw: Partial<Record<keyof PurchaseFlowData, unknown[]>>): Partial<PurchaseFlowData> {
+  type Row = Record<string, unknown>
+  const n = (v: unknown) => Number(v) || 0
+  const map = <T,>(list: unknown[] | undefined, noKey: string, money = true) => list === undefined ? undefined : (list as Row[]).map(r => ({
+    ...r,
+    [noKey]: String(r[noKey] ?? r.docNo ?? ''),
+    date: localDay(r.date),
+    ...('dueDate' in r ? { dueDate: localDay(r.dueDate) } : {}),
+    ...(money ? { subtotal: n(r.subtotal), totalTax: n(r.totalTax), grandTotal: n(r.grandTotal ?? r.amount) } : {}),
+    ...('amount' in r ? { amount: n(r.amount) } : {}),
+    items: Array.isArray(r.items) ? r.items : [],
+  })) as unknown as T[]
+  const out: Partial<PurchaseFlowData> = {}
+  const set = <K extends keyof PurchaseFlowData>(k: K, v: PurchaseFlowData[K] | undefined) => { if (v) out[k] = v }
+  set('requests',   map<PurchaseRequest>(raw.requests, 'prNo'))
+  set('quotations', map<PurchaseQuotation>(raw.quotations, 'pqNo'))
+  set('orders',     map<PurchaseFlowOrder>(raw.orders, 'pfPoNo'))
+  set('grns',       map<GoodsReceiveNote>(raw.grns, 'grnNo', false))
+  set('invoices',   map<PurchaseInvoice>(raw.invoices, 'pinvNo'))
+  set('debitNotes', map<DebitNote>(raw.debitNotes, 'dnNo'))
+  for (const k of ['quotations', 'orders', 'grns', 'invoices', 'debitNotes'] as const) rememberParties('vendor', out[k])
+  return out
 }

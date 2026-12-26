@@ -6,6 +6,21 @@ import { useEffect, useRef } from 'react'
 import JsBarcode from 'jsbarcode'
 import type { PosOrder, PosSettings } from '../../types'
 
+/** POS numbers: never negative, at most 8 digits before the decimal point (server: POS_MAX in routes/pos.ts) */
+export const POS_MAX = 99_999_999.99
+/** What a POS amount box keeps of what was typed / pasted: digits, one point, 8 digits before it, `decimals` after */
+export function posAmount(raw: string, decimals = 2): string {
+  const clean = raw.replace(/[^0-9.]/g, '')
+  const dot = clean.indexOf('.')
+  const whole = (dot < 0 ? clean : clean.slice(0, dot)).replace(/^0+(?=\d)/, '').slice(0, 8)
+  if (dot < 0 || decimals === 0) return whole
+  return `${whole || '0'}.${clean.slice(dot + 1).replace(/\./g, '').slice(0, decimals)}`
+}
+/** Number boxes: the keys that would make a value negative or exponential never get in */
+export const blockSignKeys = (e: { key: string; preventDefault: () => void }) => { if (['-', '+', 'e', 'E'].includes(e.key)) e.preventDefault() }
+/** A typed number kept between 0 and `max` (and within 8 digits) */
+export const clampPos = (n: number, max = POS_MAX) => (Number.isFinite(n) ? Math.min(Math.max(n, 0), max) : 0)
+
 export function fmtDate(d: string) {
   return new Date(d).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 }

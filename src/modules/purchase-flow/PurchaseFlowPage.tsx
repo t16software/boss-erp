@@ -238,14 +238,14 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
         action: editPQId !== null ? 'updated' : 'created',
         notes: editPQId !== null
           ? buildDiff([
-              ['Vendor', getVendorName(vendors, orig?.vendorId ?? 0), getVendorName(vendors, pqForm.vendorId)],
+              ['Vendor', getVendorName(vendors, orig?.vendorId ?? 0), getVendorName(vendors, pqForm.vendorId, pqForm)],
               ['Date',   orig?.date,   pqForm.date],
               ['Status', orig?.status, pqForm.status],
               ['Items',  orig?.items?.length, pqForm.items.length],
               ['Total',  orig?.grandTotal !== undefined ? `₹${Number(orig.grandTotal).toFixed(2)}` : undefined, `₹${pqForm.items.reduce((s, i) => s + i.total, 0).toFixed(2)}`],
             ]) || undefined
           : buildSummary([
-              ['Vendor', getVendorName(vendors, pqForm.vendorId)],
+              ['Vendor', getVendorName(vendors, pqForm.vendorId, pqForm)],
               ['Items',  pqForm.items.length],
               ['Total',  `₹${pqForm.items.reduce((s, i) => s + i.total, 0).toFixed(2)}`],
             ]) || undefined,
@@ -259,7 +259,7 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
     if (res.ok && res.data && res.data.orders.length) {
       const doc = res.data.orders.reduce((m, x) => x.id > m.id ? x : m)
       void logActivity({ tenantId, docType: 'purchase-order', docId: doc.id, docNo: doc.pfPoNo, action: 'created',
-        notes: buildSummary([['From PQ', q.pqNo], ['Vendor', getVendorName(vendors, q.vendorId)]]) || undefined })
+        notes: buildSummary([['From PQ', q.pqNo], ['Vendor', getVendorName(vendors, q.vendorId, q)]]) || undefined })
     }
     setTab('orders')
   }
@@ -280,14 +280,14 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
         action: editPFOId !== null ? 'updated' : 'created',
         notes: editPFOId !== null
           ? buildDiff([
-              ['Vendor', getVendorName(vendors, orig?.vendorId ?? 0), getVendorName(vendors, pfoForm.vendorId)],
+              ['Vendor', getVendorName(vendors, orig?.vendorId ?? 0), getVendorName(vendors, pfoForm.vendorId, pfoForm)],
               ['Date',   orig?.date,   pfoForm.date],
               ['Status', orig?.status, pfoForm.status],
               ['Items',  orig?.items?.length, pfoForm.items.length],
               ['Total',  orig?.grandTotal !== undefined ? `₹${Number(orig.grandTotal).toFixed(2)}` : undefined, `₹${pfoForm.items.reduce((s, i) => s + i.total, 0).toFixed(2)}`],
             ]) || undefined
           : buildSummary([
-              ['Vendor', getVendorName(vendors, pfoForm.vendorId)],
+              ['Vendor', getVendorName(vendors, pfoForm.vendorId, pfoForm)],
               ['Items',  pfoForm.items.length],
               ['Total',  `₹${pfoForm.items.reduce((s, i) => s + i.total, 0).toFixed(2)}`],
             ]) || undefined,
@@ -301,7 +301,7 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
     if (res.ok && res.data && res.data.grns.length) {
       const doc = res.data.grns.reduce((m, x) => x.id > m.id ? x : m)
       void logActivity({ tenantId, docType: 'grn', docId: doc.id, docNo: doc.grnNo, action: 'created',
-        notes: buildSummary([['From PO', o.pfPoNo], ['Vendor', getVendorName(vendors, o.vendorId)]]) || undefined })
+        notes: buildSummary([['From PO', o.pfPoNo], ['Vendor', getVendorName(vendors, o.vendorId, o)]]) || undefined })
     }
     setTab('grns')
   }
@@ -322,13 +322,13 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
         action: editGRNId !== null ? 'updated' : 'created',
         notes: editGRNId !== null
           ? buildDiff([
-              ['Vendor', getVendorName(vendors, orig?.vendorId ?? 0), getVendorName(vendors, grnForm.vendorId)],
+              ['Vendor', getVendorName(vendors, orig?.vendorId ?? 0), getVendorName(vendors, grnForm.vendorId, grnForm)],
               ['Date',   orig?.date,   grnForm.date],
               ['Status', orig?.status, grnForm.status],
               ['Items',  orig?.items?.length, grnForm.items.length],
             ]) || undefined
           : buildSummary([
-              ['Vendor', getVendorName(vendors, grnForm.vendorId)],
+              ['Vendor', getVendorName(vendors, grnForm.vendorId, grnForm)],
               ['Items',  grnForm.items.length],
             ]) || undefined,
       })
@@ -341,7 +341,7 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
     if (res.ok && res.data && res.data.invoices.length) {
       const doc = res.data.invoices.reduce((m, x) => x.id > m.id ? x : m)
       void logActivity({ tenantId, docType: 'purchase-invoice', docId: doc.id, docNo: doc.pinvNo, action: 'created',
-        notes: buildSummary([['From GRN', g.grnNo], ['Vendor', getVendorName(vendors, g.vendorId)]]) || undefined })
+        notes: buildSummary([['From GRN', g.grnNo], ['Vendor', getVendorName(vendors, g.vendorId, g)]]) || undefined })
     }
     setTab('invoices')
   }
@@ -362,7 +362,7 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
         action: editPInvId !== null ? 'updated' : 'created',
         notes: editPInvId !== null
           ? buildDiff([
-              ['Vendor', getVendorName(vendors, orig?.vendorId ?? 0), getVendorName(vendors, pinvForm.vendorId)],
+              ['Vendor', getVendorName(vendors, orig?.vendorId ?? 0), getVendorName(vendors, pinvForm.vendorId, pinvForm)],
               ['Date',   orig?.date,        pinvForm.date],
               ['Due',    orig?.dueDate,     pinvForm.dueDate],
               ['Status', orig?.status,      pinvForm.status],
@@ -370,7 +370,7 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
               ['Total',  orig?.grandTotal !== undefined ? `₹${Number(orig.grandTotal).toFixed(2)}` : undefined, `₹${pinvForm.items.reduce((s, i) => s + i.total, 0).toFixed(2)}`],
             ]) || undefined
           : buildSummary([
-              ['Vendor', getVendorName(vendors, pinvForm.vendorId)],
+              ['Vendor', getVendorName(vendors, pinvForm.vendorId, pinvForm)],
               ['Items',  pinvForm.items.length],
               ['Total',  `₹${pinvForm.items.reduce((s, i) => s + i.total, 0).toFixed(2)}`],
             ]) || undefined,
@@ -384,7 +384,7 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
     if (res.ok && res.data && res.data.debitNotes.length) {
       const doc = res.data.debitNotes.reduce((m, x) => x.id > m.id ? x : m)
       void logActivity({ tenantId, docType: 'debit-note', docId: doc.id, docNo: doc.dnNo, action: 'created',
-        notes: buildSummary([['From Invoice', inv.pinvNo], ['Vendor', getVendorName(vendors, inv.vendorId)], ['Amount', `₹${inv.grandTotal.toFixed(2)}`]]) || undefined })
+        notes: buildSummary([['From Invoice', inv.pinvNo], ['Vendor', getVendorName(vendors, inv.vendorId, inv)], ['Amount', `₹${inv.grandTotal.toFixed(2)}`]]) || undefined })
     }
     setTab('debitNotes')
   }
@@ -409,14 +409,14 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
         action: editDNId !== null ? 'updated' : 'created',
         notes: editDNId !== null
           ? buildDiff([
-              ['Vendor', getVendorName(vendors, orig?.vendorId ?? 0), getVendorName(vendors, dnForm.vendorId)],
+              ['Vendor', getVendorName(vendors, orig?.vendorId ?? 0), getVendorName(vendors, dnForm.vendorId, dnForm)],
               ['Date',   orig?.date,   dnForm.date],
               ['Status', orig?.status, dnForm.status],
               ['Reason', orig?.reason, dnForm.reason],
               ['Amount', orig?.amount !== undefined ? `₹${Number(orig.amount).toFixed(2)}` : undefined, `₹${dnForm.amount.toFixed(2)}`],
             ]) || undefined
           : buildSummary([
-              ['Vendor', getVendorName(vendors, dnForm.vendorId)],
+              ['Vendor', getVendorName(vendors, dnForm.vendorId, dnForm)],
               ['Reason', dnForm.reason],
               ['Amount', `₹${dnForm.amount.toFixed(2)}`],
             ]) || undefined,
@@ -431,11 +431,11 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
     const tenant = (x: { tenantId: number }) => x.tenantId === tenantId
     const dateF = (x: { date: string }) => (!dateFrom || x.date >= dateFrom) && (!dateTo || x.date <= dateTo)
     if (tab === 'requests')   return data.requests.filter(tenant).filter(dateF).filter(r => !q || r.prNo.toLowerCase().includes(q) || r.requestedBy.toLowerCase().includes(q) || r.department.toLowerCase().includes(q)).sort((a,b) => b.id - a.id)
-    if (tab === 'quotations') return data.quotations.filter(tenant).filter(dateF).filter(q2 => !q || q2.pqNo.toLowerCase().includes(q) || getVendorName(vendors, q2.vendorId).toLowerCase().includes(q)).sort((a,b) => b.id - a.id)
-    if (tab === 'orders')     return data.orders.filter(tenant).filter(dateF).filter(o => !q || o.pfPoNo.toLowerCase().includes(q) || getVendorName(vendors, o.vendorId).toLowerCase().includes(q)).sort((a,b) => b.id - a.id)
-    if (tab === 'grns')       return data.grns.filter(tenant).filter(dateF).filter(g => !q || g.grnNo.toLowerCase().includes(q) || getVendorName(vendors, g.vendorId).toLowerCase().includes(q)).sort((a,b) => b.id - a.id)
-    if (tab === 'invoices')   return data.invoices.filter(tenant).filter(dateF).filter(i => !q || i.pinvNo.toLowerCase().includes(q) || getVendorName(vendors, i.vendorId).toLowerCase().includes(q)).sort((a,b) => b.id - a.id)
-    return data.debitNotes.filter(tenant).filter(dateF).filter(d => !q || d.dnNo.toLowerCase().includes(q) || getVendorName(vendors, d.vendorId).toLowerCase().includes(q)).sort((a,b) => b.id - a.id)
+    if (tab === 'quotations') return data.quotations.filter(tenant).filter(dateF).filter(q2 => !q || q2.pqNo.toLowerCase().includes(q) || getVendorName(vendors, q2.vendorId, q2).toLowerCase().includes(q)).sort((a,b) => b.id - a.id)
+    if (tab === 'orders')     return data.orders.filter(tenant).filter(dateF).filter(o => !q || o.pfPoNo.toLowerCase().includes(q) || getVendorName(vendors, o.vendorId, o).toLowerCase().includes(q)).sort((a,b) => b.id - a.id)
+    if (tab === 'grns')       return data.grns.filter(tenant).filter(dateF).filter(g => !q || g.grnNo.toLowerCase().includes(q) || getVendorName(vendors, g.vendorId, g).toLowerCase().includes(q)).sort((a,b) => b.id - a.id)
+    if (tab === 'invoices')   return data.invoices.filter(tenant).filter(dateF).filter(i => !q || i.pinvNo.toLowerCase().includes(q) || getVendorName(vendors, i.vendorId, i).toLowerCase().includes(q)).sort((a,b) => b.id - a.id)
+    return data.debitNotes.filter(tenant).filter(dateF).filter(d => !q || d.dnNo.toLowerCase().includes(q) || getVendorName(vendors, d.vendorId, d).toLowerCase().includes(q)).sort((a,b) => b.id - a.id)
   }, [tab, data, search, dateFrom, dateTo, vendors, tenantId])
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
@@ -561,7 +561,7 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
               {(paged as PurchaseQuotation[]).map(q => (
                 <tr key={q.id}>
                   <td><strong>{q.pqNo}</strong><BranchTag code={q.branchCode}/></td>
-                  <td>{q.date}</td><td>{getVendorName(vendors, q.vendorId)}</td>
+                  <td>{q.date}</td><td>{getVendorName(vendors, q.vendorId, q)}</td>
                   <td>{q.prId ? data.requests.find(r => r.id === q.prId)?.prNo ?? '—' : '—'}</td>
                   <td>{INR(q.grandTotal)}</td><td>{badge(q.status)}</td>
                   <td>
@@ -585,7 +585,7 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
               {(paged as PurchaseFlowOrder[]).map(o => (
                 <tr key={o.id}>
                   <td><strong>{o.pfPoNo}</strong><BranchTag code={o.branchCode}/></td>
-                  <td>{o.date}</td><td>{getVendorName(vendors, o.vendorId)}</td>
+                  <td>{o.date}</td><td>{getVendorName(vendors, o.vendorId, o)}</td>
                   <td>{o.pqId ? data.quotations.find(q => q.id === o.pqId)?.pqNo ?? '—' : '—'}</td>
                   <td>{INR(o.grandTotal)}</td><td>{badge(o.status)}</td>
                   <td>
@@ -609,7 +609,7 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
               {(paged as GoodsReceiveNote[]).map(g => (
                 <tr key={g.id}>
                   <td><strong>{g.grnNo}</strong><BranchTag code={g.branchCode}/></td>
-                  <td>{g.date}</td><td>{getVendorName(vendors, g.vendorId)}</td>
+                  <td>{g.date}</td><td>{getVendorName(vendors, g.vendorId, g)}</td>
                   <td>{g.pfPoId ? data.orders.find(o => o.id === g.pfPoId)?.pfPoNo ?? '—' : '—'}</td>
                   <td>{g.items.length}</td><td>{badge(g.status)}</td>
                   <td>
@@ -633,7 +633,7 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
               {(paged as PurchaseInvoice[]).map(inv => (
                 <tr key={inv.id}>
                   <td><strong>{inv.pinvNo}</strong></td>
-                  <td>{inv.date}</td><td>{inv.dueDate}</td><td>{getVendorName(vendors, inv.vendorId)}</td>
+                  <td>{inv.date}</td><td>{inv.dueDate}</td><td>{getVendorName(vendors, inv.vendorId, inv)}</td>
                   <td>{inv.grnId ? data.grns.find(g => g.id === inv.grnId)?.grnNo ?? '—' : '—'}</td>
                   <td>{INR(inv.grandTotal)}</td><td>{badge(inv.status)}</td>
                   <td>
@@ -657,7 +657,7 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
               {(paged as DebitNote[]).map(dn => (
                 <tr key={dn.id}>
                   <td><strong>{dn.dnNo}</strong></td>
-                  <td>{dn.date}</td><td>{getVendorName(vendors, dn.vendorId)}</td>
+                  <td>{dn.date}</td><td>{getVendorName(vendors, dn.vendorId, dn)}</td>
                   <td>{dn.pinvId ? data.invoices.find(i => i.id === dn.pinvId)?.pinvNo ?? '—' : '—'}</td>
                   <td>{dn.reason}</td><td>{INR(dn.amount)}</td><td>{badge(dn.status)}</td>
                   <td>
@@ -767,7 +767,7 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
                 <label>Date<input type="date" value={pfoForm.date} onChange={e => setPFOForm(p => ({ ...p, date: e.target.value }))}/></label>
                 <label>PQ Ref<select value={pfoForm.pqId ?? 0} onChange={e => setPFOForm(p => ({ ...p, pqId: +e.target.value || null }))}>
                   <option value={0}>— none —</option>
-                  {data.quotations.filter(q => q.tenantId === tenantId).map(q => <option key={q.id} value={q.id}>{q.pqNo} – {getVendorName(vendors, q.vendorId)}</option>)}
+                  {data.quotations.filter(q => q.tenantId === tenantId).map(q => <option key={q.id} value={q.id}>{q.pqNo} – {getVendorName(vendors, q.vendorId, q)}</option>)}
                 </select></label>
                 {multiBranch() && (<label>Branch<select disabled={!canPickBranch()} value={pfoForm.branchCode} onChange={e => setPFOForm(p => ({ ...p, branchCode: e.target.value }))}>
                   {branches.map(b => <option key={b.code} value={b.code}>{b.name}</option>)}
@@ -804,7 +804,7 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
                 <label>Date<input type="date" value={grnForm.date} onChange={e => setGRNForm(p => ({ ...p, date: e.target.value }))}/></label>
                 <label>PO Ref<select value={grnForm.pfPoId ?? 0} onChange={e => setGRNForm(p => ({ ...p, pfPoId: +e.target.value || null }))}>
                   <option value={0}>— none —</option>
-                  {data.orders.filter(o => o.tenantId === tenantId).map(o => <option key={o.id} value={o.id}>{o.pfPoNo} – {getVendorName(vendors, o.vendorId)}</option>)}
+                  {data.orders.filter(o => o.tenantId === tenantId).map(o => <option key={o.id} value={o.id}>{o.pfPoNo} – {getVendorName(vendors, o.vendorId, o)}</option>)}
                 </select></label>
                 {multiBranch() && (<label>Branch<select disabled={!canPickBranch()} value={grnForm.branchCode} onChange={e => setGRNForm(p => ({ ...p, branchCode: e.target.value }))}>
                   {branches.map(b => <option key={b.code} value={b.code}>{b.name}</option>)}
@@ -842,7 +842,7 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
                 <label>Due Date<input type="date" value={pinvForm.dueDate} onChange={e => setPInvForm(p => ({ ...p, dueDate: e.target.value }))}/></label>
                 <label>GRN Ref<select value={pinvForm.grnId ?? 0} onChange={e => setPInvForm(p => ({ ...p, grnId: +e.target.value || null }))}>
                   <option value={0}>— none —</option>
-                  {data.grns.filter(g => g.tenantId === tenantId).map(g => <option key={g.id} value={g.id}>{g.grnNo} – {getVendorName(vendors, g.vendorId)}</option>)}
+                  {data.grns.filter(g => g.tenantId === tenantId).map(g => <option key={g.id} value={g.id}>{g.grnNo} – {getVendorName(vendors, g.vendorId, g)}</option>)}
                 </select></label>
                 {multiBranch() && (<label>Branch<select disabled={!canPickBranch()} value={pinvForm.branchCode} onChange={e => setPInvForm(p => ({ ...p, branchCode: e.target.value }))}>
                   {branches.map(b => <option key={b.code} value={b.code}>{b.name}</option>)}
@@ -879,7 +879,7 @@ export default function PurchaseFlowPage({ data, onUpdate, vendors, branches, ca
                 <label>Date<input type="date" value={dnForm.date} onChange={e => setDNForm(p => ({ ...p, date: e.target.value }))}/></label>
                 <label>Invoice Ref<select value={dnForm.pinvId ?? 0} onChange={e => setDNForm(p => ({ ...p, pinvId: +e.target.value || null }))}>
                   <option value={0}>— none —</option>
-                  {data.invoices.filter(i => i.tenantId === tenantId).map(i => <option key={i.id} value={i.id}>{i.pinvNo} – {getVendorName(vendors, i.vendorId)}</option>)}
+                  {data.invoices.filter(i => i.tenantId === tenantId).map(i => <option key={i.id} value={i.id}>{i.pinvNo} – {getVendorName(vendors, i.vendorId, i)}</option>)}
                 </select></label>
                 {multiBranch() && (<label>Branch<select disabled={!canPickBranch()} value={dnForm.branchCode} onChange={e => setDNForm(p => ({ ...p, branchCode: e.target.value }))}>
                   {branches.map(b => <option key={b.code} value={b.code}>{b.name}</option>)}

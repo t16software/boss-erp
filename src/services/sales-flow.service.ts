@@ -5,6 +5,7 @@ import type {
   SFItem, ServiceResult, Customer,
 } from '../types'
 import { localToday } from './dates'
+import { docPartyName, rememberParties } from './partySnapshot'
 
 const today = () => localToday()
 const dueDate30 = () => { const d = new Date(); d.setDate(d.getDate() + 30); return d.toISOString().slice(0, 10) }
@@ -292,9 +293,11 @@ export function normalizeSalesFlow(raw: Partial<Record<keyof SalesFlowData, unkn
   if (raw.proposals) out.proposals = (raw.proposals as Row[]).map(r => ({ ...r, date: d(r.date) })) as unknown as Proposal[]
   if (raw.packingLists) out.packingLists = (raw.packingLists as Row[]).map(r => ({ ...r, date: d(r.date) })) as unknown as PackingList[]
   if (raw.deliveryVouchers) out.deliveryVouchers = (raw.deliveryVouchers as Row[]).map(r => ({ ...r, date: d(r.date) })) as unknown as DeliveryVoucher[]
+  for (const k of ['invoices', 'proformaInvoices', 'creditNotes', 'proposals', 'packingLists', 'deliveryVouchers'] as const) rememberParties('customer', out[k])
   return out
 }
 
-export function getCustomerName(customers: Customer[], id: number) {
-  return customers.find(c => c.id === id)?.name ?? '—'
+/** The customer's name — on a document (doc), as it was then (party_snapshot); else the record, or a deleted customer's last name */
+export function getCustomerName(customers: Customer[], id: number, doc?: unknown) {
+  return docPartyName('customer', doc, customers, id)
 }

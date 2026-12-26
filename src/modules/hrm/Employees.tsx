@@ -9,6 +9,7 @@ import { num } from './hrTypes'
 import PhoneInput from '../shared/PhoneInput'
 import { usePageSize } from '../shared/tableUtils'
 import SearchSelect from '../shared/SearchSelect'
+import { RecordInternalNotes } from '../shared/InternalNotes'
 
 type Dept = { id: number; code: string; name: string; active: boolean }
 type LinkUser = { id: number; name: string; email: string; role: string; employeeId: number | null }
@@ -222,6 +223,7 @@ function EmployeeWindow({ emp, employees, depts, users, canWrite, onClose, onSav
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 12, fontSize: '0.78rem', color: '#475569' }}>Notes<textarea maxLength={1000} rows={2} value={form.notes} onChange={e => set('notes', e.target.value)}/></label>
       </fieldset>)}
 
+      {section === 'details' && emp && <RecordInternalNotes path="hrm/employees" id={emp.id} party="employee" readOnly={!canWrite}/>}
       {section === 'salary' && emp && <SalaryHistory emp={emp} canWrite={canWrite} onSaved={msg => onSaved(msg, true)} onError={onError}/>}
       {section === 'documents' && emp && <Documents emp={emp} canWrite={canWrite} onSuccess={onSuccess} onError={onError}/>}
       {section === 'leave' && emp && <LeaveBalance emp={emp} canWrite={canWrite} onSuccess={onSuccess} onError={onError}/>}

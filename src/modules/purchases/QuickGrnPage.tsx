@@ -16,6 +16,7 @@ import { newProductsNote } from '../../services/newProducts'
 import type { Branch, Product } from '../../types'
 import './QuickGrnPage.css'
 import { QuickCustomerDialog } from '../shared/QuickCustomer'
+import { useQuickProduct } from '../shared/QuickProduct'
 
 type Vendor = { id: number; code?: string; name: string; status?: string; deletedAt?: string | null }
 type DocItem = { productId?: number | null; productName: string; qty: number; unit?: string; unitPrice?: number; taxPct?: number }
@@ -190,6 +191,14 @@ export default function QuickGrnPage() {
     setPoId(po.id); setLines(next); setErrors(e => ({ ...e, items: '' }))
   }
 
+  // Add the scanned name to Products now (with its details), then receive it
+  const quickProduct = useQuickProduct(tenantId, 'Quick GRN', true)
+  const addToProductsNow = (text: string) => {
+    void quickProduct.onCreate?.(text)?.then(id => {
+      if (!id) return
+      api.get<Product>(`/products/${id}`).then(p => { setProducts(l => (l.some(x => x.id === p.id) ? l : [...l, p])); addProduct(p); setScan('') }).catch(() => {})
+    })
+  }
   const addProduct = (p: Product, qty = 1) => {
     setLines(ls => {
       const at = ls.findIndex(l => l.productId === p.id)
@@ -420,6 +429,12 @@ export default function QuickGrnPage() {
                 <span><b>New item “{scan.trim()}”</b><small>Not in Products yet — it is added to Products when you save the GRN as received</small></span>
               </button>
             )}
+            {scan.trim().length >= 2 && productMatches.length === 0 && (
+              <button type="button" className="qg-new-item" onClick={() => addToProductsNow(scan.trim())}>
+                <Plus size={18}/>
+                <span><b>Add “{scan.trim()}” to Products now</b><small>Set its code, HSN, prices and GST first, then receive it</small></span>
+              </button>
+            )}
             {scanMsg && <p className="qg-toast" role="status"><Check size={14}/> {scanMsg}</p>}
             {errors.items && <p className="qg-error">{errors.items}</p>}
           </div>
@@ -538,8 +553,9 @@ export default function QuickGrnPage() {
         />
       )}
     </div>
+    {/* Outside .qg so the app's form styles apply */}
+    {quickProduct.dialog}
     {addVendor !== null && (
-      // Outside .qg so the app's form styles apply
       <QuickCustomerDialog kind="vendor" from="Quick GRN" name={addVendor} tenantId={tenantId} onClose={() => setAddVendor(null)}
         onCreated={c => {
           const v: Vendor = { id: c.id, code: c.code, name: c.name, status: c.status }

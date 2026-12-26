@@ -11,7 +11,7 @@ import {
 import type { PosConfig, PosCounter, PosPaymentMethod, PosSettings } from '../../types'
 import { posSettingsOf, loadPosDevice, savePosDevice, type PosDevice } from '../../services/posSettings'
 import { EMAIL_RE } from '../shared/fieldErrors'
-import { ReceiptPaper, UpiQrCode, buildUpiUrl, printReceipt, sampleOrder, fmtCurrency } from './posShared'
+import { ReceiptPaper, UpiQrCode, buildUpiUrl, printReceipt, sampleOrder, fmtCurrency, blockSignKeys } from './posShared'
 
 type Section = 'checkout' | 'upi' | 'register' | 'receipt' | 'shift' | 'alerts' | 'counters' | 'device'
 const SECTIONS: { key: Section; label: string; hint: string; Icon: typeof Banknote }[] = [
@@ -238,6 +238,10 @@ export default function PosConfigPanel({ posConfig, tenantId, brandName, cashier
                 <Segmented value={s.gridDensity} disabled={ro} onChange={v => set('gridDensity', v)}
                   options={[['compact', 'Compact'], ['comfortable', 'Standard'], ['large', 'Large']]}/>
               </Row>
+              <Row label="Products on phones" hint="List shows one product per row (more on screen); grid shows cards — 2 across, 3 with compact size">
+                <Segmented value={s.mobileProductView} disabled={ro} onChange={v => set('mobileProductView', v)}
+                  options={[['list', 'List'], ['grid', 'Grid']]}/>
+              </Row>
               <Row label="Stock on cards" hint="Show “12 in stock” / “Low” on each card"><Switch checked={s.showStock} disabled={ro} onChange={v => set('showStock', v)}/></Row>
               <Row label="Product code" hint="Show the code and unit under the name"><Switch checked={s.showProductCode} disabled={ro} onChange={v => set('showProductCode', v)}/></Row>
               <Row label="Hide out-of-stock items" hint="Out-of-stock products are left out of the grid (services always show)"><Switch checked={s.hideOutOfStock} disabled={ro} onChange={v => set('hideOutOfStock', v)}/></Row>
@@ -292,7 +296,7 @@ export default function PosConfigPanel({ posConfig, tenantId, brandName, cashier
                 <Switch checked={s.blindClose} disabled={ro} onChange={v => set('blindClose', v)}/>
               </Row>
               <Row label="Variance limit (₹)" hint="If the count is off by more than this, the cashier must add a note. 0 = no limit.">
-                <input className="pcf-input pcf-input--num" type="number" min={0} step={1} disabled={ro} value={s.varianceLimit || ''} placeholder="0"
+                <input className="pcf-input pcf-input--num" type="number" min={0} step={1} disabled={ro} value={s.varianceLimit || ''} placeholder="0" onKeyDown={blockSignKeys}
                   onChange={e => set('varianceLimit', Math.max(0, Number(e.target.value) || 0))}/>
               </Row>
             </Card>

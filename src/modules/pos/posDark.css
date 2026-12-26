@@ -532,11 +532,11 @@
 
 /* Phones: the compact product list in the dark theme */
 @media (max-width: 760px) {
-  .pos-shell.pos-dark .pos-product-card { background: #151e30; border: 1px solid #24324d; border-left: 4px solid var(--cat); box-shadow: none; }
-  .pos-shell.pos-dark .pos-product-card:hover:not(:disabled) { background: color-mix(in srgb, var(--cat) 8%, #151e30); box-shadow: none; }
-  .pos-shell.pos-dark .pos-product-card.in-cart { background: color-mix(in srgb, var(--bp) 14%, #151e30); border-color: color-mix(in srgb, var(--bp) 45%, #24324d); border-left-color: var(--bp); }
-  .pos-shell.pos-dark .pos-product-card.out-of-stock { background: #111827; border-left-color: #334155; }
-  .pos-shell.pos-dark .pos-pc-qty { box-shadow: 0 0 0 2px #151e30; }
+  .pos-shell.pos-dark .pos-m-list .pos-product-card { background: #151e30; border: 1px solid #24324d; border-left: 4px solid var(--cat); box-shadow: none; }
+  .pos-shell.pos-dark .pos-m-list .pos-product-card:hover:not(:disabled) { background: color-mix(in srgb, var(--cat) 8%, #151e30); box-shadow: none; }
+  .pos-shell.pos-dark .pos-m-list .pos-product-card.in-cart { background: color-mix(in srgb, var(--bp) 14%, #151e30); border-color: color-mix(in srgb, var(--bp) 45%, #24324d); border-left-color: var(--bp); }
+  .pos-shell.pos-dark .pos-m-list .pos-product-card.out-of-stock { background: #111827; border-left-color: #334155; }
+  .pos-shell.pos-dark .pos-m-list .pos-pc-qty { box-shadow: 0 0 0 2px #151e30; }
 }
 
 /* POS → Orders: opened rows in the dark theme */

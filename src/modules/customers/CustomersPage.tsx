@@ -24,6 +24,7 @@ import PhoneInput from '../shared/PhoneInput'
 import GstinFetch from '../shared/GstinFetch'
 import BranchTag, { branchOf } from '../shared/BranchTag'
 import { failed, type SyncResult } from '../../services/syncResult'
+import { RecordInternalNotes } from '../shared/InternalNotes'
 
 const PAYMENT_TERMS = CustomerService.PAYMENT_TERMS
 const { contactsOf, emptyContact } = CustomerService
@@ -721,7 +722,7 @@ export default function CustomersPage({
                 <h4>{c.name}</h4>
                 <button className="cu-icon-btn" title="Back to dialog" onClick={() => setViewFullPage(false)}><Minimize2 size={14}/></button>
               </div>
-              <div className="cu-fullpage-body cu-view-body">{body}</div>
+              <div className="cu-fullpage-body cu-view-body">{body}<RecordInternalNotes path="customers" id={c.id} party="customer" readOnly={!canWrite}/></div>
               <div className="cu-fullpage-foot">{footer}</div>
             </div>
           )
@@ -736,7 +737,7 @@ export default function CustomersPage({
                   <button className="coa-modal-close" onClick={closeView} aria-label="Close"><X size={16}/></button>
                 </div>
               </div>
-              <div className="coa-modal-body cu-view-body">{body}</div>
+              <div className="coa-modal-body cu-view-body">{body}<RecordInternalNotes path="customers" id={c.id} party="customer" readOnly={!canWrite}/></div>
               <div className="coa-modal-footer">{footer}</div>
             </div>
           </div>
@@ -936,7 +937,7 @@ export default function CustomersPage({
                 <h4>{title}</h4>
                 <button className="cu-icon-btn" title="Back to dialog" onClick={() => setFormFullPage(false)}><Minimize2 size={14}/></button>
               </div>
-              <div className="cu-fullpage-body">{body}</div>
+              <div className="cu-fullpage-body">{body}<RecordInternalNotes path="customers" id={editId} party="customer" readOnly={!canWrite}/></div>
               <div className="cu-fullpage-foot">{footer}</div>
             </div>
           )
@@ -952,7 +953,7 @@ export default function CustomersPage({
                   <button className="coa-modal-close" onClick={closeForm} aria-label="Close"><X size={16}/></button>
                 </div>
               </div>
-              <div className="coa-modal-body">{body}</div>
+              <div className="coa-modal-body">{body}<RecordInternalNotes path="customers" id={editId} party="customer" readOnly={!canWrite}/></div>
               <div className="coa-modal-footer">{footer}</div>
             </div>
           </div>

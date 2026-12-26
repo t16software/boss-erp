@@ -18,6 +18,9 @@ import BranchTag from '../shared/BranchTag'
 import { InternalNotesField, InternalNotesView } from '../shared/InternalNotes'
 import SearchSelect from '../shared/SearchSelect'
 import { useQuickCustomer } from '../shared/QuickCustomer'
+import { docPartyName, snapOf } from '../../services/partySnapshot'
+import { BulkDeleteDocs } from '../shared/BulkDeleteDocs'
+import { useQuickProduct } from '../shared/QuickProduct'
 
 type DVStatus = 'Draft' | 'In Transit' | 'Delivered' | 'Cancelled'
 const DV_STATUSES: DVStatus[] = ['Draft', 'In Transit', 'Delivered', 'Cancelled']
@@ -94,6 +97,8 @@ type Props = {
   products:  Product[]
   tenantId:  number
   canWrite:  boolean
+  /** Admins: Delete all (the listed documents) */
+  canBulkDelete?: boolean
   onError:   (msg: string) => void
   onSuccess: (msg: string) => void
   onCreateInvoice?: (dv: DVDoc) => void
@@ -102,7 +107,7 @@ type Props = {
   onCountsChange?: (counts: Record<string, number>) => void
 }
 
-export default function DeliveryTab({ customers, branches, products, tenantId, canWrite, onError, onSuccess, onCreateInvoice, seed, onSeedConsumed, onCountsChange }: Props) {
+export default function DeliveryTab({ customers, branches, products, tenantId, canWrite, canBulkDelete = false, onError, onSuccess, onCreateInvoice, seed, onSeedConsumed, onCountsChange }: Props) {
   const [docs, setDocs]               = useState<DVDoc[]>([])
   const [loading, setLoading]         = useState(false)
   const [saving, setSaving]           = useState(false)
@@ -178,9 +183,9 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
         q === '' ||
         d.dvNo.toLowerCase().includes(q) ||
         d.deliveryAddress.toLowerCase().includes(q) ||
-        customers.find(c => c.id === d.customerId)?.name.toLowerCase().includes(q)
+        docPartyName('customer', d, customers, d.customerId, '').toLowerCase().includes(q)
       )
-      .map(d => ({ ...d, customerName: customers.find(c => c.id === d.customerId)?.name ?? '' }))
+      .map(d => ({ ...d, customerName: docPartyName('customer', d, customers, d.customerId, '') }))
     return applySortFilter(base, sort as { col: string | null; dir: 'asc' | 'desc' }, (a, b) => b.id - a.id)
   }, [docs, search, statusFilter, customerFilter, dateFrom, dateTo, tenantId, customers, sort])
 
@@ -204,7 +209,7 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
 
   const openEdit = (d: DVDoc) => {
     setEditId(d.id)
-    setCustQuery(customers.find(c => c.id === d.customerId)?.name ?? '')
+    setCustQuery(docPartyName('customer', d, customers, d.customerId, ''))
     setForm({
       customerId:      d.customerId,
       plRef:           d.plId ? String(d.plId) : '',
@@ -329,7 +334,8 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
   const buildPdf = (d: DVDoc): PdfDocData => ({
     type: 'delivery',
     docNo: d.dvNo, date: d.date, status: d.status,
-    customerName: customerName(d.customerId),
+    customerName: docPartyName('customer', d, customers, d.customerId, '—'),
+    partySnapshot: snapOf(d),
     branchCode: d.branchCode,
     deliveryAddress: d.deliveryAddress,
     notes: d.notes, updatedBy: d.updatedBy,
@@ -341,6 +347,7 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
   // ── render ──────────────────────────────────────────────────────────────
   // "+ Add customer" in the customer search: a short form, then the new customer is selected here
   const quickCust = useQuickCustomer(tenantCustomers, id => { handleCustomerChange(id); fe.clear('customerId') }, tenantId)
+  const quickProduct = useQuickProduct(tenantId, 'a delivery challan')
 
   return (
     <div>
@@ -375,6 +382,10 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
         >
           <Trash2 size={13}/> {showDeleted ? 'Hide Deleted' : 'Show Deleted'}
         </button>
+        {canBulkDelete && canWrite && !showDeleted && (
+          <BulkDeleteDocs path="sales-flow/delivery-vouchers" ids={filtered.map(d => d.id)} noun="delivery challan" plural="delivery challans" filtered={filtered.length !== docs.length}
+            onDone={() => loadDocs(false)} onSuccess={onSuccess} onError={onError}/>
+        )}
         {canWrite && <button className="coa-btn-primary" style={{ flexShrink: 0 }} onClick={openAdd}><Plus size={14}/> New Delivery</button>}
       </div>
 
@@ -401,7 +412,7 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
             const totalQty = items.reduce((s, i) => s + (Number(i.qty) || 0), 0)
             return (
               <SalesRow key={d.id} deleted={isDeleted} onOpen={() => setShowDetail(d)}>
-                <DocCell party={customerName(d.customerId)} no={d.dvNo} branch={branchOf(d)} deleted={isDeleted} sub={d.notes || undefined}/>
+                <DocCell party={docPartyName('customer', d, customers, d.customerId, '—')} no={d.dvNo} branch={branchOf(d)} deleted={isDeleted} sub={d.notes || undefined}/>
                 <DateCell date={d.date}/>
                 <TextCell text={d.deliveryAddress}/>
                 <ItemsCell count={items.length}/>
@@ -525,7 +536,7 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
             <div style={{ position: 'fixed', inset: 0, zIndex: 1100, background: 'var(--bg)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', padding: '0.6rem 1.2rem', background: 'var(--surface)', borderBottom: '1px solid var(--border)', flexShrink: 0 }}>
                 <button className="coa-btn-outline" style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }} onClick={closeDetail}><ArrowLeft size={14}/> Back</button>
-                <h4 style={{ margin: 0, fontSize: '0.95rem', color: 'var(--text-primary)', fontWeight: 700, flex: 1 }}>{d.dvNo} — {customerName(d.customerId)}</h4>
+                <h4 style={{ margin: 0, fontSize: '0.95rem', color: 'var(--text-primary)', fontWeight: 700, flex: 1 }}>{d.dvNo} — {docPartyName('customer', d, customers, d.customerId, '—')}</h4>
                 <button style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#64748b', padding: '0.25rem' }} title="Back to modal" onClick={() => setDetailFullPage(false)}><Minimize2 size={14}/></button>
               </div>
               <div style={{ flex: 1, overflowY: 'auto', padding: '1.2rem max(1.5rem, calc(50vw - 480px))' }}>{detailBody}</div>
@@ -538,7 +549,7 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
           <div className="coa-modal-overlay">
             <div className="coa-modal" style={{ width: 'min(720px,95vw)' }} onClick={e => e.stopPropagation()}>
               <div className="coa-modal-header">
-                <h4 className="coa-form-title">{d.dvNo} — {customerName(d.customerId)}</h4>
+                <h4 className="coa-form-title">{d.dvNo} — {docPartyName('customer', d, customers, d.customerId, '—')}</h4>
                 <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
                   <button className="coa-modal-close" title="Expand" onClick={() => setDetailFullPage(true)}><Maximize2 size={14}/></button>
                   <button className="coa-modal-close" onClick={closeDetail}><X size={15}/></button>
@@ -653,7 +664,7 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
                         placeholder="Product name"
                         inputClassName="po-item-input wide"
                         wrapperStyle={{ flex: '2 1 160px', minWidth: 0 }}
-                      />
+                       onCreate={quickProduct.onCreate} createLabel={t => `Add product “${t}”`}/>
                     )}
                     <input className="po-item-input narrow" style={{ flex: '0 0 65px', textAlign: 'right' }} type="number" min={0} step={0.001} placeholder="Qty" value={it.qty} onChange={e => updateItem(idx, 'qty', Number(e.target.value))}/>
                     <input readOnly={fromSource(it)} title={fromSource(it) ? lockedTip(it) : undefined} maxLength={255} className={`po-item-input narrow${fromSource(it) ? ' is-locked' : ''}`} style={{ flex: '0 0 58px' }} placeholder="Unit" value={it.unit} onChange={e => updateItem(idx, 'unit', e.target.value)}/>
@@ -738,6 +749,7 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
       )}
 
       {quickCust.dialog}
+      {quickProduct.dialog}
     </div>
   )
 }

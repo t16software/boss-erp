@@ -31,6 +31,8 @@ import { useTableSort, applySortFilter, SortTh, usePageSize, RowsSelect } from '
 import { localToday, fromMax, clampFrom, clampTo } from '../../services/dates'
 import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import { defaultBranch, multiBranch } from '../../services/branchScope'
+import { RecordInternalNotes } from '../shared/InternalNotes'
+import { useQuickProduct } from '../shared/QuickProduct'
 
 type Tab = 'stocks' | 'movements' | 'adjustments' | 'valuation'
 
@@ -102,6 +104,7 @@ type MovementForm = {
 }
 
 export default function InventoryPage({ data, products, onUpdate, onReload, canWrite, tenantId, onError, onSuccess, activeTab: activeTabProp, onGoToProducts, focusProductId, onFocusConsumed }: Props) {
+  const quickProduct = useQuickProduct(tenantId, 'a stock movement')
   const [pageSize, setPageSize] = usePageSize()
   const [tab, setTabInternal] = useState<Tab>(activeTabProp ?? 'stocks')
 
@@ -801,6 +804,7 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
                       {isExpanded && (
                         <tr key={`${adj.id}-items`}>
                           <td colSpan={canWrite ? 9 : 8} style={{ padding: 0, background: '#f8fafc' }}>
+                            <div style={{ padding: '0.5rem 1rem 0' }}><RecordInternalNotes path="inventory/adjustments" id={adj.id} party="customer or vendor" readOnly={!canWrite}/></div>
                             {adj.notes && (
                               <div style={{ padding: '0.4rem 1rem', fontSize: '0.78rem', color: '#64748b', background: '#fffbeb', borderBottom: '1px solid #fef3c7' }}>
                                 Notes: {adj.notes}
@@ -1005,7 +1009,7 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
                   strict onClear={() => setMovForm(f => ({ ...f, productId: 0 }))}
                   placeholder="Type to search product…"
                   hasError={!!movFe.errors.productId}
-                />
+                 onCreate={quickProduct.onCreate} createLabel={t => `Add product “${t}”`}/>
                 <FieldError msg={movFe.errors.productId}/>
               </label>
             </div>
@@ -1273,6 +1277,7 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
         />
       )}
       </>)}
+      {quickProduct.dialog}
     </div>
   )
 }

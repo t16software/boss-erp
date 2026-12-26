@@ -20,6 +20,10 @@ import { localToday, fromMax, clampFrom, clampTo } from '../../services/dates'
 import { defaultBranch, canPickBranch, multiBranch } from '../../services/branchScope'
 import { InternalNotesField, InternalNotesView } from '../shared/InternalNotes'
 import SearchSelect from '../shared/SearchSelect'
+import { snapOf } from '../../services/partySnapshot'
+import { BulkDeleteDocs } from '../shared/BulkDeleteDocs'
+import { useQuickProduct } from '../shared/QuickProduct'
+import { useQuickVendor } from '../shared/QuickCustomer'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -215,6 +219,8 @@ type PanelProps = {
   products: Product[]
   tenantId: number
   canWrite: boolean
+  /** Admins: Delete all (the listed documents) */
+  canBulkDelete?: boolean
   gstEnabled: boolean
   onError: (msg: string) => void
   onSuccess: (msg: string) => void
@@ -228,7 +234,7 @@ type PanelProps = {
   onCountsChange?: (counts: Record<string, number>) => void
 }
 
-function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite, gstEnabled, onError, onSuccess, onConvertToQuotation, onConvertToOrder, onConvertToGrn, onConvertToInvoice, onConvertToDebitNote, prefill, onPrefillConsumed, onCountsChange }: PanelProps) {
+function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite, canBulkDelete = false, gstEnabled, onError, onSuccess, onConvertToQuotation, onConvertToOrder, onConvertToGrn, onConvertToInvoice, onConvertToDebitNote, prefill, onPrefillConsumed, onCountsChange }: PanelProps) {
   const [pageSize, setPageSize] = usePageSize()
   const [docs, setDocs]                 = useState<PurchaseDoc[]>([])
   const [loading, setLoading]           = useState(false)
@@ -253,6 +259,8 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
   const [pdfDoc, setPdfDoc]               = useState<PurchasePdfDoc | null>(null)
   // "Sent" only after the RFQ / PO has gone out: no email in its history → ask (email now / mark anyway)
   const sentCheck = useSentMailCheck()
+  const quickProduct = useQuickProduct(tenantId, `a ${tab.label.toLowerCase()}`)
+  const quickVendor = useQuickVendor(tenantId, `a ${tab.label.toLowerCase()}`)
   const [markOnEmail, setMarkOnEmail] = useState<PurchaseDoc | null>(null)
 
   const buildPdf = (d: PurchaseDoc): PurchasePdfDoc => ({
@@ -260,7 +268,8 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
     docNo:      d.docNo,
     date:       d.date,
     status:     d.status,
-    vendorName: tab.hasVendor ? (anyVendor(d.vendorId)?.name ?? undefined) : undefined,
+    vendorName: tab.hasVendor ? (docVendor(d) || undefined) : undefined,
+    partySnapshot: tab.hasVendor ? snapOf(d) : undefined,
     branchCode: d.branchCode || undefined,
     requester:  d.requester  || undefined,
     department: d.department || undefined,
@@ -325,7 +334,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
         (d.docNo ?? '').toLowerCase().includes(q) ||
         (d.requester ?? '').toLowerCase().includes(q) ||
         (d.department ?? '').toLowerCase().includes(q) ||
-        anyVendor(d.vendorId)?.name.toLowerCase().includes(q)
+        docVendor(d).toLowerCase().includes(q)
       )
       .sort((a, b) => b.id - a.id)
   }, [docs, search, statusFilter, vendorFilter, dateFrom, dateTo, tenantId, vendors, tab.hasVendor])
@@ -335,6 +344,8 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
   const totalPages = Math.max(1, Math.ceil(sorted.length / pageSize))
   const paged      = sorted.slice((page - 1) * pageSize, page * pageSize)
   const vendorName = (id: number) => anyVendor(id)?.name ?? '—'
+  /** The vendor as they were on the document (history never changes), else the record */
+  const docVendor = (d: PurchaseDoc) => snapOf(d).name || (anyVendor(d.vendorId)?.name ?? '')
 
   const statusCounts = useMemo(() => {
     const result: Record<string, number> = { total: filtered.length }
@@ -395,7 +406,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
 
   const openEdit = (d: PurchaseDoc) => {
     setEditId(d.id); fe.reset()
-    setVendorQuery(tab.hasVendor ? (anyVendor(d.vendorId)?.name ?? '') : '')
+    setVendorQuery(tab.hasVendor ? docVendor(d) : '')
     setForm({
       vendorId:   d.vendorId   ?? 0,
       date:       d.date       ?? today(),
@@ -603,7 +614,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
                   placeholder="Product name"
                   inputClassName="po-item-input wide"
                   wrapperStyle={{ flex: '2 1 150px', minWidth: 0 }}
-                />
+                 onCreate={quickProduct.onCreate} createLabel={t => `Add product “${t}”`}/>
                 <input className="po-item-input" style={{ flex: '0 0 58px' }} type="number" min={0.001} step={0.001} value={it.qty}       onChange={e => updateItem(idx, 'qty',       Number(e.target.value))}/>
                 <input maxLength={20} className="po-item-input" style={{ flex: '0 0 58px' }} placeholder="Unit"               value={it.unit}      onChange={e => updateItem(idx, 'unit',      e.target.value)}/>
                 <input className="po-item-input" style={{ flex: '1 0 80px' }} type="number" min={0} step={0.01} value={it.unitPrice} onChange={e => updateItem(idx, 'unitPrice', Number(e.target.value))}/>
@@ -652,7 +663,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
               strict onClear={() => setForm(p => ({ ...p, vendorId: 0 }))}
               placeholder="Type to search vendor…"
               hasError={!!fe.errors.vendorId}
-            />
+             onCreate={quickVendor.onCreate} createLabel={t => `Add vendor “${t}”`}/>
             <FieldError msg={fe.errors.vendorId}/>
           </label>
         )}
@@ -797,6 +808,11 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
         >
           <Trash2 size={13}/> {showDeleted ? 'Hide Deleted' : 'Show Deleted'}
         </button>
+        {canBulkDelete && canWrite && !showDeleted && (
+          <BulkDeleteDocs path={tab.endpoint.replace(/^\//, '')} ids={filtered.map(d => d.id)}
+            noun={tab.label.toLowerCase()} plural={tab.key === 'grn' ? 'goods received notes' : `${tab.label.toLowerCase()}s`}
+            filtered={filtered.length !== docs.length} onDone={() => loadDocs(false)} onSuccess={onSuccess} onError={onError}/>
+        )}
         {canWrite && (
           <button className="coa-btn-primary" style={{ flexShrink: 0 }} onClick={openAdd}>
             <Plus size={14}/> New {tab.label}
@@ -844,7 +860,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
                         {isDeleted && <span style={{ fontSize: '0.65rem', background: '#fef2f2', color: '#dc2626', borderRadius: 999, padding: '0 5px', fontWeight: 700, border: '1px solid #fca5a5' }}>Deleted</span>}
                       </div>
                       <span style={{ fontSize: '0.82rem', fontWeight: 500, color: '#1e293b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 210 }}>
-                        {tab.hasVendor ? vendorName(d.vendorId) : (d.requester || '—')}
+                        {tab.hasVendor ? (docVendor(d) || '—') : (d.requester || '—')}
                       </span>
                     </div>
                   </td>
@@ -950,7 +966,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
               {d.dueDate && <span><strong>Due:</strong> {new Date(d.dueDate).toLocaleDateString('en-IN')}</span>}
               {d.supplierInvNo && <span><strong>Supplier bill:</strong> {d.supplierInvNo}{d.supplierInvDate ? ` · ${new Date(d.supplierInvDate).toLocaleDateString('en-IN')}` : ''}</span>}
               {d.branchCode && <span className="branch-meta"><strong>Branch:</strong> <BranchTag code={d.branchCode} always/></span>}
-              {tab.hasVendor && d.vendorId && <span><strong>Vendor:</strong> {vendorName(d.vendorId)}</span>}
+              {tab.hasVendor && d.vendorId && <span><strong>Vendor:</strong> {(docVendor(d) || '—')}</span>}
             </div>
             {(d.requester || d.department) && (
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', marginBottom: '0.75rem' }}>
@@ -1063,7 +1079,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', padding: '0.6rem 1.2rem', background: 'var(--surface)', borderBottom: '1px solid var(--border)', flexShrink: 0 }}>
                 <button className="coa-btn-outline" style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }} onClick={closeDetail}><ArrowLeft size={14}/> Back</button>
                 <h4 style={{ margin: 0, fontSize: '0.95rem', color: 'var(--text-primary)', fontWeight: 700, flex: 1 }}>
-                  {d.docNo}{tab.hasVendor ? ` — ${vendorName(d.vendorId)}` : (d.requester ? ` — ${d.requester}` : '')}
+                  {d.docNo}{tab.hasVendor ? ` — ${(docVendor(d) || '—')}` : (d.requester ? ` — ${d.requester}` : '')}
                 </h4>
                 <button style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#64748b', padding: '0.25rem' }} onClick={() => setDetailFull(false)}><Minimize2 size={14}/></button>
               </div>
@@ -1078,7 +1094,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
             <div className="coa-modal" style={{ width: 'min(680px,95vw)' }} onClick={e => e.stopPropagation()}>
               <div className="coa-modal-header">
                 <h4 className="coa-form-title">
-                  {d.docNo}{tab.hasVendor ? ` — ${vendorName(d.vendorId)}` : (d.requester ? ` — ${d.requester}` : '')}
+                  {d.docNo}{tab.hasVendor ? ` — ${(docVendor(d) || '—')}` : (d.requester ? ` — ${d.requester}` : '')}
                 </h4>
                 <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
                   <button className="coa-modal-close" title="Expand" onClick={() => setDetailFull(true)}><Maximize2 size={14}/></button>
@@ -1167,6 +1183,8 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
         />
       )}
       {sentCheck.prompt}
+      {quickProduct.dialog}
+      {quickVendor.dialog}
     </div>
   )
 }
@@ -1178,6 +1196,7 @@ type Props = {
   branches: Branch[]
   products: Product[]
   canWrite: boolean
+  canBulkDelete?: boolean
   tenantId: number
   activeTab: string
   onTabChange: (tab: string) => void
@@ -1187,7 +1206,7 @@ type Props = {
   onGoToVendors?: () => void
 }
 
-export default function PurchasesPage({ vendors, branches, products, canWrite, tenantId, activeTab, onTabChange, onError, onSuccess, gstEnabled = true, onGoToVendors }: Props) {
+export default function PurchasesPage({ vendors, branches, products, canWrite, canBulkDelete = false, tenantId, activeTab, onTabChange, onError, onSuccess, gstEnabled = true, onGoToVendors }: Props) {
   const currentTab = PURCHASE_TABS.find(t => t.key === activeTab) ?? PURCHASE_TABS[0]
   const canPage = usePageAccess()
   const [quotationPrefill, setQuotationPrefill] = useState<PurchaseDoc | null>(null)
@@ -1262,6 +1281,7 @@ export default function PurchasesPage({ vendors, branches, products, canWrite, t
         products={products}
         tenantId={tenantId}
         canWrite={canWrite}
+        canBulkDelete={canBulkDelete}
         gstEnabled={gstEnabled}
         onError={onError}
         onSuccess={onSuccess}

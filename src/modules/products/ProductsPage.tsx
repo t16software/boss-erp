@@ -17,6 +17,7 @@ import { fromMax, clampFrom, clampTo, localToday } from '../../services/dates'
 import { csvRow } from '../../services/csv'
 import ColumnPicker, { useColumns } from '../shared/ColumnPicker'
 import { failed, type SyncResult } from '../../services/syncResult'
+import { RecordInternalNotes } from '../shared/InternalNotes'
 
 
 const PRODUCT_TYPES: ProductType[] = ['Goods', 'Service', 'Raw Material', 'Finished Goods']
@@ -848,6 +849,7 @@ export default function ProductsPage({
                     <StockLedger movements={movements} product={p} maxHeight={300}/>
                   </div>
                 )}
+                <RecordInternalNotes path="products" id={p.id} party="customer or vendor" readOnly={!canWrite}/>
               </div>
               <div className="coa-modal-footer">
                 <button className="coa-btn-outline" onClick={() => setShowDetail(null)}>Close</button>
@@ -955,7 +957,7 @@ export default function ProductsPage({
                 <h4 style={{ margin: 0, fontSize: '0.95rem', color: 'var(--text-primary)', fontWeight: 700, flex: 1 }}>{formTitle}</h4>
                 <button style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#64748b', padding: '0.25rem' }} title="Back to modal" onClick={() => setFormFullPage(false)}><Minimize2 size={14}/></button>
               </div>
-              <div style={{ flex: 1, overflowY: 'auto', padding: '1.5rem max(1.5rem, calc(50vw - 400px))' }}>{formBody}</div>
+              <div style={{ flex: 1, overflowY: 'auto', padding: '1.5rem max(1.5rem, calc(50vw - 400px))' }}>{formBody}<RecordInternalNotes path="products" id={editId} party="customer or vendor" readOnly={!canWrite}/></div>
               <div style={{ borderTop: '1px solid var(--border)', padding: '0.75rem 1.2rem', background: 'var(--surface)', flexShrink: 0, display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>{formFooter}</div>
             </div>
           )
@@ -971,7 +973,7 @@ export default function ProductsPage({
                   <button className="coa-modal-close" onClick={closeForm}><X size={16}/></button>
                 </div>
               </div>
-              <div className="coa-modal-body">{formBody}</div>
+              <div className="coa-modal-body">{formBody}<RecordInternalNotes path="products" id={editId} party="customer or vendor" readOnly={!canWrite}/></div>
               <div className="coa-modal-footer">{formFooter}</div>
             </div>
           </div>

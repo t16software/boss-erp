@@ -23,6 +23,7 @@ type Props = {
   inventoryData: InventoryData
   onInventoryUpdate: (data: InventoryData) => void
   canWrite: boolean
+  canBulkDelete?: boolean
   tenantId: number
   activeTab: string
   onTabChange: (tab: string) => void
@@ -37,7 +38,7 @@ type Props = {
   onUpdate?: unknown
 }
 
-export default function SalesPage({ customers, branches, products, inventoryData, onInventoryUpdate, canWrite, tenantId, activeTab, onTabChange, onError, onSuccess, gstEnabled = true, onGoToProducts, sfData }: Props) {
+export default function SalesPage({ customers, branches, products, inventoryData, onInventoryUpdate, canWrite, canBulkDelete = false, tenantId, activeTab, onTabChange, onError, onSuccess, gstEnabled = true, onGoToProducts, sfData }: Props) {
   const location = useLocation()
   const [plSeed, setPlSeed] = useState<{ customerId: number; soRef: string; proposalId?: number; items: Array<{ productName: string; orderedQty: number; unit: string }> } | null>(null)
   const [dvSeed,      setDvSeed]      = useState<DVSeed | null>(null)
@@ -192,6 +193,7 @@ export default function SalesPage({ customers, branches, products, inventoryData
           products={products}
           tenantId={tenantId}
           canWrite={canWrite}
+          canBulkDelete={canBulkDelete}
           onError={onError}
           onSuccess={onSuccess}
           onCountsChange={setCount('proposal')}
@@ -216,6 +218,7 @@ export default function SalesPage({ customers, branches, products, inventoryData
           onInventoryUpdate={onInventoryUpdate}
           tenantId={tenantId}
           canWrite={canWrite}
+          canBulkDelete={canBulkDelete}
           onError={onError}
           onSuccess={onSuccess}
           onCountsChange={setCount('packing-list')}
@@ -230,6 +233,7 @@ export default function SalesPage({ customers, branches, products, inventoryData
           products={products}
           tenantId={tenantId}
           canWrite={canWrite}
+          canBulkDelete={canBulkDelete}
           onError={onError}
           onSuccess={onSuccess}
           onCreateInvoice={seedInvoiceFromDelivery}
@@ -244,6 +248,7 @@ export default function SalesPage({ customers, branches, products, inventoryData
           products={products}
           tenantId={tenantId}
           canWrite={canWrite}
+          canBulkDelete={canBulkDelete}
           gstEnabled={gstEnabled}
           onError={onError}
           onSuccess={onSuccess}
@@ -262,6 +267,7 @@ export default function SalesPage({ customers, branches, products, inventoryData
               products={products}
               tenantId={tenantId}
               canWrite={canWrite}
+              canBulkDelete={canBulkDelete}
               gstEnabled={gstEnabled}
               onError={onError}
               onSuccess={onSuccess}
@@ -279,6 +285,7 @@ export default function SalesPage({ customers, branches, products, inventoryData
               products={products}
               tenantId={tenantId}
               canWrite={canWrite}
+              canBulkDelete={canBulkDelete}
               gstEnabled={gstEnabled}
               onError={onError}
               onSuccess={onSuccess}

@@ -16,6 +16,7 @@ import type {
 import './DashboardPage.css'
 import { Delta, Sparkline, StatCard, Card, LegendDot, StatusPill } from './dashboardParts'
 import { num, fmt, fmtN, fmtShort, pctChange, rupeeTooltip } from './dashboardFormat'
+import { snapOf } from '../../services/partySnapshot'
 
 interface Props {
   salesOrders:       SalesOrder[]
@@ -469,7 +470,7 @@ export default function DashboardPage({
                 ) : recentTab === 'sales' ? recentSales.map(inv => (
                   <tr key={inv.id} onClick={() => go.sales('invoice')}>
                     <td className="mono">{inv.sinvNo}</td>
-                    <td className="truncate">{customerName.get(inv.customerId) ?? '—'}</td>
+                    <td className="truncate">{snapOf(inv).name || (customerName.get(inv.customerId) ?? '—')}</td>
                     <td>{inv.date}</td>
                     <td className="num">₹{fmt(inv.grandTotal)}</td>
                     <td><StatusPill status={isOverdue(inv) ? 'Overdue' : inv.status}/></td>
@@ -477,7 +478,7 @@ export default function DashboardPage({
                 )) : recentPurchases.map(inv => (
                   <tr key={inv.id} onClick={() => go.purchases('invoice')}>
                     <td className="mono">{inv.pinvNo}</td>
-                    <td className="truncate">{vendorName.get(inv.vendorId) ?? '—'}</td>
+                    <td className="truncate">{snapOf(inv).name || (vendorName.get(inv.vendorId) ?? '—')}</td>
                     <td>{inv.date}</td>
                     <td className="num">₹{fmt(inv.grandTotal)}</td>
                     <td><StatusPill status={isOverdue(inv) ? 'Overdue' : inv.status}/></td>

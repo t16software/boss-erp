@@ -10,6 +10,7 @@ import { multiBranch } from '../../services/branchScope'
 import { usePagedRows } from '../shared/tableUtils'
 import BranchTag from '../shared/BranchTag'
 import SearchSelect from '../shared/SearchSelect'
+import { RecordInternalNotes } from '../shared/InternalNotes'
 
 type Props = { canWrite: boolean; openId: number | null; setOpenId: (id: number | null) => void; onSuccess: (m: string) => void; onError: (m: string) => void }
 type Filter = 'live' | 'maint' | 'gone' | 'all'
@@ -199,6 +200,7 @@ export default function Register({ canWrite, openId, setOpenId, onSuccess, onErr
           <label className="coa-form-full" style={{ gridColumn: '1 / -1' }}>Notes<input maxLength={1000} value={form.notes} onChange={e => set({ notes: e.target.value })}/></label>
         </div>
         {edit && (edit.purchaseVoucher || n(edit.accumDep) > n(edit.openingDep)) && <p className="trv-help" style={{ marginTop: 8 }}>Cost and dates are locked once posted. Changing method, life or salvage value applies to depreciation from now on.</p>}
+        {edit && <RecordInternalNotes path="assets" id={edit.id} party="vendor" readOnly={!canWrite}/>}
       </Modal>
     )}
 
@@ -306,6 +308,7 @@ function AssetDetailModal({ id, canWrite, lk, onClose, onChanged, onSuccess, onE
       {action === 'transfer' && <TransferModal a={a} lk={lk} onClose={() => setAction(null)} onDone={done} onError={onError}/>}
       {action === 'dispose' && <DisposeModal a={a} lk={lk} onClose={() => setAction(null)} onDone={done} onError={onError}/>}
       {action === 'service' && <ServiceModal assetId={a.id} edit={svcEdit} onClose={() => { setAction(null); setSvcEdit(null) }} onDone={done} onError={onError}/>}
+      <RecordInternalNotes path="assets" id={a.id} party="vendor" readOnly={!canWrite}/>
     </Modal>
   )
 }

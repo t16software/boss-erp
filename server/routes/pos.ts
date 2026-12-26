@@ -22,6 +22,9 @@ const POS_ROLES = ['Super Admin', 'Admin', 'Finance Manager', 'Branch Accountant
 const POS_SETUP_ROLES = ['Super Admin', 'Admin', 'Finance Manager']
 
 const r2 = (n: number) => Math.round(n * 100) / 100
+/** POS amounts and quantities: never negative, at most 8 digits before the decimal point (₹9,99,99,999.99) */
+export const POS_MAX = 99_999_999.99
+const tooBig = (n: number) => !Number.isFinite(n) || n > POS_MAX
 
 // Order rows with their line items (so the till's history and receipts survive a reload)
 const ORDER_SELECT = `
@@ -93,10 +96,12 @@ async function priceLines(client: PoolClient, tenantId: number, raw: Record<stri
     if (!p) throw new RuleError(`${label} is no longer in the product list — remove it from the cart.`)
     if (p.status !== 'Active') throw new RuleError(`${p.name} is inactive and can't be sold — remove it from the cart.`)
     const qty = Number(it.qty)
-    if (!(qty > 0) || qty > 1e6) throw new RuleError(`${p.name}: quantity must be more than zero.`)
+    if (!(qty > 0)) throw new RuleError(`${p.name}: quantity must be more than zero.`)
+    if (tooBig(qty)) throw new RuleError(`${p.name}: quantity can have at most 8 digits.`)
     // Whole-rupee prices (Finance & Tax): the line and the price list it is checked against, both in whole rupees
     const unitPrice = wholeRupee ? Math.round(Number(it.unitPrice)) : r2(Number(it.unitPrice))
     const listPrice = wholeRupee ? Math.round(Number(p.price)) : r2(p.price)
+    if (!(unitPrice >= 0) || tooBig(unitPrice)) throw new RuleError(`${p.name}: the price must be 0 or more, with at most 8 digits.`)
     const taxPct = Number(it.taxPct ?? 0)
     // The cashier may sell above the price list (a price changed in the cart), never below it.
     // Below it (or a different GST rate): the price list changed since the item went in — the register updates.
@@ -131,11 +136,13 @@ function settlePayment(order: Record<string, unknown>, grandTotal: number, takes
     const amt = r2(Number(split[2].replace(/,/g, '')))
     if (!allowSplit || !takes(split[1])) throw new RuleError('Split payments with this method are turned off in POS → Config.')
     if (split[1] === method) throw new RuleError('Choose a different method for the second part of a split payment.')
+    if (tooBig(amt)) throw new RuleError('The split amount can have at most 8 digits.')
     if (!(amt > 0 && amt < grandTotal)) throw new RuleError('The split amount must be more than zero and less than the bill total.')
     return { amountPaid: grandTotal, change: 0, splitPayment: `${split[1]}: ₹${amt.toFixed(2)}` }
   }
   if (method === 'Cash') {
     const tendered = r2(Number(order.amountPaid ?? grandTotal))
+    if (tooBig(tendered)) throw new RuleError('Cash received can have at most 8 digits.')
     if (!(tendered >= grandTotal - 0.005)) throw new RuleError(`Cash received (₹${tendered.toFixed(2)}) is less than the bill total (₹${grandTotal.toFixed(2)}).`)
     return { amountPaid: tendered, change: r2(tendered - grandTotal), splitPayment: null }
   }
@@ -167,6 +174,7 @@ router.post('/orders', requireRole(...POS_ROLES), async (req, res) => {
     const lines = await priceLines(client, tenantId, Array.isArray(items) ? items : [], settings.allowPriceEdit, await wholeRupeePrices(client, tenantId))
     const lineSum = r2(lines.reduce((s, l) => s + l.total, 0))
     const orderDisc = r2(Number(order.orderDiscountAmt ?? 0))
+    if (tooBig(lineSum)) throw new RuleError('The bill total can have at most 8 digits — split it into smaller bills.')
     if (!(orderDisc >= 0 && orderDisc <= lineSum)) throw new RuleError('The bill discount must be between zero and the bill total.')
     // Discount policy (Business Control → Discounts): line discounts and the bill discount
     await checkPosDiscounts(tenantId, lines, orderDisc, lineSum)
@@ -341,7 +349,8 @@ router.post('/sessions', requireRole(...POS_ROLES), async (req, res) => {
   const tenantId = req.user!.tenantId
   const b = req.body ?? {}
   const opening = Number(b.openingBalance ?? 0)
-  if (!Number.isFinite(opening) || opening < 0 || opening > 1e9) throw new RuleError('Enter the cash in the drawer (0 or more).')
+  if (!Number.isFinite(opening) || opening < 0) throw new RuleError('Enter the cash in the drawer (0 or more).')
+  if (tooBig(opening)) throw new RuleError('The opening cash can have at most 8 digits.')
   const counterId = Number(b.counterId) || null
   const cashierId = req.user!.userId
   const cashierName = String(b.cashierName ?? req.user!.name ?? req.user!.email).slice(0, 120)
@@ -382,6 +391,7 @@ router.put('/sessions/:id/close', requireRole(...POS_ROLES), async (req, res) =>
   const b = req.body ?? {}
   const closing = Number(b.closingBalance)
   if (!Number.isFinite(closing) || closing < 0) throw new RuleError('Enter the cash counted in the drawer (0 or more).')
+  if (tooBig(closing)) throw new RuleError('The cash counted can have at most 8 digits.')
   const { rows: [open] } = await pool.query<SessionRow>(`SELECT * FROM pos_cash_sessions WHERE id = $1 AND tenant_id = $2`, [req.params.id, tenantId])
   if (!open) { res.status(404).json({ error: 'Session not found' }); return }
   if (open.status !== 'Open') throw new RuleError('This register is already closed.')

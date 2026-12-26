@@ -6,3 +6,15 @@
 .inotes-field textarea:focus { outline: none; border-color: #f59e0b; box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.18); }
 .inotes-view { margin-top: 0.6rem; padding: 0.55rem 0.75rem; border: 1px dashed #fcd34d; border-radius: 9px; background: #fffbeb; }
 .inotes-view p { margin: 0.2rem 0 0; font-size: 0.82rem; color: #78350f; white-space: pre-line; overflow-wrap: anywhere; }
+
+/* Record notes (RecordInternalNotes): the same field, with its own save */
+.inotes-record { margin-top: 0.4rem; }
+.inotes-foot { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; min-height: 26px; }
+.inotes-foot small { font-size: 0.72rem; color: #a16207; }
+.inotes-record .inotes-save { padding: 0.25rem 0.7rem; min-height: 0; border: 1px solid #f59e0b; border-radius: 7px; background: #fff7e6; color: #92400e; font: inherit; font-size: 0.76rem; font-weight: 700; cursor: pointer; }
+.inotes-record .inotes-save:hover:not(:disabled) { background: #fde68a; }
+.inotes-record .inotes-save:disabled { opacity: 0.45; cursor: default; }
+.inotes-saved { display: inline-flex; align-items: center; gap: 3px; font-size: 0.76rem; font-weight: 700; color: #15803d; }
+.inotes-ro { margin: 0; padding: 0.45rem 0.6rem; border: 1px dashed #fcd34d; border-radius: 8px; background: #fffbeb; font-size: 0.82rem; color: #78350f; white-space: pre-line; overflow-wrap: anywhere; }
+.inotes-empty { color: #b45309; font-style: italic; }
+.inotes-error { color: #b91c1c; font-size: 0.74rem; }

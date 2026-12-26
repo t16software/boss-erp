@@ -16,7 +16,7 @@ import type { CustomerFormErrors } from '../../services/customer.service'
 import { STATE_OPTIONS, stateOfGstin, stateName, gstinProblem } from '../../services/gstin'
 import { EMAIL_RE, isPhone } from './fieldErrors'
 import { logActivity, buildSummary } from '../../services/activity-log'
-import { announceCustomer, customerCreateAllowed } from '../../services/customerQuickAdd'
+import { announceCustomer, customerCreateAllowed, announceVendor, vendorCreateAllowed } from '../../services/customerQuickAdd'
 import { Modal, errMsg } from '../travel/travelUi'
 import PhoneInput from './PhoneInput'
 import GstinFetch from './GstinFetch'
@@ -63,6 +63,7 @@ export function QuickCustomerDialog({ name, tenantId, onClose, onCreated, kind =
       void logActivity({ tenantId, docType: kind, docId: created.id, docNo: created.code, action: 'created',
         notes: buildSummary([['Name', created.name], ['Added from', from]]) })
       if (!vendor) announceCustomer({ ...created, creditLimit: Number(created.creditLimit) || 0 })
+      else announceVendor(created as unknown as Vendor)
       onCreated(created)
     } catch (err) { setError(errMsg(err, `Could not add the ${kind}.`)) } finally { setBusy(false) }
   }
@@ -127,6 +128,24 @@ export function useQuickCustomer(customers: readonly { id: number }[], select: (
     dialog: draft !== null ? (
       <QuickCustomerDialog name={draft} tenantId={tenantId} onClose={() => setDraft(null)}
         onCreated={c => { pending.current = c.id; setDraft(null) }}/>
+    ) : null,
+  }
+}
+
+/**
+ * The "+ Add vendor" option for a vendor search (Purchases, …): onCreate opens the short vendor form and resolves with
+ * the new vendor's id (null if cancelled); SearchCombo / SearchSelect then pick it. Absent when the role may not create vendors.
+ */
+export function useQuickVendor(tenantId: number, from = 'a purchase document') {
+  const [draft, setDraft] = useState<string | null>(null)
+  const resolver = useRef<((id: number | null) => void) | null>(null)
+  const finish = (id: number | null) => { resolver.current?.(id); resolver.current = null; setDraft(null) }
+  return {
+    onCreate: vendorCreateAllowed()
+      ? (text: string) => new Promise<number | null>(resolve => { resolver.current?.(null); resolver.current = resolve; setDraft(text.trim()) })
+      : undefined,
+    dialog: draft !== null ? (
+      <QuickCustomerDialog kind="vendor" from={from} name={draft} tenantId={tenantId} onClose={() => finish(null)} onCreated={v => finish(v.id)}/>
     ) : null,
   }
 }

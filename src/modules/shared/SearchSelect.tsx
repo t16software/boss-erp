@@ -26,7 +26,7 @@ export default function SearchSelect({ value, onChange, options, placeholder = '
   style?: React.CSSProperties
   ariaLabel?: string
   /** Offer "+ Add …" when the typed text names no option (e.g. add a contact right here) */
-  onCreate?: (text: string) => void
+  onCreate?: (text: string) => void | Promise<number | string | null | undefined>
   createLabel?: (text: string) => string
 }) {
   const chosen = value === null || value === undefined || value === '' || value === 0 ? undefined : options.find(o => String(o.value) === String(value))

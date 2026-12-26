@@ -12,7 +12,7 @@ import { localToday } from '../../services/dates'
 import PosDashboard from './PosDashboard'
 import PosConfigPanel from './PosConfigPanel'
 import './posDark.css'
-import { fmtDate, fmtCurrency, buildUpiUrl, UpiQrCode, ReceiptPaper, printReceipt, playBeep } from './posShared'
+import { fmtDate, fmtCurrency, buildUpiUrl, UpiQrCode, ReceiptPaper, printReceipt, playBeep, posAmount, blockSignKeys, clampPos, POS_MAX } from './posShared'
 import { posSettingsOf, loadPosDevice, loadPosTheme, savePosTheme } from '../../services/posSettings'
 import { usePageAccess } from '../../services/rolePermissions'
 
@@ -28,6 +28,8 @@ import { useFieldErrors, FieldError, EMAIL_RE, isPhone } from '../shared/fieldEr
 import PhoneInput from '../shared/PhoneInput'
 import BranchTag, { branchOf } from '../shared/BranchTag'
 import { wholeRupeePricesOn } from '../../services/numberInputs'
+import { RecordInternalNotes } from '../shared/InternalNotes'
+import { useQuickProduct } from '../shared/QuickProduct'
 
 type Props = {
   products: Product[]
@@ -422,6 +424,9 @@ export default function POSPage({
   })
 
   // ── cart mutations ────────────────────────────────────────────────────────
+  // "+ Add product" from the search: once App has the new product, it goes into the cart
+  const quickProduct = useQuickProduct(tenantId, 'POS')
+  const pendingAdd = useRef<number | null>(null)
   const addToCart = (p: Product) => {
     if (!canWrite) return
     if (settings.beepOnAdd) playBeep()
@@ -435,6 +440,12 @@ export default function POSPage({
       })]
     })
   }
+  useEffect(() => {
+    const id = pendingAdd.current
+    const p = id ? products.find(x => x.id === id) : undefined
+    if (p) { pendingAdd.current = null; setSearchQ(''); addToCart(p) }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [products])
 
   // barcode / quick-add: Enter on search adds exact code match or single result
   const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -446,7 +457,8 @@ export default function POSPage({
 
   const setQty = (productId: number, qty: number) => {
     if (qty < 1) { removeItem(productId); return }
-    setCartItems(prev => prev.map(i => i.productId === productId ? recalcItem({ ...i, qty }) : i))
+    const q = Math.min(qty, Math.floor(POS_MAX))   // 8 digits at most
+    setCartItems(prev => prev.map(i => i.productId === productId ? recalcItem({ ...i, qty: q }) : i))
   }
 
   const setDiscount = (productId: number, pct: number) => {
@@ -607,6 +619,7 @@ export default function POSPage({
 
   return (
     <div className={`pos-shell${theme === 'dark' ? ' pos-dark' : ''}`} data-pos-theme={theme}>
+      {quickProduct.dialog}
 
 
       {/* Install banner: shown when running as popup and PWA not yet installed */}
@@ -749,12 +762,18 @@ export default function POSPage({
                 Hide out of stock{outOfStock > 0 && <em>{outOfStock}</em>}
               </button>
             </div>
-            <div className={`pos-product-grid pos-grid--${settings.gridDensity}`}>
+            <div className={`pos-product-grid pos-grid--${settings.gridDensity} pos-m-${settings.mobileProductView === 'grid' ? 'grid' : 'list'}`}>
               {filteredProducts.length === 0 && (
                 <div className="pos-empty-products">
                   {hiddenMatches > 0
                     ? <>{hiddenMatches} matching item{hiddenMatches === 1 ? ' is' : 's are'} out of stock and hidden. <button type="button" className="pos-oos-show" onClick={() => setHideOos(false)}>Show them</button></>
-                    : 'No products found'}
+                    : <>No products found{quickProduct.onCreate && searchQ.trim().length >= 2 && (
+                        <> — <button type="button" className="pos-oos-show" onClick={() => void quickProduct.onCreate?.(searchQ.trim())?.then(id => {
+                          if (!id) return
+                          // The new product reaches the register's list through App; add it once it is there
+                          pendingAdd.current = id
+                        })}>Add product “{searchQ.trim()}”</button></>
+                      )}</>}
                 </div>
               )}
               {filteredProducts.map(p => {
@@ -921,7 +940,7 @@ export default function POSPage({
                               <span className="pos-price-edit" title={`Change the price — not below ₹${listPrice(item.productId).toFixed(2)}`}>
                                 ₹<input className="pos-price-input" inputMode="decimal" aria-label={`Price of ${item.productName}`}
                                   value={priceDraft[item.productId] ?? String(item.unitPrice)}
-                                  onChange={e => setPriceDraft(d => ({ ...d, [item.productId]: e.target.value.replace(/[^0-9.]/g, '') }))}
+                                  onChange={e => setPriceDraft(d => ({ ...d, [item.productId]: posAmount(e.target.value) }))}
                                   onBlur={() => commitPrice(item.productId)}
                                   onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); (e.target as HTMLInputElement).blur() } if (e.key === 'Escape') { setPriceDraft(d => { const n = { ...d }; delete n[item.productId]; return n }); (e.target as HTMLInputElement).blur() } }}/>
                               </span>
@@ -940,8 +959,8 @@ export default function POSPage({
                         {discPolicy.posEnabled && (
                           <td className="pos-c-disc">
                             <input className="pos-disc-input" type="number" min={0} max={discPolicy.posMaxLinePct} step={0.5} aria-label="Discount %"
-                              value={item.discountPct}
-                              onChange={e => setDiscount(item.productId, Number(e.target.value))}/>
+                              value={item.discountPct} onKeyDown={blockSignKeys}
+                              onChange={e => setDiscount(item.productId, clampPos(Number(e.target.value), discPolicy.posMaxLinePct))}/>
                           </td>
                         )}
                         <td className="pos-td-right pos-c-total"><Rs n={item.total}/></td>
@@ -968,8 +987,8 @@ export default function POSPage({
                 <div className="pos-order-disc-input-wrap">
                   <input className="pos-order-disc-input2" type="number" min={0}
                     max={orderDiscType === 'pct' ? discPolicy.posMaxBillPct : Math.floor(cartTotals.grandTotal * discPolicy.posMaxBillPct) / 100} step={0.5}
-                    value={orderDiscValue} placeholder="0"
-                    onChange={e => setOrderDiscValue(e.target.value === '' ? '' : Number(e.target.value))}/>
+                    value={orderDiscValue} placeholder="0" onKeyDown={blockSignKeys}
+                    onChange={e => setOrderDiscValue(e.target.value === '' ? '' : clampPos(Number(posAmount(e.target.value))))}/>
                   <span className="pos-order-disc-suffix">{orderDiscType === 'pct' ? '%' : ''}</span>
                   {orderDiscValue !== '' && orderDiscValue !== 0 && (
                     <button className="pos-disc-clear" onClick={() => setOrderDiscValue('')}><X size={11}/></button>
@@ -1135,6 +1154,7 @@ export default function POSPage({
                             <tr className="pos-hist-grand"><td colSpan={5}>Total · {o.paymentMethod}{o.splitPayment ? ` + ${o.splitPayment}` : ''}{Number(o.change) > 0 ? ` · change ₹${Number(o.change).toFixed(2)}` : ''}</td><td className="pos-td-right"><Rs n={o.grandTotal}/></td></tr>
                           </tfoot>
                         </table>
+                        <RecordInternalNotes path="pos/orders" id={o.id} party="customer" readOnly={!canWrite}/>
                       </td>
                     </tr>
                   )}
@@ -1270,8 +1290,8 @@ export default function POSPage({
                 <div className="pos-pay-inline-cash-row">
                   <label className="pos-pay-label">Tendered</label>
                   <input ref={tenderedRef} className={payFe.cls('amountTendered', 'pos-pay-tendered')}
-                    type="number" min={grandTotal} step={0.01}
-                    value={amountTendered} onChange={e => setAmountTendered(e.target.value)}
+                    type="text" inputMode="decimal" maxLength={11}
+                    value={amountTendered} onChange={e => setAmountTendered(posAmount(e.target.value))}
                     placeholder={grandTotal.toFixed(2)}/>
                 </div>
                 <FieldError msg={payFe.errors.amountTendered}/>
@@ -1324,9 +1344,8 @@ export default function POSPage({
                         <option key={m.value} value={m.value}>{m.label}</option>
                       ))}
                     </select>
-                    <input className={payFe.cls('splitAmt', 'pos-split-input')} type="number" placeholder="Amount"
-                      min={0.01} max={grandTotal - 0.01} step={0.01}
-                      value={splitAmt} onChange={e => setSplitAmt(e.target.value)}/>
+                    <input className={payFe.cls('splitAmt', 'pos-split-input')} type="text" inputMode="decimal" maxLength={11} placeholder="Amount"
+                      value={splitAmt} onChange={e => setSplitAmt(posAmount(e.target.value))}/>
                   </div>
                   <FieldError msg={payFe.errors.splitAmt}/>
                 </div>
@@ -1427,9 +1446,9 @@ export default function POSPage({
               <label className="pos-cash-label" htmlFor="pos-opening-balance">Opening balance (₹) <span className="pos-req">*</span></label>
               <div className="pos-cash-input-wrap">
                 <span className="pos-cash-input-prefix">₹</span>
-                <input id="pos-opening-balance" className={`pos-cash-input${openingError || shiftFe.errors.openingBalance ? ' invalid input-error' : ''}`} type="number" min={0} step={0.01} inputMode="decimal"
+                <input id="pos-opening-balance" className={`pos-cash-input${openingError || shiftFe.errors.openingBalance ? ' invalid input-error' : ''}`} type="text" inputMode="decimal" maxLength={11}
                   placeholder="Cash in the drawer now" value={openingBalance} autoFocus
-                  onChange={e => setOpeningBalance(e.target.value)}/>
+                  onChange={e => setOpeningBalance(posAmount(e.target.value))}/>
               </div>
               {openingError || shiftFe.errors.openingBalance
                 ? <div className="pos-open-cash-error field-error">{openingError || shiftFe.errors.openingBalance}</div>
@@ -1498,9 +1517,9 @@ export default function POSPage({
                 </>}
               </div>
               <label className="pos-cash-label">Actual cash counted (₹)</label>
-              <input className="pos-cash-input" type="number" min={0} step={0.01}
+              <input className="pos-cash-input" type="text" inputMode="decimal" maxLength={11}
                 placeholder="Enter the actual cash in drawer" value={closingBalance} autoFocus
-                onChange={e => setClosingBalance(e.target.value)}/>
+                onChange={e => setClosingBalance(posAmount(e.target.value))}/>
               {closingBalance !== '' && !blind && (
                 <div className={`pos-cash-diff${diff < 0 ? ' neg' : diff > 0 ? ' pos' : ' exact'}`}>
                   <span className="pos-cash-diff-label">Difference</span>

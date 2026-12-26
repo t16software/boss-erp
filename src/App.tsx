@@ -27,6 +27,7 @@ import SetPasswordPage from './modules/auth/SetPasswordPage'
 import * as ConfigService from './services/config.service'
 import { recomputeAutoGroups } from './services/customer.service'
 import { normalizeSalesFlow } from './services/sales-flow.service'
+import { normalizePurchaseFlow } from './services/purchase-flow.service'
 
 // ── Lazily-loaded module pages ──────────────────────────────────────────────
 const CoaPage          = React.lazy(() => import('./modules/coa/CoaPage'))
@@ -117,7 +118,7 @@ import { ShellContext } from './contexts/ShellContext'
 import type { LedgersTab, PurchaseTab, SalesTab, CustomerTab, VendorTab, CrmTab, FleetTab, TravelTab, HrTab, PayTab, MfgTab, EcomTab, ChatTab, WaTab, WarehouseTab, ProductTab, InventoryTab, ReportTab, GstTab, SettingsTab } from './contexts/ShellContext'
 import { AppSidebar } from './modules/shared/AppSidebar'
 import { WhatsNewOnUpdate } from './modules/shared/WhatsNew'
-import { setCustomerCreateAllowed, CUSTOMER_CREATED } from './services/customerQuickAdd'
+import { setCustomerCreateAllowed, CUSTOMER_CREATED, setVendorCreateAllowed, setProductCreateAllowed, VENDOR_CREATED, PRODUCT_CREATED } from './services/customerQuickAdd'
 import { styleOf } from './services/accountingStyle'
 import { PRODUCTS_CHANGED } from './services/newProducts'
 import { setWholeRupeePrices } from './services/numberInputs'
@@ -431,7 +432,11 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
   const [modeConfirm, setModeConfirm] = useState<{ targetKey: ModuleKey; toMode: 'workspace' | 'app' } | null>(null)
   const [ledgerTab, setLedgerTab]   = useState<LedgersTab>('journal')
   const [purchaseTab, setPurchaseTab] = useState<PurchaseTab>('order')
-  const [salesTab, setSalesTab]       = useState<SalesTab>('proposal')
+  // A link to /sales?tab=invoice (e.g. "Open in Sales" after Quick Invoice saves) opens that tab
+  const [salesTab, setSalesTab]       = useState<SalesTab>(() => {
+    const t = window.location.pathname === '/sales' ? new URLSearchParams(window.location.search).get('tab') : null
+    return t && ['proposal', 'packing-list', 'delivery', 'invoice', 'credit-note', 'proforma'].includes(t) ? t as SalesTab : 'proposal'
+  })
   const [customerTab, setCustomerTab] = useState<CustomerTab>('customers')
   const [vendorTab, setVendorTab] = useState<VendorTab>('vendors')
   const [crmTab, setCrmTab] = useState<CrmTab>('pipeline')
@@ -707,7 +712,7 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
         if (apiPfGrns.status === 'fulfilled')        pfLoaded.grns        = apiPfGrns.value
         if (apiPfInvoices.status === 'fulfilled')    pfLoaded.invoices    = apiPfInvoices.value
         if (apiPfDebitNotes.status === 'fulfilled')  pfLoaded.debitNotes  = apiPfDebitNotes.value
-        if (Object.keys(pfLoaded).length > 0)        setPfData(prev => ({ ...prev, ...pfLoaded }))
+        if (Object.keys(pfLoaded).length > 0)        setPfData(prev => ({ ...prev, ...normalizePurchaseFlow(pfLoaded as Parameters<typeof normalizePurchaseFlow>[0]) }))
 
         // Sales Flow
         const sfLoaded: Partial<SalesFlowData> = {}
@@ -1021,7 +1026,7 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
           if (stopped) return
           const loaded: Partial<PurchaseFlowData> = {}
           rs.forEach((r, i) => { if (r.status === 'fulfilled') (loaded as Record<string, unknown>)[keys[i]] = r.value })
-          setPfData(prev => ({ ...prev, ...loaded }))
+          setPfData(prev => ({ ...prev, ...normalizePurchaseFlow(loaded as Parameters<typeof normalizePurchaseFlow>[0]) }))
         })
       }
       if (what.has('sales')) {
@@ -1329,6 +1334,15 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
   // "+ Add customer" in the sales documents' customer search (shared/QuickCustomer.tsx): only for users who may
   // create customers; a customer added there joins the list every screen uses
   setCustomerCreateAllowed(canDo(activeUser.role, userPermissions, 'customers.list', 'create'))
+  setVendorCreateAllowed(canDo(activeUser.role, userPermissions, 'vendors.list', 'create'))
+  setProductCreateAllowed(canDo(activeUser.role, userPermissions, 'products.list', 'create'))
+  // Vendors / products added from a "+ Add" in any picker join the lists every screen uses
+  useEffect(() => {
+    const onVendor = (e: Event) => { const v = (e as CustomEvent<Vendor>).detail; if (v?.id) setVendors(p => (p.some(x => x.id === v.id) ? p : [...p, v])) }
+    const onProduct = (e: Event) => { const x = (e as CustomEvent<Product>).detail; if (x?.id) setProducts(p => (p.some(y => y.id === x.id) ? p : [...p, x])) }
+    window.addEventListener(VENDOR_CREATED, onVendor); window.addEventListener(PRODUCT_CREATED, onProduct)
+    return () => { window.removeEventListener(VENDOR_CREATED, onVendor); window.removeEventListener(PRODUCT_CREATED, onProduct) }
+  }, [])
   useEffect(() => {
     const onCreated = (e: Event) => {
       const c = (e as CustomEvent<Customer>).detail
@@ -1661,6 +1675,7 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
                   branches={branches}
                   products={products}
                   canWrite={userCan('purchase:write')}
+                  canBulkDelete={activeUser.role === 'Admin' || activeUser.role === 'Super Admin'}
                   tenantId={activeUser.tenantId}
                   activeTab={purchaseTab}
                   onTabChange={tab => setPurchaseTab(tab as PurchaseTab)}
@@ -1683,6 +1698,7 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
                   onInventoryUpdate={handleInventoryUpdate}
                   onUpdate={(newArr: SalesOrder[]) => apiSync.sync('/sales', salesOrders, newArr, setSalesOrders)}
                   canWrite={userCan('sales:write')}
+                  canBulkDelete={activeUser.role === 'Admin' || activeUser.role === 'Super Admin'}
                   tenantId={activeUser.tenantId}
                   activeTab={salesTab}
                   onTabChange={tab => setSalesTab(tab as SalesTab)}

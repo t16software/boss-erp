@@ -1,10 +1,16 @@
 /**
  * Quick Invoice — an editable A4 tax invoice in the classic boxed (ruled) format, printed exactly as shown.
  * Opened from the topbar "Quick Access" menu (/quick-invoice, ?type=purchase for a purchase bill,
- * ?type=quotation for a price quotation). Nothing is saved: it is a fast way to produce a printable document.
+ * ?type=quotation for a price quotation).
+ *
+ * Saving: a sales invoice is saved through POST /api/sales-flow/invoices — as a Draft, or Posted (books, GST, stock
+ * and the customer's balance at once) — and a quotation as a Sales Proposal (POST /api/sales-flow/proposals).
+ * The server gives the number (the one shown is kept when still free), so two documents never share one.
+ * Printing / emailing without saving is still possible for a rough copy, after a reminder. A purchase bill
+ * (?type=purchase) is print-only.
  */
 import { useState, useEffect, useMemo, useRef, type CSSProperties } from 'react'
-import { Plus, Printer, X, RotateCcw, Mail, ArrowLeft, Check, ChevronRight, Search, UserRound, PackageOpen, Minus, Trash2, Eye, CalendarDays, FileText } from 'lucide-react'
+import { Plus, Printer, X, RotateCcw, Mail, ArrowLeft, Check, ChevronRight, Search, UserRound, PackageOpen, Minus, Trash2, Eye, CalendarDays, FileText, Save, Send, ExternalLink } from 'lucide-react'
 import type { Product } from '../../types'
 import { amountInWords, loadInvoiceBranding, peekInvoiceBranding, sheetVars, type InvoiceBranding } from './InvoiceSheet'
 import { Watermark } from '../shared/DocTemplateParts'
@@ -15,9 +21,10 @@ import './QuickInvoicePage.css'
 import './QuickInvoiceMobile.css'
 import PhoneInput from '../shared/PhoneInput'
 import { useFitPage } from '../../services/fitPage'
-import { decodeJwt, getToken } from '../../services/api'
+import { api, decodeJwt, getToken } from '../../services/api'
 import { QuickCustomerDialog } from '../shared/QuickCustomer'
 import { UserPlus } from 'lucide-react'
+import { useQuickProduct } from '../shared/QuickProduct'
 
 type InvoiceType = 'sales' | 'purchase' | 'quotation'
 /** intra = CGST + SGST · inter = IGST · lut = SEZ / export under LUT, zero-rated */
@@ -278,6 +285,7 @@ export default function QuickInvoicePage() {
   }, [shipParties, shipTo.name])
 
   const pickParty = (p: Party) => {
+    setPartyId(p.id)
     setBillTo({ name: p.name, address: p.address ?? '', gstin: p.gstNo ?? '', phone: p.phone ?? '' })
     setPartySearch(false)
     // Due date from the party's payment terms ("30 days", "Immediate"), else the tenant default (a quotation keeps its validity date)
@@ -338,12 +346,70 @@ export default function QuickInvoicePage() {
   const rateList = [...new Set(lines.filter(l => l.name.trim() || l.rate).map(l => l.taxPct))]
   const singleRate = rateList.length === 1 ? rateList[0] : null
 
+  // ── Saving (sales invoice / quotation) ──────────────────────────────────────
+  const canSave = type !== 'purchase'
+  /** The customer picked from the list (a typed name is matched to the list when saving) */
+  const [partyId, setPartyId] = useState<number | null>(null)
+  const [saved, setSaved] = useState<{ id: number; no: string; status: string } | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState('')
+  const saveDoc = async (post: boolean) => {
+    if (!canSave || saving || saved) return
+    setSaveError('')
+    const name = billTo.name.trim().toLowerCase()
+    const party = parties.find(p => p.id === partyId && p.name.trim().toLowerCase() === name) ?? parties.find(p => p.name.trim().toLowerCase() === name)
+    if (!party) { setSaveError(`Choose the customer from your list${billTo.name.trim() ? ` — "${billTo.name.trim()}" is not a customer yet; add them first` : ''}.`); return }
+    const filled = lines.filter(l => l.name.trim())
+    if (!filled.length) { setSaveError(`Add at least one item to the ${doc.noun}.`); return }
+    if (filled.some(l => !(Number(l.qty) > 0))) { setSaveError('Every item needs a quantity above zero.'); return }
+    const productOf = (l: LineItem) => products.find(p => p.name.trim().toLowerCase() === l.name.trim().toLowerCase())
+    const shipText = (pi: PartyInfo) => [pi.name, pi.address, pi.gstin && `GSTIN: ${pi.gstin}`, pi.phone && `Ph: ${pi.phone}`].filter(Boolean).join('\n')
+    setSaving(true)
+    try {
+      if (isQuote) {
+        const items = filled.map((l, i) => {
+          const r = calcLine(l, zeroRated)
+          return { id: i + 1, description: l.name.trim(), qty: Number(l.qty), unit: l.unit || 'Nos', unitPrice: Number(l.rate) || 0,
+            discountPct: Number(l.discPct) || 0, taxPct: zeroRated ? 0 : Number(l.taxPct) || 0,
+            amount: r.base, discountAmount: r.disc, taxAmount: r.tax, total: r.taxable + r.tax }
+        })
+        const v = await api.post<{ id: number; proposalNo: string; status: string }>('/sales-flow/proposals', {
+          proposalNo: invoiceNo.trim() || undefined, date: invoiceDate, validUntil: dueDate || invoiceDate, customerId: party.id, email: '',
+          subject: `Quotation for ${party.name}`, introText: '', status: 'Draft', items,
+          subtotal: totals.gross, totalDiscount: totals.discount, totalTax: totals.tax, grandTotal: totals.taxable + totals.tax,
+          terms, notes,
+        })
+        setSaved({ id: v.id, no: v.proposalNo, status: v.status }); setInvoiceNo(v.proposalNo)
+      } else {
+        const items = filled.map(l => {
+          const p = productOf(l)
+          return { productId: p?.id ?? null, productName: l.name.trim(), productCode: p?.code ?? l.partNo ?? '', hsn: l.hsn, unit: l.unit || 'Nos',
+            qty: Number(l.qty), unitPrice: Number(l.rate) || 0, discountPct: Number(l.discPct) || 0, taxPct: zeroRated ? 0 : Number(l.taxPct) || 0 }
+        })
+        const v = await api.post<{ id: number; docNo: string; status: string }>('/sales-flow/invoices', {
+          sinvNo: invoiceNo.trim() || undefined, date: invoiceDate, dueDate: dueDate || undefined, partyId: party.id, customerId: party.id,
+          status: post ? 'Posted' : 'Draft', items, taxMode: 'exclusive', gstType: treatment === 'intra' ? 'cgst_sgst' : 'igst',
+          billTo: shipText(billTo), shipTo: shipSame ? '' : shipText(shipTo), notes,
+        })
+        setSaved({ id: v.id, no: v.docNo, status: v.status }); setInvoiceNo(v.docNo)
+      }
+    } catch (e) {
+      setSaveError(e instanceof Error ? e.message : `Could not save the ${doc.noun}.`)
+    } finally { setSaving(false) }
+  }
+  /** Printing / emailing an unsaved sales document: a rough copy is fine, after a reminder */
+  const okUnsaved = () => !canSave || !!saved || window.confirm(`This ${doc.noun} is not saved — it won't be in Sales, the books or GST, and its number can be given to another ${doc.noun}.\n\nContinue without saving?`)
+  const openEmail = () => { if (okUnsaved()) setEmailing(true) }
+  const savedLink = saved ? `/sales?tab=${isQuote ? 'proposal' : 'invoice'}` : ''
+
   const reset = () => {
     if (!window.confirm(`Clear this ${doc.noun} and start again from your invoice defaults?`)) return
     applyDefaults(defaults, nextNo)
+    setPartyId(null); setSaved(null); setSaveError('')
     setCustSheet(true)
   }
   const print = () => {
+    if (!okUnsaved()) return
     const prev = document.title
     document.title = `${doc.title} ${invoiceNo || ''}`.trim()
     window.print()
@@ -406,6 +472,14 @@ export default function QuickInvoicePage() {
     return (q ? parties.filter(p => p.name.toLowerCase().includes(q) || p.code.toLowerCase().includes(q) || (p.gstNo ?? '').toLowerCase().includes(q)) : parties).slice(0, 200)
   }, [parties, custQuery])
   const filledLines = lines.filter(l => l.name.trim() || Number(l.rate))
+  // "+ Add product" when the typed item is not in Products: saved, then put on the line
+  const quickProduct = useQuickProduct(tenantId, `Quick ${doc.title}`, true)
+  const addProductThen = (text: string, use: (p: Product) => void) => {
+    void quickProduct.onCreate?.(text)?.then(id => {
+      if (!id) return
+      api.get<Product>(`/products/${id}`).then(p => { setProducts(l => (l.some(x => x.id === p.id) ? l : [...l, p])); use(p) }).catch(() => {})
+    })
+  }
   const productPick = (p: Product) => {
     const patch = { name: p.name, hsn: p.hsn || '', unit: p.unit || 'Nos', rate: Number(type === 'purchase' ? p.purchasePrice : p.sellingPrice) || 0, taxPct: Number(p.taxPct) || 0 }
     const blank = lines.find(l => !l.name.trim() && !Number(l.rate))
@@ -445,6 +519,11 @@ export default function QuickInvoicePage() {
             <p className="qm-hero-sub"><CalendarDays size={14}/> {fmtDate(invoiceDate)}{invoiceNo ? ` · ${invoiceNo}` : ''}</p>
           </div>
         </header>
+        {canSave && (saveError || saved) && (
+          <div className={`qm-save-note${saveError ? ' is-error' : ''}`} role={saveError ? 'alert' : 'status'}>
+            {saveError ? saveError : saved && <>Saved as <b>{saved.no}</b> · {saved.status} <a href={savedLink} target="_blank" rel="noreferrer">Open in Sales</a></>}
+          </div>
+        )}
 
         <main className="qm-main">
           {/* 1 · Customer */}
@@ -510,6 +589,14 @@ export default function QuickInvoicePage() {
                     </button>
                   </li>
                 ))}
+                {canSave && mScan.trim().length >= 2 && !found.some(p => p.name.trim().toLowerCase() === mScan.trim().toLowerCase()) && (
+                  <li>
+                    <button type="button" onClick={() => addProductThen(mScan.trim(), productPick)}>
+                      <Plus size={18}/>
+                      <span className="qm-text"><span>Add product “{mScan.trim()}”</span><small>Save it to Products and add it</small></span>
+                    </button>
+                  </li>
+                )}
                 <li>
                   <button type="button" onClick={customItem}>
                     <span className="qm-choose-icon" style={{ width: 34, height: 34 }}><Plus size={16}/></span>
@@ -636,9 +723,15 @@ export default function QuickInvoicePage() {
               <strong>₹{money(totals.grand)}</strong>
             </div>
             <div className="qm-foot-actions">
-              <button type="button" className="qm-btn" onClick={() => setPreview(true)}><Eye size={18}/> Preview</button>
-              <button type="button" className="qm-btn" onClick={() => setEmailing(true)} disabled={!filledLines.length} aria-label="Email"><Mail size={18}/></button>
-              <button type="button" className="qm-btn qm-btn-primary" onClick={print}><Printer size={18}/> Print</button>
+              <button type="button" className="qm-btn" onClick={() => setPreview(true)} aria-label="Preview"><Eye size={18}/></button>
+              <button type="button" className="qm-btn" onClick={openEmail} disabled={!filledLines.length} aria-label="Email"><Mail size={18}/></button>
+              {canSave && !saved && (isQuote
+                ? <button type="button" className="qm-btn qm-btn-primary" onClick={() => void saveDoc(false)} disabled={saving}><Save size={18}/> {saving ? 'Saving…' : 'Save'}</button>
+                : <>
+                    <button type="button" className="qm-btn" onClick={() => void saveDoc(false)} disabled={saving} title="Save as a draft — not in the books yet">Draft</button>
+                    <button type="button" className="qm-btn qm-btn-primary" onClick={() => void saveDoc(true)} disabled={saving}><Send size={17}/> {saving ? 'Saving…' : 'Post'}</button>
+                  </>)}
+              <button type="button" className={`qm-btn${!canSave || saved ? ' qm-btn-primary' : ''}`} onClick={print} aria-label="Print"><Printer size={18}/>{!canSave || saved ? ' Print' : ''}</button>
             </div>
           </div>
         </footer>
@@ -700,6 +793,7 @@ export default function QuickInvoicePage() {
       {/* Phones: the GRN-style flow (the A4 editor below shows on wider screens and in Preview) */}
       {mobile()}
       {/* "Add new customer" from the phone picker — outside .qm so the app's form styles apply */}
+      {quickProduct.dialog}
       {addCust !== null && (
         <QuickCustomerDialog name={addCust} tenantId={tenantId} onClose={() => setAddCust(null)}
           onCreated={c => {
@@ -745,11 +839,27 @@ export default function QuickInvoicePage() {
           )}
           <button type="button" className="qi-btn" onClick={addLine}><Plus size={14}/> Add line</button>
           <button type="button" className="qi-btn" onClick={reset} title={`Clear the ${doc.noun}`}><RotateCcw size={14}/> Reset</button>
-          <button type="button" className="qi-btn" onClick={() => setEmailing(true)} disabled={!lines.some(l => l.name.trim())}
+          <button type="button" className="qi-btn" onClick={openEmail} disabled={!lines.some(l => l.name.trim())}
             title={lines.some(l => l.name.trim()) ? `Email this ${doc.noun}` : `Add an item before emailing the ${doc.noun}`}><Mail size={14}/> Email</button>
+          {canSave && (saved
+            ? <span className="qi-saved-chip"><Check size={14}/> Saved {saved.no}</span>
+            : isQuote
+              ? <button type="button" className="qi-btn qi-btn--save" onClick={() => void saveDoc(false)} disabled={saving}><Save size={14}/> {saving ? 'Saving…' : 'Save quotation'}</button>
+              : <>
+                  <button type="button" className="qi-btn" onClick={() => void saveDoc(false)} disabled={saving} title="Save as a draft — not in the books until it is posted"><Save size={14}/> Save draft</button>
+                  <button type="button" className="qi-btn qi-btn--save" onClick={() => void saveDoc(true)} disabled={saving} title="Save and post — in the books, GST and stock now"><Send size={14}/> {saving ? 'Saving…' : 'Save & post'}</button>
+                </>)}
           <button type="button" className="qi-btn qi-btn--primary" onClick={print}><Printer size={14}/> Print</button>
         </div>
       </header>
+      {canSave && (saveError || saved) && (
+        <div className={`qi-save-bar${saveError ? ' is-error' : ''}`} role={saveError ? 'alert' : 'status'}>
+          {saveError
+            ? <><X size={15}/> {saveError}</>
+            : saved && <><Check size={15}/> Saved as <b>{saved.no}</b> · {saved.status}{isQuote ? ' quotation (Sales → Proposals)' : saved.status === 'Posted' ? ' — in the books, GST and stock' : ' — post it from Sales → Invoices when ready'}
+                <a href={savedLink} target="_blank" rel="noreferrer"><ExternalLink size={13}/> Open in Sales</a></>}
+        </div>
+      )}
 
       {/* ── A4 sheet ───────────────────────────────────────────────────── */}
       <main className="qi-desk" ref={deskRef}>
@@ -923,7 +1033,7 @@ export default function QuickInvoicePage() {
                             else addLine()
                           }}
                         />
-                        {found.length > 0 && (
+                        {(found.length > 0 || (canSave && openSearch === l.id && l.name.trim().length >= 2)) && (
                           <ul className="qi-suggest" role="listbox">
                             {found.map(p => (
                               <li key={p.id}>
@@ -933,6 +1043,14 @@ export default function QuickInvoicePage() {
                                 </button>
                               </li>
                             ))}
+                            {canSave && l.name.trim().length >= 2 && !found.some(p => p.name.trim().toLowerCase() === l.name.trim().toLowerCase()) && (
+                              <li className="qi-suggest-add">
+                                <button type="button" onMouseDown={e => { e.preventDefault(); setOpenSearch(null); addProductThen(l.name.trim(), p => pickProduct(l.id, p)) }}>
+                                  <strong>+ Add product “{l.name.trim()}”</strong>
+                                  <span>Save it to Products and use it on this line</span>
+                                </button>
+                              </li>
+                            )}
                           </ul>
                         )}
                         <div className="qi-partno">

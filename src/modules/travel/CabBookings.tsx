@@ -16,6 +16,7 @@ import { PLAN_LABEL, type Tariff } from './PricePlans'
 import PhoneInput from '../shared/PhoneInput'
 import { usePageSize } from '../shared/tableUtils'
 import { orderFrom, orderTo } from '../../services/dates'
+import { RecordInternalNotes } from '../shared/InternalNotes'
 
 type FareLine = { label: string; amount: number }
 export type Fare = { lines: FareLine[]; gross?: number; discount?: number; discountLabel?: string; taxable: number; gstPct: number; gst: number; tolls: number; parking: number; total: number; days: number; nights: number; km: number; chargeableKm: number; hours: number }
@@ -276,6 +277,7 @@ export default function CabBookings({ tariffs, canWrite, fleetOn, companyName, o
             {quote && <p className="trv-help" style={{ marginTop: 8 }}>Tolls and parking are added at cost when the trip is completed.</p>}
           </div>
         </div>
+        <RecordInternalNotes path="travel/bookings" id={editId} party="customer" readOnly={!canWrite}/>
       </Modal>
     )}
 

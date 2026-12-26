@@ -24,6 +24,9 @@ import { InternalNotesField, InternalNotesView } from '../shared/InternalNotes'
 import RecurringInvoices from './RecurringInvoices'
 import SearchSelect from '../shared/SearchSelect'
 import { useQuickCustomer } from '../shared/QuickCustomer'
+import { docPartyName, snapOf } from '../../services/partySnapshot'
+import { BulkDeleteDocs } from '../shared/BulkDeleteDocs'
+import { useQuickProduct } from '../shared/QuickProduct'
 
 type InvStatus = 'Draft' | 'Posted' | 'Paid' | 'Cancelled'
 const INV_STATUSES: InvStatus[] = ['Draft', 'Posted', 'Paid', 'Cancelled']
@@ -152,6 +155,8 @@ type Props = {
   products:  Product[]
   tenantId:  number
   canWrite:  boolean
+  /** Admins: Delete all (the listed documents) */
+  canBulkDelete?: boolean
   gstEnabled?: boolean
   onError:   (msg: string) => void
   onSuccess: (msg: string) => void
@@ -162,7 +167,7 @@ type Props = {
   highlightId?: number | null
 }
 
-export default function InvoiceTab({ customers, branches, products, tenantId, canWrite, gstEnabled = true, onError, onSuccess, onCreateCreditNote, seed, onSeedConsumed, onCountsChange, highlightId: highlightIdProp }: Props) {
+export default function InvoiceTab({ customers, branches, products, tenantId, canWrite, canBulkDelete = false, gstEnabled = true, onError, onSuccess, onCreateCreditNote, seed, onSeedConsumed, onCountsChange, highlightId: highlightIdProp }: Props) {
   // Business Control → Discounts: the Disc % field is hidden when discounts are off, and capped
   const discPolicy = useDiscountPolicy()
   const [docs, setDocs]                 = useState<InvoiceDoc[]>([])
@@ -279,9 +284,9 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
         q === '' ||
         d.docNo.toLowerCase().includes(q) ||
         (d.notes ?? '').toLowerCase().includes(q) ||
-        customers.find(c => c.id === d.partyId)?.name.toLowerCase().includes(q)
+        docPartyName('customer', d, customers, d.partyId, '').toLowerCase().includes(q)
       )
-      .map(d => ({ ...d, customerName: customers.find(c => c.id === d.partyId)?.name ?? '' }))
+      .map(d => ({ ...d, customerName: docPartyName('customer', d, customers, d.partyId, '') }))
     return applySortFilter(base, sort as { col: string | null; dir: 'asc' | 'desc' }, (a, b) => b.id - a.id)
   }, [docs, search, statusFilter, customerFilter, dateFrom, dateTo, tenantId, customers, idFilter, sort])
 
@@ -320,7 +325,7 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
 
   const openEdit = (d: InvoiceDoc) => {
     setEditId(d.id)
-    setCustQuery(customers.find(c => c.id === d.partyId)?.name ?? '')
+    setCustQuery(docPartyName('customer', d, customers, d.partyId, ''))
     fe.reset()
     setForm({
       partyId:    d.partyId ?? 0,
@@ -485,7 +490,8 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
   const buildPdf = (d: InvoiceDoc): PdfDocData => ({
     type: 'invoice',
     docNo: d.docNo, date: d.date, status: d.status,
-    customerName: customerName(d.partyId),
+    customerName: docPartyName('customer', d, customers, d.partyId, 'Walk-in Customer'),
+    partySnapshot: snapOf(d),
     branchCode: d.branchCode,
     dueDate: d.dueDate, billTo: d.billTo, shipTo: d.shipTo,
     subtotal: Number(d.subtotal) || 0,
@@ -503,6 +509,7 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
 
   // "+ Add customer" in the customer search: a short form, then the new customer is selected here
   const quickCust = useQuickCustomer(tenantCustomers, id => handleCustomerChange(id), tenantId)
+  const quickProduct = useQuickProduct(tenantId, 'a sales invoice')
 
   return (
     <div>
@@ -536,6 +543,10 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
         >
           <Trash2 size={13}/> {showDeleted ? 'Hide Deleted' : 'Show Deleted'}
         </button>
+        {canBulkDelete && canWrite && !showDeleted && (
+          <BulkDeleteDocs path="sales-flow/invoices" ids={filtered.map(d => d.id)} noun="invoice" plural="invoices" filtered={filtered.length !== docs.length}
+            onDone={() => loadDocs(false)} onSuccess={onSuccess} onError={onError}/>
+        )}
         <button className="coa-btn-outline" style={{ flexShrink: 0 }} onClick={() => setShowRecurring(true)} title="Invoices that repeat: next dates, pause, stop">↻ Recurring</button>
         {canWrite && <button className="coa-btn-primary" style={{ flexShrink: 0 }} onClick={openAdd}><Plus size={14}/> New Invoice</button>}
       </div>
@@ -577,7 +588,7 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
             const pastDue = isPastDue(d.status, d.dueDate)
             return (
               <SalesRow key={d.id} deleted={isDeleted} highlighted={d.id === highlightId} onOpen={() => setShowDetail(d)}>
-                <DocCell party={d.partyId ? customerName(d.partyId) : 'Walk-in customer'}
+                <DocCell party={d.partyId ? docPartyName('customer', d, customers, d.partyId, 'Walk-in Customer') : 'Walk-in customer'}
                   no={d.docNo}
                   branch={branchOf(d)}
                   deleted={isDeleted}
@@ -751,7 +762,7 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
             <div style={{ position: 'fixed', inset: 0, zIndex: 1100, background: 'var(--bg)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', padding: '0.6rem 1.2rem', background: 'var(--surface)', borderBottom: '1px solid var(--border)', flexShrink: 0 }}>
                 <button className="coa-btn-outline" style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }} onClick={closeDetail}><ArrowLeft size={14}/> Back</button>
-                <h4 style={{ margin: 0, fontSize: '0.95rem', color: 'var(--text-primary)', fontWeight: 700, flex: 1 }}>{d.docNo} — {customerName(d.partyId)}</h4>
+                <h4 style={{ margin: 0, fontSize: '0.95rem', color: 'var(--text-primary)', fontWeight: 700, flex: 1 }}>{d.docNo} — {docPartyName('customer', d, customers, d.partyId, 'Walk-in Customer')}</h4>
                 <button style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#64748b', padding: '0.25rem' }} title="Back to modal" onClick={() => setDetailFullPage(false)}><Minimize2 size={14}/></button>
               </div>
               <div style={{ flex: 1, overflowY: 'auto', padding: '1.2rem max(1.5rem, calc(50vw - 480px))' }}>{detailBody}</div>
@@ -764,7 +775,7 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
           <div className="coa-modal-overlay">
             <div className="coa-modal" style={{ width: 'min(700px,95vw)' }} onClick={e => e.stopPropagation()}>
               <div className="coa-modal-header">
-                <h4 className="coa-form-title">{d.docNo} — {customerName(d.partyId)}</h4>
+                <h4 className="coa-form-title">{d.docNo} — {docPartyName('customer', d, customers, d.partyId, 'Walk-in Customer')}</h4>
                 <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
                   <button className="coa-modal-close" title="Expand" onClick={() => setDetailFullPage(true)}><Maximize2 size={14}/></button>
                   <button className="coa-modal-close" onClick={closeDetail}><X size={15}/></button>
@@ -925,7 +936,7 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
                     placeholder="Product name"
                     inputClassName="po-item-input wide"
                     wrapperStyle={{ flex: '2 1 160px', minWidth: 0 }}
-                  />
+                   onCreate={quickProduct.onCreate} createLabel={t => `Add product “${t}”`}/>
                 )}
                 <input className="po-item-input" style={{ flex: '0 0 58px' }} type="number" min={0.01} step={0.01} placeholder="Qty"   value={it.qty}         onChange={e => updateItem(idx, 'qty',         Number(e.target.value))}/>
                 <input readOnly={fromSource(it)} title={fromSource(it) ? lockedTip(it) : undefined} maxLength={20} className={`po-item-input${fromSource(it) ? ' is-locked' : ''}`} style={{ flex: '0 0 58px' }}                              placeholder="Unit"            value={it.unit}        onChange={e => updateItem(idx, 'unit',        e.target.value)}/>
@@ -1024,6 +1035,7 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
       )}
 
       {quickCust.dialog}
+      {quickProduct.dialog}
     </div>
   )
 }

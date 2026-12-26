@@ -18,6 +18,9 @@ import BranchTag from '../shared/BranchTag'
 import { InternalNotesField, InternalNotesView } from '../shared/InternalNotes'
 import SearchSelect from '../shared/SearchSelect'
 import { useQuickCustomer } from '../shared/QuickCustomer'
+import { docPartyName, snapOf } from '../../services/partySnapshot'
+import { BulkDeleteDocs } from '../shared/BulkDeleteDocs'
+import { useQuickProduct } from '../shared/QuickProduct'
 
 type PLStatus = 'Draft' | 'Packed' | 'Dispatched' | 'Cancelled'
 const STATUSES: PLStatus[] = ['Draft', 'Packed', 'Dispatched', 'Cancelled']
@@ -93,6 +96,8 @@ type Props = {
   onInventoryUpdate?: (data: InventoryData) => void  // unused: stock moves on delivery (server)
   tenantId: number
   canWrite: boolean
+  /** Admins: Delete all (the listed documents) */
+  canBulkDelete?: boolean
   onError: (msg: string) => void
   onSuccess: (msg: string) => void
   seed?: { customerId: number; soRef: string; proposalId?: number; items: Array<{ productName: string; orderedQty: number; unit: string }> } | null
@@ -105,7 +110,7 @@ type Props = {
   onCountsChange?: (counts: Record<string, number>) => void
 }
 
-export default function PackingListTab({ customers, branches, products, locations, tenantId, canWrite, onError, onSuccess, seed, onSeedConsumed, onNavigateToDelivery, onCountsChange }: Props) {
+export default function PackingListTab({ customers, branches, products, locations, tenantId, canWrite, canBulkDelete = false, onError, onSuccess, seed, onSeedConsumed, onNavigateToDelivery, onCountsChange }: Props) {
   const [lists, setLists]             = useState<PLDoc[]>([])
   const [loading, setLoading]         = useState(false)
   const [saving, setSaving]           = useState(false)
@@ -185,9 +190,9 @@ export default function PackingListTab({ customers, branches, products, location
         l.plNo.toLowerCase().includes(q) ||
         l.soRef.toLowerCase().includes(q) ||
         l.carrier.toLowerCase().includes(q) ||
-        customers.find(c => c.id === l.customerId)?.name.toLowerCase().includes(q)
+        docPartyName('customer', l, customers, l.customerId, '').toLowerCase().includes(q)
       )
-      .map(l => ({ ...l, customerName: customers.find(c => c.id === l.customerId)?.name ?? '' }))
+      .map(l => ({ ...l, customerName: docPartyName('customer', l, customers, l.customerId, '') }))
     return applySortFilter(base, sort as { col: string | null; dir: 'asc' | 'desc' }, (a, b) => b.id - a.id)
   }, [lists, search, statusFilter, customerFilter, dateFrom, dateTo, tenantId, customers, sort])
 
@@ -218,7 +223,7 @@ export default function PackingListTab({ customers, branches, products, location
 
   const openEdit = (l: PLDoc) => {
     setEditId(l.id)
-    setCustQuery(customers.find(c => c.id === l.customerId)?.name ?? '')
+    setCustQuery(docPartyName('customer', l, customers, l.customerId, ''))
     setForm({
       customerId: l.customerId, soRef: l.soRef, proposalId: l.proposalId ?? null,
       fromLocationId: l.fromLocationId ?? 0,
@@ -356,7 +361,8 @@ export default function PackingListTab({ customers, branches, products, location
   const buildPdf = (l: PLDoc): PdfDocData => ({
     type: 'packing-list',
     docNo: l.plNo, date: l.date, status: l.status,
-    customerName: customerName(l.customerId),
+    customerName: docPartyName('customer', l, customers, l.customerId, '—'),
+    partySnapshot: snapOf(l),
     branchCode: l.branchCode,
     soRef: l.soRef, carrier: l.carrier, trackingNo: l.trackingNo,
     deliveryAddress: l.deliveryAddress, packingNotes: l.packingNotes,
@@ -371,6 +377,7 @@ export default function PackingListTab({ customers, branches, products, location
   // ── render ────────────────────────────────────────────────────────────────
   // "+ Add customer" in the customer search: a short form, then the new customer is selected here
   const quickCust = useQuickCustomer(tenantCustomers, id => { handleCustomerChange(id); fe.clear('customerId') }, tenantId)
+  const quickProduct = useQuickProduct(tenantId, 'a packing list')
 
   return (
     <div>
@@ -403,6 +410,10 @@ export default function PackingListTab({ customers, branches, products, location
         >
           <Trash2 size={13}/> {showDeleted ? 'Hide Deleted' : 'Show Deleted'}
         </button>
+        {canBulkDelete && canWrite && !showDeleted && (
+          <BulkDeleteDocs path="sales-flow/packing-lists" ids={filtered.map(d => d.id)} noun="packing list" plural="packing lists" filtered={filtered.length !== lists.length}
+            onDone={() => loadLists(false)} onSuccess={onSuccess} onError={onError}/>
+        )}
         {canWrite && <button className="coa-btn-primary" style={{ flexShrink: 0 }} onClick={openAdd}><Plus size={14}/> New Packing List</button>}
       </div>
 
@@ -428,7 +439,7 @@ export default function PackingListTab({ customers, branches, products, location
             const ref = [l.soRef, l.carrier].filter(Boolean).join(' · ')
             return (
               <SalesRow key={l.id} deleted={isDeleted} onOpen={() => setShowDetail(l)}>
-                <DocCell party={customerName(l.customerId)} no={l.plNo} branch={branchOf(l)} deleted={isDeleted} sub={ref || 'No reference'}/>
+                <DocCell party={docPartyName('customer', l, customers, l.customerId, '—')} no={l.plNo} branch={branchOf(l)} deleted={isDeleted} sub={ref || 'No reference'}/>
                 <DateCell date={l.date}/>
                 <TextCell text={l.deliveryAddress}/>
                 <ItemsCell count={l.items.length}/>
@@ -567,7 +578,7 @@ export default function PackingListTab({ customers, branches, products, location
             <div style={{ position: 'fixed', inset: 0, zIndex: 1100, background: 'var(--bg)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', padding: '0.6rem 1.2rem', background: 'var(--surface)', borderBottom: '1px solid var(--border)', flexShrink: 0 }}>
                 <button className="coa-btn-outline" style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }} onClick={closeDetail}><ArrowLeft size={14}/> Back</button>
-                <h4 style={{ margin: 0, fontSize: '0.95rem', color: 'var(--text-primary)', fontWeight: 700, flex: 1 }}>{l.plNo} — {customerName(l.customerId)}</h4>
+                <h4 style={{ margin: 0, fontSize: '0.95rem', color: 'var(--text-primary)', fontWeight: 700, flex: 1 }}>{l.plNo} — {docPartyName('customer', l, customers, l.customerId, '—')}</h4>
                 <button style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#64748b', padding: '0.25rem' }} title="Back to modal" onClick={() => setDetailFullPage(false)}><Minimize2 size={14}/></button>
               </div>
               <div style={{ flex: 1, overflowY: 'auto', padding: '1.2rem max(1.5rem, calc(50vw - 480px))' }}>{detailBody}</div>
@@ -580,7 +591,7 @@ export default function PackingListTab({ customers, branches, products, location
           <div className="coa-modal-overlay">
             <div className="coa-modal" style={{ width: 'min(760px,95vw)' }} onClick={e => e.stopPropagation()}>
               <div className="coa-modal-header">
-                <h4 className="coa-form-title">{l.plNo} — {customerName(l.customerId)}</h4>
+                <h4 className="coa-form-title">{l.plNo} — {docPartyName('customer', l, customers, l.customerId, '—')}</h4>
                 <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
                   <button className="coa-modal-close" title="Expand" onClick={() => setDetailFullPage(true)}><Maximize2 size={14}/></button>
                   <button className="coa-modal-close" onClick={closeDetail}><X size={15}/></button>
@@ -712,7 +723,7 @@ export default function PackingListTab({ customers, branches, products, location
                         placeholder="Product name"
                         inputClassName="po-item-input wide"
                         wrapperStyle={{ flex: '2 1 160px', minWidth: 0 }}
-                      />
+                       onCreate={quickProduct.onCreate} createLabel={t => `Add product “${t}”`}/>
                     )}
                     <input className="po-item-input narrow" style={{ flex: '1 0 60px', textAlign: 'right' }} type="number" min={0} placeholder="Ord." value={it.orderedQty} onChange={e => updateItem(idx, 'orderedQty', Number(e.target.value))}/>
                     <input className="po-item-input narrow" style={{ flex: '1 0 60px', textAlign: 'right' }} type="number" min={0} placeholder="Packed" value={it.packedQty} onChange={e => updateItem(idx, 'packedQty', Number(e.target.value))}/>
@@ -804,6 +815,7 @@ export default function PackingListTab({ customers, branches, products, location
       )}
 
       {quickCust.dialog}
+      {quickProduct.dialog}
     </div>
   )
 }

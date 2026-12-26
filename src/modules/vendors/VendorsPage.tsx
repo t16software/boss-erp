@@ -16,6 +16,7 @@ import GstinFetch from '../shared/GstinFetch'
 import BranchTag, { branchOf } from '../shared/BranchTag'
 import { fromMax, clampFrom, clampTo, localToday } from '../../services/dates'
 import { failed, type SyncResult } from '../../services/syncResult'
+import { RecordInternalNotes } from '../shared/InternalNotes'
 
 const PAYMENT_TERMS = ['Immediate', '7 days', '15 days', '30 days', '45 days', '60 days', '90 days']
 const GROUP_PAYMENT_TERMS = ['Immediate', '7 days', '15 days', '30 days', '45 days', '60 days', '90 days']
@@ -413,6 +414,7 @@ export default function VendorsPage({ vendors, groups, onUpdate, onGroupsUpdate,
                     </div>
                   ))}
                 </div>
+                <RecordInternalNotes path="vendors" id={v.id} party="vendor" readOnly={!canWrite}/>
               </div>
               <div className="coa-modal-footer">
                 <button className="coa-btn-outline" onClick={() => setShowDetail(null)}>Close</button>
@@ -493,7 +495,7 @@ export default function VendorsPage({ vendors, groups, onUpdate, onGroupsUpdate,
                 <h4 style={{ margin: 0, fontSize: '0.95rem', color: 'var(--text-primary)', fontWeight: 700, flex: 1 }}>{formTitle}</h4>
                 <button style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#64748b', padding: '0.25rem' }} title="Back to modal" onClick={() => setFormFullPage(false)}><Minimize2 size={14}/></button>
               </div>
-              <div style={{ flex: 1, overflowY: 'auto', padding: '1.5rem max(1.5rem, calc(50vw - 360px))' }}>{formBody}</div>
+              <div style={{ flex: 1, overflowY: 'auto', padding: '1.5rem max(1.5rem, calc(50vw - 360px))' }}>{formBody}<RecordInternalNotes path="vendors" id={editId} party="vendor" readOnly={!canWrite}/></div>
               <div style={{ borderTop: '1px solid var(--border)', padding: '0.75rem 1.2rem', background: 'var(--surface)', flexShrink: 0, display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>{formFooter}</div>
             </div>
           )
@@ -509,7 +511,7 @@ export default function VendorsPage({ vendors, groups, onUpdate, onGroupsUpdate,
                   <button className="coa-modal-close" onClick={closeForm}><X size={16}/></button>
                 </div>
               </div>
-              <div className="coa-modal-body">{formBody}</div>
+              <div className="coa-modal-body">{formBody}<RecordInternalNotes path="vendors" id={editId} party="vendor" readOnly={!canWrite}/></div>
               <div className="coa-modal-footer">{formFooter}</div>
             </div>
           </div>

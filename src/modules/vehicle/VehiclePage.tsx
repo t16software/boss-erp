@@ -20,6 +20,7 @@ import FleetExpenses from './FleetExpenses'
 import FleetAlerts from './FleetAlerts'
 import FleetReports from './FleetReports'
 import PhoneInput from '../shared/PhoneInput'
+import { RecordInternalNotes } from '../shared/InternalNotes'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 type VStatus = 'Available' | 'On Trip' | 'Maintenance' | 'Inactive'
@@ -412,6 +413,10 @@ export default function VehiclePage({ canWrite, onSuccess, onError, activeTab, o
       </div>
     </>
   ) : null
+  // Team-only note on the vehicle / driver / trip being edited
+  const formNotes = vForm ? <RecordInternalNotes path="fleet/vehicles" id={vEdit} party="driver" readOnly={!canWrite}/>
+    : dForm ? <RecordInternalNotes path="fleet/drivers" id={dEdit} party="driver" readOnly={!canWrite}/>
+    : tForm ? <RecordInternalNotes path="fleet/trips" id={tEdit} party="customer" readOnly={!canWrite}/> : null
   const formFooter = (
     <div className="coa-modal-footer" style={full ? { borderTop: 'none', padding: 0 } : undefined}>
       <button className="coa-btn-outline" onClick={closeForm} disabled={saving}>Cancel</button>
@@ -429,7 +434,7 @@ export default function VehiclePage({ canWrite, onSuccess, onError, activeTab, o
           <h4 style={{ margin: 0, fontSize: '0.95rem', color: 'var(--text-primary)', fontWeight: 700, flex: 1 }}>{formTitle}</h4>
           <button style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#64748b', padding: '0.25rem' }} onClick={() => setFull(false)}><Minimize2 size={14}/></button>
         </div>
-        <div style={{ flex: 1, overflowY: 'auto', padding: '1.2rem max(1.5rem, calc(50vw - 480px))' }}>{formBody}</div>
+        <div style={{ flex: 1, overflowY: 'auto', padding: '1.2rem max(1.5rem, calc(50vw - 480px))' }}>{formBody}{formNotes}</div>
         <div style={{ borderTop: '1px solid var(--border)', padding: '0.75rem 1.2rem', background: 'var(--surface)', flexShrink: 0 }}>{formFooter}</div>
       </div>
     )
@@ -617,7 +622,7 @@ export default function VehiclePage({ canWrite, onSuccess, onError, activeTab, o
                 <button className="coa-modal-close" onClick={closeForm}><X size={15}/></button>
               </div>
             </div>
-            <div className="coa-modal-body">{formBody}</div>
+            <div className="coa-modal-body">{formBody}{formNotes}</div>
             {formFooter}
           </div>
         </div>

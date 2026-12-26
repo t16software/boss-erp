@@ -304,12 +304,12 @@ export default function SalesFlowPage({ data, onUpdate, customers, branches, can
   const filtered = useMemo(() => {
     const q = search.toLowerCase()
     const tenant = (x: { tenantId: number }) => x.tenantId === tenantId
-    if (tab === 'proposals')        return data.proposals.filter(tenant).filter(p => !q || p.propNo.toLowerCase().includes(q) || getCustomerName(customers, p.customerId).toLowerCase().includes(q)).sort((a,b) => b.id-a.id)
-    if (tab === 'packingLists')     return data.packingLists.filter(tenant).filter(p => !q || p.plNo.toLowerCase().includes(q) || getCustomerName(customers, p.customerId).toLowerCase().includes(q)).sort((a,b) => b.id-a.id)
-    if (tab === 'deliveryVouchers') return data.deliveryVouchers.filter(tenant).filter(d => !q || d.dvNo.toLowerCase().includes(q) || getCustomerName(customers, d.customerId).toLowerCase().includes(q)).sort((a,b) => b.id-a.id)
-    if (tab === 'invoices')         return data.invoices.filter(tenant).filter(i => !q || i.sinvNo.toLowerCase().includes(q) || getCustomerName(customers, i.customerId).toLowerCase().includes(q)).sort((a,b) => b.id-a.id)
-    if (tab === 'creditNotes')      return data.creditNotes.filter(tenant).filter(c => !q || c.cnNo.toLowerCase().includes(q) || getCustomerName(customers, c.customerId).toLowerCase().includes(q)).sort((a,b) => b.id-a.id)
-    return data.proformaInvoices.filter(tenant).filter(p => !q || p.piNo.toLowerCase().includes(q) || getCustomerName(customers, p.customerId).toLowerCase().includes(q)).sort((a,b) => b.id-a.id)
+    if (tab === 'proposals')        return data.proposals.filter(tenant).filter(p => !q || p.propNo.toLowerCase().includes(q) || getCustomerName(customers, p.customerId, p).toLowerCase().includes(q)).sort((a,b) => b.id-a.id)
+    if (tab === 'packingLists')     return data.packingLists.filter(tenant).filter(p => !q || p.plNo.toLowerCase().includes(q) || getCustomerName(customers, p.customerId, p).toLowerCase().includes(q)).sort((a,b) => b.id-a.id)
+    if (tab === 'deliveryVouchers') return data.deliveryVouchers.filter(tenant).filter(d => !q || d.dvNo.toLowerCase().includes(q) || getCustomerName(customers, d.customerId, d).toLowerCase().includes(q)).sort((a,b) => b.id-a.id)
+    if (tab === 'invoices')         return data.invoices.filter(tenant).filter(i => !q || i.sinvNo.toLowerCase().includes(q) || getCustomerName(customers, i.customerId, i).toLowerCase().includes(q)).sort((a,b) => b.id-a.id)
+    if (tab === 'creditNotes')      return data.creditNotes.filter(tenant).filter(c => !q || c.cnNo.toLowerCase().includes(q) || getCustomerName(customers, c.customerId, c).toLowerCase().includes(q)).sort((a,b) => b.id-a.id)
+    return data.proformaInvoices.filter(tenant).filter(p => !q || p.piNo.toLowerCase().includes(q) || getCustomerName(customers, p.customerId, p).toLowerCase().includes(q)).sort((a,b) => b.id-a.id)
   }, [tab, data, search, customers, tenantId])
 
   // Navigate-to-invoice — effect 3: once filtered recomputes for the invoices tab,
@@ -380,7 +380,7 @@ export default function SalesFlowPage({ data, onUpdate, customers, branches, can
               {(paged as Proposal[]).map(p => (
                 <tr key={p.id}>
                   <td><strong>{p.propNo}</strong><BranchTag code={p.branchCode}/></td>
-                  <td>{p.date}</td><td>{p.validUntil}</td><td>{getCustomerName(customers, p.customerId)}</td>
+                  <td>{p.date}</td><td>{p.validUntil}</td><td>{getCustomerName(customers, p.customerId, p)}</td>
                   <td>{INR(p.grandTotal)}</td><td>{badge(p.status)}</td>
                   <td>
                     {canWrite && <div className="coa-act">
@@ -404,7 +404,7 @@ export default function SalesFlowPage({ data, onUpdate, customers, branches, can
               {(paged as PackingList[]).map(pl => (
                 <tr key={pl.id}>
                   <td><strong>{pl.plNo}</strong><BranchTag code={pl.branchCode}/></td>
-                  <td>{pl.date}</td><td>{getCustomerName(customers, pl.customerId)}</td>
+                  <td>{pl.date}</td><td>{getCustomerName(customers, pl.customerId, pl)}</td>
                   <td>{pl.proposalId ? data.proposals.find(p => p.id === pl.proposalId)?.propNo ?? '—' : '—'}</td>
                   <td>{pl.items.length}</td><td>{badge(pl.status)}</td>
                   <td>
@@ -428,7 +428,7 @@ export default function SalesFlowPage({ data, onUpdate, customers, branches, can
               {(paged as DeliveryVoucher[]).map(dv => (
                 <tr key={dv.id}>
                   <td><strong>{dv.dvNo}</strong><BranchTag code={dv.branchCode}/></td>
-                  <td>{dv.date}</td><td>{getCustomerName(customers, dv.customerId)}</td>
+                  <td>{dv.date}</td><td>{getCustomerName(customers, dv.customerId, dv)}</td>
                   <td>{dv.plId ? data.packingLists.find(pl => pl.id === dv.plId)?.plNo ?? '—' : '—'}</td>
                   <td>{dv.deliveryAddress || '—'}</td><td>{badge(dv.status)}</td>
                   <td>
@@ -452,7 +452,7 @@ export default function SalesFlowPage({ data, onUpdate, customers, branches, can
               {(paged as SalesInvoice[]).map(inv => (
                 <tr key={inv.id} style={inv.id === highlightId ? { background: '#eff6ff', outline: '2px solid #6366f1', outlineOffset: -1, transition: 'background 0.5s' } : undefined}>
                   <td><strong>{inv.sinvNo}</strong></td>
-                  <td>{inv.date}</td><td>{inv.dueDate}</td><td>{getCustomerName(customers, inv.customerId)}</td>
+                  <td>{inv.date}</td><td>{inv.dueDate}</td><td>{getCustomerName(customers, inv.customerId, inv)}</td>
                   <td>{inv.dvId ? data.deliveryVouchers.find(d => d.id === inv.dvId)?.dvNo ?? '—' : '—'}</td>
                   <td>{INR(inv.grandTotal)}</td><td>{badge(inv.status)}</td>
                   <td>
@@ -476,7 +476,7 @@ export default function SalesFlowPage({ data, onUpdate, customers, branches, can
               {(paged as CreditNote[]).map(cn => (
                 <tr key={cn.id}>
                   <td><strong>{cn.cnNo}</strong></td>
-                  <td>{cn.date}</td><td>{getCustomerName(customers, cn.customerId)}</td>
+                  <td>{cn.date}</td><td>{getCustomerName(customers, cn.customerId, cn)}</td>
                   <td>{cn.sinvId ? data.invoices.find(i => i.id === cn.sinvId)?.sinvNo ?? '—' : '—'}</td>
                   <td>{cn.reason}</td><td>{INR(cn.amount)}</td><td>{badge(cn.status)}</td>
                   <td>
@@ -499,7 +499,7 @@ export default function SalesFlowPage({ data, onUpdate, customers, branches, can
               {(paged as ProformaInvoice[]).map(pi => (
                 <tr key={pi.id}>
                   <td><strong>{pi.piNo}</strong></td>
-                  <td>{pi.date}</td><td>{getCustomerName(customers, pi.customerId)}</td>
+                  <td>{pi.date}</td><td>{getCustomerName(customers, pi.customerId, pi)}</td>
                   <td>{pi.proposalId ? data.proposals.find(p => p.id === pi.proposalId)?.propNo ?? '—' : '—'}</td>
                   <td>{INR(pi.grandTotal)}</td><td>{badge(pi.status)}</td>
                   <td>
@@ -576,7 +576,7 @@ export default function SalesFlowPage({ data, onUpdate, customers, branches, can
                 <label>Date<input type="date" value={plForm.date} onChange={e => setPLForm(p => ({ ...p, date: e.target.value }))}/></label>
                 <label>Proposal Ref<select value={plForm.proposalId ?? 0} onChange={e => setPLForm(p => ({ ...p, proposalId: +e.target.value || null }))}>
                   <option value={0}>— none —</option>
-                  {data.proposals.filter(p => p.tenantId === tenantId).map(p => <option key={p.id} value={p.id}>{p.propNo} – {getCustomerName(customers, p.customerId)}</option>)}
+                  {data.proposals.filter(p => p.tenantId === tenantId).map(p => <option key={p.id} value={p.id}>{p.propNo} – {getCustomerName(customers, p.customerId, p)}</option>)}
                 </select></label>
                 {multiBranch() && (<label>Branch<select disabled={!canPickBranch()} value={plForm.branchCode} onChange={e => setPLForm(p => ({ ...p, branchCode: e.target.value }))}>
                   {branches.map(b => <option key={b.code} value={b.code}>{b.name}</option>)}
@@ -613,7 +613,7 @@ export default function SalesFlowPage({ data, onUpdate, customers, branches, can
                 <label>Date<input type="date" value={dvForm.date} onChange={e => setDVForm(p => ({ ...p, date: e.target.value }))}/></label>
                 <label>Packing List Ref<select value={dvForm.plId ?? 0} onChange={e => setDVForm(p => ({ ...p, plId: +e.target.value || null }))}>
                   <option value={0}>— none —</option>
-                  {data.packingLists.filter(pl => pl.tenantId === tenantId).map(pl => <option key={pl.id} value={pl.id}>{pl.plNo} – {getCustomerName(customers, pl.customerId)}</option>)}
+                  {data.packingLists.filter(pl => pl.tenantId === tenantId).map(pl => <option key={pl.id} value={pl.id}>{pl.plNo} – {getCustomerName(customers, pl.customerId, pl)}</option>)}
                 </select></label>
                 {multiBranch() && (<label>Branch<select disabled={!canPickBranch()} value={dvForm.branchCode} onChange={e => setDVForm(p => ({ ...p, branchCode: e.target.value }))}>
                   {branches.map(b => <option key={b.code} value={b.code}>{b.name}</option>)}
@@ -651,7 +651,7 @@ export default function SalesFlowPage({ data, onUpdate, customers, branches, can
                 <label>Due Date<input type="date" value={sinvForm.dueDate} onChange={e => setSInvForm(p => ({ ...p, dueDate: e.target.value }))}/></label>
                 <label>DV Ref<select value={sinvForm.dvId ?? 0} onChange={e => setSInvForm(p => ({ ...p, dvId: +e.target.value || null }))}>
                   <option value={0}>— none —</option>
-                  {data.deliveryVouchers.filter(d => d.tenantId === tenantId).map(d => <option key={d.id} value={d.id}>{d.dvNo} – {getCustomerName(customers, d.customerId)}</option>)}
+                  {data.deliveryVouchers.filter(d => d.tenantId === tenantId).map(d => <option key={d.id} value={d.id}>{d.dvNo} – {getCustomerName(customers, d.customerId, d)}</option>)}
                 </select></label>
                 {multiBranch() && (<label>Branch<select disabled={!canPickBranch()} value={sinvForm.branchCode} onChange={e => setSInvForm(p => ({ ...p, branchCode: e.target.value }))}>
                   {branches.map(b => <option key={b.code} value={b.code}>{b.name}</option>)}
@@ -688,7 +688,7 @@ export default function SalesFlowPage({ data, onUpdate, customers, branches, can
                 <label>Date<input type="date" value={cnForm.date} onChange={e => setCNForm(p => ({ ...p, date: e.target.value }))}/></label>
                 <label>Invoice Ref<select value={cnForm.sinvId ?? 0} onChange={e => setCNForm(p => ({ ...p, sinvId: +e.target.value || null }))}>
                   <option value={0}>— none —</option>
-                  {data.invoices.filter(i => i.tenantId === tenantId).map(i => <option key={i.id} value={i.id}>{i.sinvNo} – {getCustomerName(customers, i.customerId)}</option>)}
+                  {data.invoices.filter(i => i.tenantId === tenantId).map(i => <option key={i.id} value={i.id}>{i.sinvNo} – {getCustomerName(customers, i.customerId, i)}</option>)}
                 </select></label>
                 {multiBranch() && (<label>Branch<select disabled={!canPickBranch()} value={cnForm.branchCode} onChange={e => setCNForm(p => ({ ...p, branchCode: e.target.value }))}>
                   {branches.map(b => <option key={b.code} value={b.code}>{b.name}</option>)}
@@ -726,7 +726,7 @@ export default function SalesFlowPage({ data, onUpdate, customers, branches, can
                 <label>Date<input type="date" value={piForm.date} onChange={e => setPIForm(p => ({ ...p, date: e.target.value }))}/></label>
                 <label>Proposal Ref<select value={piForm.proposalId ?? 0} onChange={e => setPIForm(p => ({ ...p, proposalId: +e.target.value || null }))}>
                   <option value={0}>— none —</option>
-                  {data.proposals.filter(p => p.tenantId === tenantId).map(p => <option key={p.id} value={p.id}>{p.propNo} – {getCustomerName(customers, p.customerId)}</option>)}
+                  {data.proposals.filter(p => p.tenantId === tenantId).map(p => <option key={p.id} value={p.id}>{p.propNo} – {getCustomerName(customers, p.customerId, p)}</option>)}
                 </select></label>
                 {multiBranch() && (<label>Branch<select disabled={!canPickBranch()} value={piForm.branchCode} onChange={e => setPIForm(p => ({ ...p, branchCode: e.target.value }))}>
                   {branches.map(b => <option key={b.code} value={b.code}>{b.name}</option>)}

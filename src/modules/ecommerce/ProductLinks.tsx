@@ -8,6 +8,7 @@ import { PlatformMark } from './Channels'
 import { PLATFORMS, type Channel, type Link, type Product } from './ecomTypes'
 import { usePageSize } from '../shared/tableUtils'
 import SearchSelect from '../shared/SearchSelect'
+import { useQuickProduct, useAnnouncedProducts } from '../shared/QuickProduct'
 
 type Props = { channels: Channel[]; channelId: number | null; setChannelId: (id: number | null) => void; canWrite: boolean; onSuccess: (m: string) => void; onError: (m: string) => void; onChanged: () => void }
 
@@ -15,6 +16,8 @@ export default function ProductLinks({ channels, channelId, setChannelId, canWri
   const [pageSize, setPageSize] = usePageSize()
   const [rows, setRows] = useState<Link[]>([])
   const [products, setProducts] = useState<Product[]>([])
+  useAnnouncedProducts<Product>(p => { if (p.type !== 'Service') setProducts(l => (l.some(x => x.id === p.id) ? l : [...l, p])) })
+  const quickProduct = useQuickProduct(0, 'an online store link')
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('All')
@@ -64,6 +67,7 @@ export default function ProductLinks({ channels, channelId, setChannelId, canWri
   const linkedIds = new Set(rows.filter(l => l.channelId === channelId && l.productId).map(l => l.productId))
 
   return (<>
+    {quickProduct.dialog}
     <div className="coa-toolbar">
       <select className="coa-filter-select" value={channelId ?? ''} onChange={e => setChannelId(Number(e.target.value) || null)}>
         <option value="">All Channels</option>{channels.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
@@ -134,7 +138,7 @@ export default function ProductLinks({ channels, channelId, setChannelId, canWri
         <div className="coa-form-grid" style={{ gridTemplateColumns: '1fr' }}>
           <label>Store SKU <span className="req">*</span><input maxLength={120} className={skuFe.cls('sku')} value={addSku.sku} onChange={e => setAddSku({ ...addSku, sku: e.target.value })} placeholder="SKU exactly as on the store"/><FieldError msg={skuFe.errors.sku}/></label>
           <label>ERP Product <span className="req">*</span><SearchSelect className={skuFe.cls('productId')} value={addSku.productId} placeholder="Search product…" ariaLabel="ERP product"
-            onChange={v => setAddSku({ ...addSku, productId: String(v) })} options={products.map(p => ({ value: p.id, label: p.name, hint: p.code }))}/><FieldError msg={skuFe.errors.productId}/></label>
+            onChange={v => setAddSku({ ...addSku, productId: String(v) })} options={products.map(p => ({ value: p.id, label: p.name, hint: p.code }))} onCreate={quickProduct.onCreate} createLabel={t => `Add product “${t}”`}/><FieldError msg={skuFe.errors.productId}/></label>
         </div>
       </Modal>
     )}
@@ -151,7 +155,7 @@ export default function ProductLinks({ channels, channelId, setChannelId, canWri
         <p className="trv-help" style={{ marginTop: 0 }}>Creates the product on {ch.name} with the ERP name, code as SKU, selling price and current stock{ch.settings.stockBuffer ? ` (minus ${ch.settings.stockBuffer} held back)` : ''}. Add photos and details in the store afterwards.</p>
         <div className="coa-form-grid" style={{ gridTemplateColumns: '1fr' }}>
           <label>ERP Product<SearchSelect className="" value={publish} placeholder="Search product…" ariaLabel="ERP product"
-            onChange={v => setPublish(String(v))} options={products.filter(p => !linkedIds.has(p.id)).map(p => ({ value: p.id, label: p.name, hint: `${p.code} · ${INR(p.sellingPrice)} · ${Number(p.stockQty)} in stock` }))}/></label>
+            onChange={v => setPublish(String(v))} options={products.filter(p => !linkedIds.has(p.id)).map(p => ({ value: p.id, label: p.name, hint: `${p.code} · ${INR(p.sellingPrice)} · ${Number(p.stockQty)} in stock` }))} onCreate={quickProduct.onCreate} createLabel={t => `Add product “${t}”`}/></label>
         </div>
       </Modal>
     )}

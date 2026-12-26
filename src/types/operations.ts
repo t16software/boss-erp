@@ -266,6 +266,8 @@ export type PosSettings = {
   quickCashNotes: number[]
   defaultTheme: 'light' | 'dark'
   gridDensity: 'compact' | 'comfortable' | 'large'
+  /** Products on phones: compact list or grid of cards */
+  mobileProductView: 'list' | 'grid'
   showStock: boolean
   showProductCode: boolean
   hideOutOfStock: boolean

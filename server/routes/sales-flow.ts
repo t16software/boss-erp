@@ -95,7 +95,7 @@ router.use('/proforma',         crudRouter({ table: 'proforma_invoices', preCrea
 // ── Delivery Vouchers (custom — triggers stock movement on "Delivered") ───────
 
 const DV_COLS = `id, tenant_id, dv_no, date, pl_id, customer_id, branch_code,
-                 delivery_address, notes, internal_notes, status, items, updated_by, deleted_at, created_at`
+                 delivery_address, notes, internal_notes, status, items, updated_by, deleted_at, created_at, party_snapshot`
 
 async function fetchDv(tenantId: number, id: number) {
   const { rows } = await pool.query(
@@ -455,7 +455,7 @@ const SINV_COLS = `id, tenant_id, sinv_no AS doc_no, date, due_date, dv_id,
                    subtotal, total_discount, total_tax, grand_total AS amount, notes, internal_notes,
                    status, items, bill_to, ship_to, updated_by, tax_mode, gst_type,
                    recurring_frequency, recurring_end_date, recurring_mode, recurring_next_date, recurring_paused,
-                   recurring_parent_id, recurring_last_error, pos_order_id, deleted_at, created_at`
+                   recurring_parent_id, recurring_last_error, pos_order_id, deleted_at, created_at, party_snapshot`
 
 async function fetchSinv(tenantId: number, id: number) {
   const { rows } = await pool.query(
@@ -817,7 +817,7 @@ router.patch('/invoices/:id/restore', async (req: Request, res: Response, next) 
 
 const CN_COLS = `id, tenant_id, cn_no AS doc_no, date, sinv_id, customer_id, branch_code,
                  reason, amount, subtotal, notes, internal_notes, status, items,
-                 total_discount, total_tax, gst_type, restock, updated_by, deleted_at, created_at`
+                 total_discount, total_tax, gst_type, restock, updated_by, deleted_at, created_at, party_snapshot`
 
 async function fetchCn(tenantId: number, id: number) {
   const { rows } = await pool.query(

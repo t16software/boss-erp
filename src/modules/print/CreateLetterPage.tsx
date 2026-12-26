@@ -18,6 +18,7 @@ import './CreateLetterPage.css'
 import { Watermark } from '../shared/DocTemplateParts'
 import { BossStripe, BossTagline, BossContact, BossWatermark, BossMeta, BossTo, BossSubject, BossSign, BossFooter } from './BossLetterParts'
 import { verifyQr, verifyPageUrl, verifyShortUrl, useVerifyCode } from '../../services/verifyLink'
+import { RecordInternalNotes } from '../shared/InternalNotes'
 
 type Company = {
   name: string; address: string; phone: string; email: string; gstNo: string; tagline: string
@@ -516,6 +517,12 @@ export default function CreateLetterPage() {
               <Field label="Designation"><input maxLength={120} className="lt-input" value={d.signatoryTitle} onChange={e => upd('signatoryTitle', e.target.value)} placeholder="Managing Director"/></Field>
             </div>
           </Section>
+
+          {letterId && (
+            <Section title="Internal notes">
+              <RecordInternalNotes path="letters" id={letterId} party="recipient"/>
+            </Section>
+          )}
         </aside>
 
         {/* ── A4 sheet ───────────────────────────────────────────────────── */}

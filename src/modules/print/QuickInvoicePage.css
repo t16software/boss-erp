@@ -483,3 +483,16 @@ select.qi-field { cursor: pointer; appearance: none; -webkit-appearance: none; }
 /* Verify QR (Templates → "Show verify QR") between the two signature boxes */
 .qi-sign.has-verify { grid-template-columns: 1fr auto 1fr; }
 .qi-sign > .qi-sign-verify { justify-content: center; align-items: center; padding: 1.5mm 3mm; }
+
+/* Saving (Save draft / Save & post / Save quotation) — the toolbar's save buttons and the result bar */
+.qi .qi-btn--save { background: #15803d; border-color: #15803d; color: #fff; }
+.qi .qi-btn--save:hover:not(:disabled) { background: #166534; border-color: #166534; color: #fff; }
+.qi-saved-chip { display: inline-flex; align-items: center; gap: 5px; padding: 0 10px; min-height: 32px; border-radius: 8px; background: #dcfce7; color: #166534; font-size: 0.8rem; font-weight: 700; white-space: nowrap; }
+.qi-save-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0; padding: 8px 16px; background: #f0fdf4; border-bottom: 1px solid #bbf7d0; color: #166534; font-size: 0.86rem; }
+.qi-save-bar.is-error { background: #fef2f2; border-bottom-color: #fecaca; color: #b91c1c; }
+.qi-save-bar a { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; color: #15803d; font-weight: 700; text-decoration: none; }
+.qi-save-bar a:hover { text-decoration: underline; }
+@media print { .qi-save-bar, .qi-saved-chip { display: none !important; } }
+/* "+ Add product" in a line's suggestions */
+.qi-suggest li.qi-suggest-add button { background: #f0fdf4; }
+.qi-suggest li.qi-suggest-add strong { color: #15803d; }

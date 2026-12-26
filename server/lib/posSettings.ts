@@ -21,6 +21,8 @@ export type PosSettings = {
   // Register
   defaultTheme: 'light' | 'dark'
   gridDensity: 'compact' | 'comfortable' | 'large'
+  /** Products on phones: a compact list (one per row) or a grid of cards (2 across, 3 when compact) */
+  mobileProductView: 'list' | 'grid'
   showStock: boolean
   showProductCode: boolean
   hideOutOfStock: boolean
@@ -49,7 +51,7 @@ export type PosSettings = {
 
 export const POS_SETTINGS_DEFAULTS: PosSettings = {
   paymentMethods: ['Cash', 'Card', 'UPI'], defaultPaymentMethod: 'Cash', allowSplit: true, allowHold: true, allowPriceEdit: true, quickCashNotes: [],
-  defaultTheme: 'light', gridDensity: 'comfortable', showStock: true, showProductCode: true, hideOutOfStock: false, beepOnAdd: false,
+  defaultTheme: 'light', gridDensity: 'comfortable', mobileProductView: 'list', showStock: true, showProductCode: true, hideOutOfStock: false, beepOnAdd: false,
   paperWidth: '80mm', showStoreName: true, headerText: '', showCashier: true, showCustomer: true, showTaxBreakup: true, showBarcode: true, autoPrint: false,
   blindClose: false, varianceLimit: 0, emailOnOpen: true, emailOnClose: true, extraEmails: [],
   autoClose: false, autoCloseTime: '23:00',
@@ -77,6 +79,7 @@ export function cleanPosSettings(raw: unknown): PosSettings {
     quickCashNotes: notes,
     defaultTheme: pick(r.defaultTheme, ['light', 'dark'] as const, d.defaultTheme),
     gridDensity: pick(r.gridDensity, ['compact', 'comfortable', 'large'] as const, d.gridDensity),
+    mobileProductView: pick(r.mobileProductView, ['list', 'grid'] as const, d.mobileProductView),
     showStock: bool(r.showStock, d.showStock),
     showProductCode: bool(r.showProductCode, d.showProductCode),
     hideOutOfStock: bool(r.hideOutOfStock, d.hideOutOfStock),

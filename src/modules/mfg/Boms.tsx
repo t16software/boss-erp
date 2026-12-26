@@ -8,6 +8,8 @@ import { n, qtyFmt, type BomDetail, type BomLine, type BomOp, type BomRow, type 
 import { usePagedRows } from '../shared/tableUtils'
 import SearchSelect from '../shared/SearchSelect'
 import { useLatest } from '../../services/useLatest'
+import { RecordInternalNotes } from '../shared/InternalNotes'
+import { useQuickProduct, useAnnouncedProducts } from '../shared/QuickProduct'
 
 type Props = { canWrite: boolean; onSuccess: (m: string) => void; onError: (m: string) => void }
 
@@ -17,6 +19,7 @@ export default function Boms({ canWrite, onSuccess, onError }: Props) {
   const [search, setSearch] = useState('')
   const [products, setProducts] = useState<Product[]>([])
   const [centres, setCentres] = useState<WorkCentre[]>([])
+  useAnnouncedProducts<Product>(p => { if (p.type !== 'Service') setProducts(l => (l.some(x => x.id === p.id) ? l : [...l, p])) })
   const [open, setOpen] = useState<{ id: number | null } | null>(null)
   const [del, setDel] = useState<BomRow | null>(null)
   const load = () => api.get<BomRow[]>('/mfg/boms').then(setRows).catch(e => onError(errMsg(e, 'Could not load BOMs'))).finally(() => setLoading(false))
@@ -86,6 +89,7 @@ function BomEditor({ id, products, centres, boms, canWrite, onClose, onSaved, on
   id: number | null; products: Product[]; centres: WorkCentre[]; boms: BomRow[]; canWrite: boolean
   onClose: () => void; onSaved: (m: string) => Promise<void>; onError: (m: string) => void
 }) {
+  const quickProduct = useQuickProduct(0, 'a bill of materials')
   const [f, setF] = useState<Form | null>(id ? null : { productId: '', name: '', outputQty: '1', overheadPct: '10', status: 'Active', notes: '', lines: [blankLine('component')], operations: [] })
   const [meta, setMeta] = useState<BomDetail | null>(null)
   const [busy, setBusy] = useState(false)
@@ -144,7 +148,7 @@ function BomEditor({ id, products, centres, boms, canWrite, onClose, onSaved, on
       <fieldset disabled={ro} style={{ border: 0, padding: 0, margin: 0 }}>
         <div className="coa-form-grid" style={{ gridTemplateColumns: '2fr 1fr 1fr 1fr' }}>
           <label>Product made <span className="req">*</span><SearchSelect className={fe.cls('productId')} value={f.productId} disabled={!!id} placeholder="Search product…" ariaLabel="Product made"
-            onChange={v => setF({ ...f, productId: String(v) })} options={products.map(p => ({ value: p.id, label: p.name, hint: p.code }))}/><FieldError msg={fe.errors.productId}/></label>
+            onChange={v => setF({ ...f, productId: String(v) })} options={products.map(p => ({ value: p.id, label: p.name, hint: p.code }))} onCreate={quickProduct.onCreate} createLabel={t => `Add product “${t}”`}/><FieldError msg={fe.errors.productId}/></label>
           <label>Output per batch<input className={fe.cls('outputQty')} type="number" min={0} step="any" value={f.outputQty} onChange={e => setF({ ...f, outputQty: e.target.value })}/><FieldError msg={fe.errors.outputQty}/></label>
           <label>Overhead %<input type="number" min={0} step="any" value={f.overheadPct} onChange={e => setF({ ...f, overheadPct: e.target.value })}/></label>
           <label>Status<select value={f.status} onChange={e => setF({ ...f, status: e.target.value as Form['status'] })}><option>Active</option><option>Draft</option><option>Archived</option></select></label>
@@ -158,7 +162,7 @@ function BomEditor({ id, products, centres, boms, canWrite, onClose, onSaved, on
             {f.lines.map((l, i) => l.kind === 'component' && (
               <tr key={i}>
                 <td><SearchSelect className="coa-filter-select" style={{ width: '100%' }} value={l.productId || ''} placeholder="Search material…" ariaLabel="Material"
-                  onChange={v => setLine(i, { productId: Number(v) || 0 })} options={pickable.map(p => ({ value: p.id, label: p.name, hint: `${p.code} · ${p.unit}` }))}/></td>
+                  onChange={v => setLine(i, { productId: Number(v) || 0 })} options={pickable.map(p => ({ value: p.id, label: p.name, hint: `${p.code} · ${p.unit}` }))} onCreate={quickProduct.onCreate} createLabel={t => `Add product “${t}”`}/></td>
                 <td style={{ textAlign: 'right' }}><input type="number" min={0} step="any" className="coa-search mfg-num" value={l.qty} onChange={e => setLine(i, { qty: e.target.value })}/></td>
                 <td style={{ textAlign: 'right' }}><input type="number" min={0} max={100} step="any" className="coa-search mfg-num" value={l.scrapPct} placeholder="0" onChange={e => setLine(i, { scrapPct: e.target.value })}/></td>
                 <td style={{ textAlign: 'right', color: '#475569' }}>{l.productId ? INR(n(l.qty) * (1 + n(l.scrapPct) / 100) * (boms.find(b => b.productId === l.productId && b.isDefault && b.status === 'Active')?.cost?.perUnit ?? n(products.find(p => p.id === l.productId)?.purchasePrice))) : '—'}</td>
@@ -178,7 +182,7 @@ function BomEditor({ id, products, centres, boms, canWrite, onClose, onSaved, on
             {f.lines.map((l, i) => l.kind === 'byproduct' && (
               <tr key={i}>
                 <td><SearchSelect className="coa-filter-select" style={{ width: '100%' }} value={l.productId || ''} placeholder="Search product…" ariaLabel="By-product"
-                  onChange={v => setLine(i, { productId: Number(v) || 0 })} options={pickable.map(p => ({ value: p.id, label: p.name, hint: `${p.code} · ${p.unit}` }))}/></td>
+                  onChange={v => setLine(i, { productId: Number(v) || 0 })} options={pickable.map(p => ({ value: p.id, label: p.name, hint: `${p.code} · ${p.unit}` }))} onCreate={quickProduct.onCreate} createLabel={t => `Add product “${t}”`}/></td>
                 <td style={{ textAlign: 'right' }}><input type="number" min={0} step="any" className="coa-search mfg-num" value={l.qty} onChange={e => setLine(i, { qty: e.target.value })}/></td>
                 <td/><td style={{ textAlign: 'right', color: '#047857' }}>{l.productId ? `− ${INR(n(l.qty) * n(products.find(p => p.id === l.productId)?.purchasePrice))}` : '—'}</td>
                 <td><button type="button" className="coa-btn-edit" style={{ color: '#dc2626' }} onClick={() => setF({ ...f, lines: f.lines.filter((_, j) => j !== i) })}><Trash2 size={13}/></button></td>
@@ -217,6 +221,8 @@ function BomEditor({ id, products, centres, boms, canWrite, onClose, onSaved, on
         </div>
       )}
       {meta?.costError && <p className="trv-help" style={{ color: '#b91c1c' }}>{meta.costError}</p>}
+      {id ? <RecordInternalNotes path="mfg/boms" id={id} party="customer" readOnly={!canWrite}/> : null}
+      {quickProduct.dialog}
     </Modal>
   )
 }

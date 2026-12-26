@@ -22,6 +22,7 @@ import { VerifyBlock } from './VerifyBlock'
 import { VERIFIABLE } from '../../services/verifyLink'
 import { InvoiceSheetViewer, fmtDate as sheetDate, type InvoiceSheetData } from '../print/InvoiceSheet'
 import BranchTag from './BranchTag'
+import { sheetPartyDetails, type PartySnapshot } from '../../services/partySnapshot'
 
 const INR = (n: number | undefined) =>
   (Number(n) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })
@@ -59,6 +60,8 @@ export type PurchasePdfDoc = {
   date: string
   status: string
   vendorName?: string
+  /** The vendor as they were on the document (party_snapshot) */
+  partySnapshot?: PartySnapshot
   branchCode?: string
   requester?: string
   department?: string
@@ -226,7 +229,7 @@ function toInvoiceSheet(doc: PurchasePdfDoc): InvoiceSheetData | null {
     taxable: Number(it.amount) || 0, tax: Number(it.taxAmount) || 0,
   }))
   const base = {
-    partyKind: 'vendor' as const, partyName: doc.vendorName ?? '', lines, notes: doc.notes,
+    partyKind: 'vendor' as const, partyName: doc.vendorName ?? '', ...sheetPartyDetails(doc), lines, notes: doc.notes,
     treatment: doc.gstType === 'igst' ? 'inter' as const : 'intra' as const, grandTotal: doc.grandTotal,
   }
   if (doc.type === 'purchase-order') return {
