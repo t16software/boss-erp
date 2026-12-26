@@ -84,22 +84,39 @@ export async function wipePreview(tenantId: number): Promise<{ label: string; co
   return out
 }
 
-/** Children before parents: a table goes once no other table still to be deleted refers to it */
+/**
+ * Children before parents: a table goes once no other table still to be deleted refers to it.
+ * Line tables without tenant_id (bom_operations, pos_order_items …) go with their owner (ON DELETE CASCADE), so what
+ * they refer to counts as their owner's: boms → bom_operations → work_centres means boms before work_centres.
+ */
 async function deleteOrder(c: Q, tables: string[]): Promise<string[]> {
-  const { rows } = await c.query(
-    `SELECT conrelid::regclass::text AS child, confrelid::regclass::text AS parent FROM pg_constraint
-      WHERE contype = 'f' AND conrelid::regclass::text = ANY($1) AND confrelid::regclass::text = ANY($1) AND conrelid <> confrelid`, [tables])
+  const { rows: fks } = await c.query(
+    `SELECT conrelid::regclass::text AS child, confrelid::regclass::text AS parent, confdeltype::text AS del FROM pg_constraint
+      WHERE contype = 'f' AND conrelid <> confrelid`)
+  const inWipe = (t: unknown) => tables.includes(String(t))
+  // the deleted tables a table goes with: itself, or the owners it cascades from (followed through line tables of line tables)
+  const ownersOf = (t: string, seen = new Set<string>()): string[] => {
+    if (inWipe(t)) return [t]
+    if (seen.has(t)) return []
+    seen.add(t)
+    return fks.filter(f => f.child === t && f.del === 'c').flatMap(f => ownersOf(String(f.parent), seen))
+  }
+  const rows: { child: string; parent: string }[] = []
+  for (const f of fks) {
+    if (!inWipe(f.parent)) continue
+    for (const owner of ownersOf(String(f.child))) if (owner !== f.parent) rows.push({ child: owner, parent: String(f.parent) })
+  }
   const left = new Set(tables), order: string[] = []
   while (left.size) {
-    const ready = [...left].filter(t => !rows.some(r => r.parent === t && left.has(String(r.child))))
+    const ready = [...left].filter(t => !rows.some(r => r.parent === t && left.has(r.child)))
     if (!ready.length) throw new Error(`Cannot order the delete: ${[...left].join(', ')}`)
     for (const t of ready) { order.push(t); left.delete(t) }
   }
   return order
 }
 
-/** Delete it all (one transaction); then the stored files of the deleted documents */
-export async function wipeBusinessData(tenantId: number): Promise<{ groups: { label: string; count: number }[]; total: number }> {
+/** Delete it all (one transaction); then the stored files of the deleted documents. dryRun: do it all, then roll back */
+export async function wipeBusinessData(tenantId: number, { dryRun = false } = {}): Promise<{ groups: { label: string; count: number }[]; total: number }> {
   const client = await poolForTenant(tenantId).connect()
   const counts = new Map<string, number>()
   let files: string[] = []
@@ -115,7 +132,8 @@ export async function wipeBusinessData(tenantId: number): Promise<{ groups: { la
       const r = await client.query(`DELETE FROM ${t} WHERE tenant_id = $1`, [tenantId])
       counts.set(t, r.rowCount ?? 0)
     }
-    await client.query('COMMIT')
+    await client.query(dryRun ? 'ROLLBACK' : 'COMMIT')
+    if (dryRun) files = []
   } catch (err) {
     await client.query('ROLLBACK').catch(() => undefined)
     throw err
