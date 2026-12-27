@@ -243,6 +243,9 @@ router.post('/orders', requireRole(...POS_ROLES), async (req, res) => {
       items: lines.map(l => ({ ...l, amount: r2(l.qty * l.unitPrice) })),
       notes: `POS Order: ${orderNo}${customerId ? ` — ${customerName}` : ''}`,
       updatedBy: req.user!.email,
+      // Cash into the cash account, card / UPI into the bank (a split bill: each part to its own)
+      paidWith: Object.entries(paymentsOf({ payment_method: String(order.paymentMethod), split_payment: pay.splitPayment, grand_total: grandTotal }))
+        .map(([method, amount]) => ({ method, amount })),
     })
     await client.query('COMMIT')
     res.status(201).json(await fetchOrder(pool, 'o.id = $1', [orderId]))

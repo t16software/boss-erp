@@ -1,7 +1,10 @@
 /**
  * Rebuild the demo tenant (code DEMO) through the live API.
- * Usage: start the API server, then `npm run seed:demo`.
- * Replaces any existing DEMO tenant (its database is dropped).
+ * Usage: start the API server, then
+ *   npm run seed:demo         replaces any existing DEMO tenant (its database is dropped) and signs it up again
+ *   npm run seed:demo:data    (--into-existing) adds the demo data to the existing DEMO tenant, keeping its profile,
+ *                             branding, settings and users — e.g. after Tenant Management → Controls → Delete all
+ *                             business data. Refuses if it already has business data (customers, products, invoices).
  *
  * Environment:
  *   DATABASE_URL, DATABASE_SSL, DATABASE_SSL_NO_VERIFY, TENANT_DB_PREFIX — same as the server
@@ -16,11 +19,13 @@ import pg from 'pg'
 import bcrypt from 'bcryptjs'
 import { seedHr } from './seed-hr-demo.mjs'
 import { seedMfg } from './seed-mfg-demo.mjs'
+import { seedPos } from './seed-pos-demo.mjs'
 const PROD = process.env.NODE_ENV === 'production'
 const API = process.env.SEED_API ?? 'http://localhost:5000/api'
 const EMAIL = (process.env.SEED_DEMO_EMAIL ?? 'demo@freerp.io').toLowerCase()
 const PASSWORD = process.env.SEED_DEMO_PASSWORD ?? (PROD ? null : 'Demo@123')
 const PLAN = process.env.SEED_DEMO_PLAN ?? 'Business'
+const INTO_EXISTING = process.argv.includes('--into-existing')
 if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required')
 if (PROD && process.env.SEED_DEMO_CONFIRM !== 'yes') throw new Error('NODE_ENV=production: set SEED_DEMO_CONFIRM=yes to rebuild the demo tenant')
 if (!PASSWORD || PASSWORD.length < 8) throw new Error('Set SEED_DEMO_PASSWORD (at least 8 characters)')
@@ -43,6 +48,24 @@ const put = (path, body, token) => fetch(API + path, {
 const TODAY = new Date(); TODAY.setHours(0, 0, 0, 0)
 const day = (offset) => { const d = new Date(TODAY); d.setDate(d.getDate() + offset); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 
+let tid, tdb, T
+if (INTO_EXISTING) {
+  // ── Into the existing DEMO organisation: no drop, no sign-up ──
+  await fetch(API).catch(() => { throw new Error(`API not reachable at ${API} — start the server or set SEED_API`) })
+  const m = client(); await m.connect()
+  const found = (await m.query(`SELECT t.id FROM tenants t JOIN user_directory u ON u.tenant_id = t.id WHERE t.code = 'DEMO' AND lower(u.email) = $1`, [EMAIL])).rows
+  await m.end()
+  if (found.length !== 1) throw new Error(`No DEMO organisation with the login ${EMAIL} — run npm run seed:demo to create it`)
+  tid = found[0].id
+  tdb = client(tenantDb(tid)); await tdb.connect()
+  const [{ n }] = (await tdb.query(`SELECT (SELECT COUNT(*) FROM customers) + (SELECT COUNT(*) FROM products) + (SELECT COUNT(*) FROM sales_invoices) + (SELECT COUNT(*) FROM vendors) AS n`)).rows
+  if (Number(n) > 0) {
+    await tdb.end()
+    throw new Error(`The DEMO organisation already has business data (${n} customers / products / vendors / invoices). Delete it first (Tenant Management → Controls → Delete all business data), or run npm run seed:demo to rebuild it.`)
+  }
+  T = (await post('/auth/login', { email: EMAIL, password: PASSWORD }).catch(() => { throw new Error(`Could not sign in as ${EMAIL} — set SEED_DEMO_PASSWORD to the demo login's password`) })).token
+  console.log(`Adding demo data to the existing DEMO organisation (tenant ${tid})`)
+} else {
 // Pre-flight checks before anything is dropped
 // Plan IDs differ between databases — look the plan up by name
 let planId
@@ -92,13 +115,13 @@ const ob = await post('/onboard', {
   orgName: 'Demo Traders Pvt Ltd', orgCode: 'DEMO', currency: 'INR', timezone: 'Asia/Kolkata',
   adminName: 'Demo Admin', adminEmail: EMAIL, adminPhone: '+91 98400 12345', planId,
 })
-const tid = ob.user.tenantId
+tid = ob.user.tenantId
 console.log(`Demo tenant ${tid} created`)
 
-const tdb = client(tenantDb(tid)); await tdb.connect()
+tdb = client(tenantDb(tid)); await tdb.connect()
 // Known password for the demo login — no forced change, and a full session for the API calls below
 await tdb.query('UPDATE app_users SET password_hash = $1, must_change_password = FALSE WHERE email = $2', [await bcrypt.hash(PASSWORD, 12), EMAIL])
-const T = (await post('/auth/login', { email: EMAIL, password: PASSWORD })).token
+T = (await post('/auth/login', { email: EMAIL, password: PASSWORD })).token
 // Put the kept branding back (logo / theme on the organisation, brand kit + document designs in its settings)
 if (keptTheme || keptTemplates) {
   const m = client(); await m.connect()
@@ -110,6 +133,7 @@ if (keptTheme || keptTemplates) {
 const master = client(); await master.connect()
 await master.query(`UPDATE tenants SET gst_no = '33AAACD1234F1Z5', address = '12, Anna Salai, Chennai, Tamil Nadu 600002', email = 'accounts@demotraders.example', phone = '+91 44 2345 6789', website = 'https://demotraders.example' WHERE id = $1`, [tid])
 await master.end()
+}
 
 // ── 2. Masters ────────────────────────────────────────────────────────────────
 const cats = {}
@@ -248,6 +272,8 @@ await post('/purchase-flow/invoices', {
 }, T)
 
 // ── 5c. A counter sale on the POS (order + paid invoice + stock in one go) ─────
+// The register takes a sale only in an open shift: open the drawer, sell, close it (UPI → the cash is as it opened)
+const shift = await post('/pos/sessions', { openingBalance: 2000, notes: 'Demo shift' }, T)
 const posLines = [P.P003, P.P004].map(p => ({
   productId: p.id, productCode: p.code, productName: p.name, unit: p.unit, qty: 1, unitPrice: p.sellingPrice,
   discountPct: 0, taxPct: p.taxPct, discountAmount: 0, taxAmount: p.sellingPrice * p.taxPct / 100, total: p.sellingPrice * (1 + p.taxPct / 100),
@@ -257,6 +283,7 @@ await post('/pos/orders', {
   totalTax: posLines.reduce((s, l) => s + l.taxAmount, 0), grandTotal: posLines.reduce((s, l) => s + l.total, 0),
   amountPaid: posLines.reduce((s, l) => s + l.total, 0), paymentMethod: 'UPI', customerName: 'Walk-in Customer', gstType: 'cgst_sgst',
 }, T)
+await put(`/pos/sessions/${shift.id}/close`, { closingBalance: 2000, notes: 'Demo shift' }, T)
 
 // ── 6. Open pipeline ──────────────────────────────────────────────────────────
 const cafeItems = calc([line('P002', 6), line('S001', 1)])
@@ -272,7 +299,8 @@ await post('/sales-flow/proposals', {
 }, T)
 
 // ── CRM extension: installed, with a small live pipeline ─────────────────────
-await post('/extensions/installs', { key: 'crm' }, T)
+// Only the platform administrator installs extensions (the demo Admin can't): the seed, run by the platform, adds it
+await tdb.query(`INSERT INTO extension_installs (tenant_id, key) VALUES ($1, 'crm') ON CONFLICT (tenant_id, key) DO NOTHING`, [tid])
 await put('/config/flags/crm', { enabled: true }, T)
 const L = {}
 for (const l of [
@@ -311,9 +339,12 @@ for (const a of [
 // Lead capture: a few connected channels, and leads that arrived through them
 const pub = (url, body) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
   .then(async r => { if (!r.ok) throw new Error(`lead capture → ${r.status} ${JSON.stringify(await r.json().catch(() => ({})))}`) })
-const chMeta = await post('/crm/channels', { name: 'Facebook & Instagram – Diwali offers', kind: 'meta', assignTo: 'Demo Admin' }, T)
-const chGoogle = await post('/crm/channels', { name: 'Google Ads – Billing software search', kind: 'google', assignTo: 'Demo Admin', campaignNames: [{ id: '20231', name: 'Billing software – Search' }] }, T)
-const chWeb = await post('/crm/channels', { name: 'Website enquiry form', kind: 'website', assignTo: 'Demo Admin', autoTask: false, defaultCampaign: 'Website enquiries' }, T)
+// Lead channels are set-up, kept when business data is deleted — use the one already there
+const haveChannels = await fetch(API + '/crm/channels', { headers: { authorization: `Bearer ${T}` } }).then(r => r.ok ? r.json() : []).catch(() => [])
+const channel = async (body) => haveChannels.find(c => c.name === body.name && c.kind === body.kind) ?? post('/crm/channels', body, T)
+const chMeta = await channel({ name: 'Facebook & Instagram – Diwali offers', kind: 'meta', assignTo: 'Demo Admin' })
+const chGoogle = await channel({ name: 'Google Ads – Billing software search', kind: 'google', assignTo: 'Demo Admin', campaignNames: [{ id: '20231', name: 'Billing software – Search' }] })
+const chWeb = await channel({ name: 'Website enquiry form', kind: 'website', assignTo: 'Demo Admin', autoTask: false, defaultCampaign: 'Website enquiries' })
 const metaLead = (id, platform, campaign, ad, fields) => pub(chMeta.endpoint, { object: 'page', entry: [{ id: '1', changes: [{ field: 'leadgen', value: {
   leadgen_id: id, platform, campaign_name: campaign, ad_name: ad, field_data: Object.entries(fields).map(([name, v]) => ({ name, values: [v] })) } }] }] })
 await metaLead('DEMO-FB-1', 'fb', 'Diwali – Retail billing', 'Video – 30s', { full_name: 'Ramesh Pandian', phone_number: '+91 98940 12001', email: 'ramesh@pandianstores.example', company_name: 'Pandian Stores', 'how_many_outlets?': '3' })
@@ -330,6 +361,9 @@ await seedHr({ api: API, token: T })
 
 // Manufacturing / MRP: a furniture workshop — BOMs, routing, work orders and a plan (scripts/seed-mfg-demo.mjs)
 await seedMfg({ api: API, token: T })
+
+// POS: today's register — two shifts, 16 bills, 8 of them split between payment methods (scripts/seed-pos-demo.mjs)
+await seedPos({ api: API, token: T })
 
 // ── Summary ───────────────────────────────────────────────────────────────────
 const q = async (sql) => (await tdb.query(sql)).rows

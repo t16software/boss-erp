@@ -29,6 +29,8 @@ export type PosSettings = {
   beepOnAdd: boolean
   // Receipt
   paperWidth: '58mm' | '80mm'
+  /** standard: GST shown separately (subtotal, CGST / SGST); inclusive: prices with GST in them, "Inclusive of GST" only */
+  receiptStyle: 'standard' | 'inclusive'
   showStoreName: boolean
   headerText: string
   showCashier: boolean
@@ -52,7 +54,7 @@ export type PosSettings = {
 export const POS_SETTINGS_DEFAULTS: PosSettings = {
   paymentMethods: ['Cash', 'Card', 'UPI'], defaultPaymentMethod: 'Cash', allowSplit: true, allowHold: true, allowPriceEdit: true, quickCashNotes: [],
   defaultTheme: 'light', gridDensity: 'comfortable', mobileProductView: 'list', showStock: true, showProductCode: true, hideOutOfStock: false, beepOnAdd: false,
-  paperWidth: '80mm', showStoreName: true, headerText: '', showCashier: true, showCustomer: true, showTaxBreakup: true, showBarcode: true, autoPrint: false,
+  paperWidth: '80mm', receiptStyle: 'standard', showStoreName: true, headerText: '', showCashier: true, showCustomer: true, showTaxBreakup: true, showBarcode: true, autoPrint: false,
   blindClose: false, varianceLimit: 0, emailOnOpen: true, emailOnClose: true, extraEmails: [],
   autoClose: false, autoCloseTime: '23:00',
 }
@@ -85,6 +87,7 @@ export function cleanPosSettings(raw: unknown): PosSettings {
     hideOutOfStock: bool(r.hideOutOfStock, d.hideOutOfStock),
     beepOnAdd: bool(r.beepOnAdd, d.beepOnAdd),
     paperWidth: pick(r.paperWidth, ['58mm', '80mm'] as const, d.paperWidth),
+    receiptStyle: pick(r.receiptStyle, ['standard', 'inclusive'] as const, d.receiptStyle),
     showStoreName: bool(r.showStoreName, d.showStoreName),
     headerText: typeof r.headerText === 'string' ? r.headerText.trim().slice(0, 200) : d.headerText,
     showCashier: bool(r.showCashier, d.showCashier),

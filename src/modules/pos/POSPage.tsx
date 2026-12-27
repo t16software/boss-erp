@@ -12,7 +12,7 @@ import { localToday } from '../../services/dates'
 import PosDashboard from './PosDashboard'
 import PosConfigPanel from './PosConfigPanel'
 import './posDark.css'
-import { fmtDate, fmtCurrency, buildUpiUrl, UpiQrCode, ReceiptPaper, printReceipt, playBeep, posAmount, blockSignKeys, clampPos, POS_MAX } from './posShared'
+import { fmtDate, fmtCurrency, buildUpiUrl, UpiQrCode, ReceiptPaper, printReceipt, playBeep, posAmount, blockSignKeys, clampPos, POS_MAX, paymentsOf, paymentParts } from './posShared'
 import { posSettingsOf, loadPosDevice, loadPosTheme, savePosTheme } from '../../services/posSettings'
 import { usePageAccess } from '../../services/rolePermissions'
 
@@ -30,6 +30,8 @@ import BranchTag, { branchOf } from '../shared/BranchTag'
 import { wholeRupeePricesOn } from '../../services/numberInputs'
 import { RecordInternalNotes } from '../shared/InternalNotes'
 import { useQuickProduct } from '../shared/QuickProduct'
+import { announceCustomer } from '../../services/customerQuickAdd'
+import { logActivity, buildSummary } from '../../services/activity-log'
 
 type Props = {
   products: Product[]
@@ -47,7 +49,6 @@ type Props = {
   initialView?: 'register' | 'config'
   onError: (msg: string) => void
   onSuccess: (msg: string) => void
-  onAddCustomer: (c: Customer) => void
   /** Save a completed sale (order + paid invoice, one transaction); resolves with the saved order */
   onCheckout: (order: PosOrder) => Promise<PosOrder>
   /** Void a sale: invoice cancelled, stock and accounts reversed */
@@ -99,16 +100,6 @@ const PAY_METHODS: { value: PosPaymentMethod; label: string; icon: React.ReactNo
   { value: 'UPI',    label: 'UPI',    icon: <Smartphone size={15}/> },
 ]
 
-/** What a bill was paid with: { Cash: 700, UPI: 500 } — a split ("UPI: ₹500.00") comes off the main method (server/lib/posSession.ts) */
-function paymentsOf(o: { paymentMethod: string; splitPayment?: string | null; grandTotal: number }): Record<string, number> {
-  const total = Math.round((Number(o.grandTotal) || 0) * 100) / 100
-  const m = /^\s*([A-Za-z ]+?)\s*:\s*[^\d-]*([\d,]+(?:\.\d+)?)/.exec(o.splitPayment ?? '')
-  const split = m ? Math.min(total, Math.round(Number(m[2].replace(/,/g, '')) * 100) / 100) : 0
-  if (!m || !split) return { [o.paymentMethod || 'Other']: total }
-  const out: Record<string, number> = { [o.paymentMethod || 'Other']: Math.round((total - split) * 100) / 100 }
-  out[m[1]] = Math.round(((out[m[1]] ?? 0) + split) * 100) / 100
-  return out
-}
 function Rs({ n }: { n: number; size?: number }) {
   return <span className="pos-amt">{fmtCurrency(n)}</span>
 }
@@ -152,7 +143,7 @@ export default function POSPage({
   canWrite, tenantId, cashierId, cashierName,
   posConfig, onUpdateConfig, cashSessions, onUpdateSessions,
   initialView = 'register',
-  onError, onSuccess, onAddCustomer, onCheckout, onVoid,
+  onError, onSuccess, onCheckout, onVoid,
   gstEnabled = false, defaultGstType = 'cgst_sgst', gstin,
 }: Props) {
   const { onModuleChange, workspaceMode, brandName, activeUser } = useShell()
@@ -216,6 +207,7 @@ export default function POSPage({
   // cart
   const [cartItems,          setCartItems]          = useState<PosCartItem[]>([])
   const [selectedCustomerId, setSelectedCustomerId] = useState<number | null>(null)
+  const [addingCust, setAddingCust] = useState(false)
   const [orderNote,          setOrderNote]          = useState('')
   const [showNoteInput,      setShowNoteInput]      = useState(false)
   const [orderDiscType,      setOrderDiscType]      = useState<'pct' | 'fixed'>('fixed')   // ₹ off the bill by default
@@ -979,10 +971,12 @@ export default function POSPage({
                 <div className="pos-disc-type-pills">
                   <button className={`pos-disc-type-pill${orderDiscType === 'pct' ? ' active' : ''}`}
                     onClick={() => { setOrderDiscType('pct'); setOrderDiscValue('') }}
-                  ><Percent size={11}/> %</button>
+                    aria-label="Discount in percent" title="Percent"
+                  ><Percent size={12}/></button>
                   <button className={`pos-disc-type-pill${orderDiscType === 'fixed' ? ' active' : ''}`}
                     onClick={() => { setOrderDiscType('fixed'); setOrderDiscValue('') }}
-                  ><IndianRupee size={11}/> </button>
+                    aria-label="Discount in rupees" title="Rupees"
+                  ><IndianRupee size={12}/></button>
                 </div>
                 <div className="pos-order-disc-input-wrap">
                   <input className="pos-order-disc-input2" type="number" min={0}
@@ -1113,8 +1107,11 @@ export default function POSPage({
                     </td>
                     <td>{o.items.length} item{o.items.length !== 1 ? 's' : ''}</td>
                     <td>
-                      <span className="pos-pay-method-badge">{o.paymentMethod}</span>
-                      {o.splitPayment && <div className="pos-hist-split">{o.splitPayment}</div>}
+                      {paymentParts(o).length > 1 ? (
+                        <div className="pos-hist-pays" title="Split payment">
+                          {paymentParts(o).map(([m, amt]) => <span key={m} className="pos-pay-method-badge">{m} <b><Rs n={amt}/></b></span>)}
+                        </div>
+                      ) : <span className="pos-pay-method-badge">{o.paymentMethod}</span>}
                     </td>
                     <td className="pos-td-right pos-hist-total"><Rs n={o.grandTotal}/></td>
                     <td><span className={`pos-status-badge pos-status-${o.status.toLowerCase()}`}>{o.status}</span></td>
@@ -1151,7 +1148,11 @@ export default function POSPage({
                             <tr><td colSpan={5}>Subtotal</td><td className="pos-td-right"><Rs n={o.subtotal}/></td></tr>
                             {Number(o.totalDiscount) > 0 && <tr><td colSpan={5}>Discount</td><td className="pos-td-right">-<Rs n={o.totalDiscount}/></td></tr>}
                             {Number(o.totalTax) > 0 && <tr><td colSpan={5}>GST</td><td className="pos-td-right"><Rs n={o.totalTax}/></td></tr>}
-                            <tr className="pos-hist-grand"><td colSpan={5}>Total · {o.paymentMethod}{o.splitPayment ? ` + ${o.splitPayment}` : ''}{Number(o.change) > 0 ? ` · change ₹${Number(o.change).toFixed(2)}` : ''}</td><td className="pos-td-right"><Rs n={o.grandTotal}/></td></tr>
+                            <tr className="pos-hist-grand"><td colSpan={5}>Total</td><td className="pos-td-right"><Rs n={o.grandTotal}/></td></tr>
+                            {paymentParts(o).map(([m, amt]) => (
+                              <tr key={m} className="pos-hist-paid"><td colSpan={5}>Paid by {m}{paymentParts(o).length > 1 ? ' (split)' : ''}</td><td className="pos-td-right"><Rs n={amt}/></td></tr>
+                            ))}
+                            {Number(o.change) > 0 && <tr className="pos-hist-paid"><td colSpan={5}>Change given</td><td className="pos-td-right"><Rs n={o.change}/></td></tr>}
                           </tfoot>
                         </table>
                         <RecordInternalNotes path="pos/orders" id={o.id} party="customer" readOnly={!canWrite}/>
@@ -1707,10 +1708,10 @@ export default function POSPage({
       {/* -------- QUICK-ADD CUSTOMER MODAL --------------------------------- */}
       {showAddCust && (
         <div className="pos-modal-overlay">
-          <div className="pos-addcust-modal" onClick={e => e.stopPropagation()}>
-            <div className="pos-addcust-header">
-              <span className="pos-addcust-title"><User size={14}/> New Customer</span>
-              <button className="pos-modal-close" onClick={() => setShowAddCust(false)}><X size={15}/></button>
+          <div className="pos-addcust-modal" role="dialog" aria-modal="true" aria-label="New customer" onClick={e => e.stopPropagation()}>
+            <div className="pos-pay-modal-header">
+              <h3><User size={16}/> New Customer</h3>
+              <button className="pos-pay-close" aria-label="Close" onClick={() => setShowAddCust(false)}><X size={17}/></button>
             </div>
             <div className="pos-addcust-body">
               <label className="pos-addcust-label">Name <span className="pos-addcust-req">*</span></label>
@@ -1729,34 +1730,31 @@ export default function POSPage({
             </div>
             <div className="pos-addcust-footer">
               <button className="pos-addcust-cancel" onClick={() => setShowAddCust(false)}>Cancel</button>
-              <button className="pos-addcust-confirm"
-                onClick={() => {
+              <button className="pos-addcust-confirm" disabled={addingCust}
+                onClick={async () => {
                   if (!custFe.validate({
                     newCustName:  !newCustName.trim() && 'Customer name is required.',
                     newCustPhone: !newCustPhone ? 'Phone is required.' : !isPhone(newCustPhone) && 'Enter a 10-digit phone number.',
                     newCustEmail: !!newCustEmail.trim() && !EMAIL_RE.test(newCustEmail.trim()) && 'Enter a valid email address.',
                   })) return
-                  const nc: Customer = {
-                    id: Date.now(),
-                    tenantId,
-                    code: `CUST-${Date.now()}`,
-                    name: newCustName.trim(),
-                    group: 'Retail',
-                    contact: newCustName.trim(),
-                    email: newCustEmail.trim(),
-                    phone: newCustPhone.trim(),
-                    address: '',
-                    gstNo: '',
-                    creditLimit: 0,
-                    paymentTerms: 'Immediate',
-                    status: 'Active',
-                  }
-                  onAddCustomer(nc)
-                  setSelectedCustomerId(nc.id)
-                  setShowAddCust(false)
-                  onSuccess(`Customer "${nc.name}" added`)
+                  // Saved first, then selected by its real id (a made-up id would leave the bill pointing at nothing)
+                  setAddingCust(true)
+                  try {
+                    const { code } = await api.get<{ code: string }>('/customers/next-code')
+                    const created = await api.post<Customer>('/customers', {
+                      code, name: newCustName.trim(), group: '', contact: newCustName.trim(), contacts: [],
+                      email: newCustEmail.trim(), phone: newCustPhone.trim(), address: '', gstNo: '',
+                      creditLimit: 0, paymentTerms: 'Immediate', status: 'Active', tenantId,
+                    })
+                    void logActivity({ tenantId, docType: 'customer', docId: created.id, docNo: created.code, action: 'created',
+                      notes: buildSummary([['Name', created.name], ['Added from', 'POS']]) })
+                    announceCustomer({ ...created, creditLimit: Number(created.creditLimit) || 0 })
+                    setSelectedCustomerId(created.id)
+                    setShowAddCust(false)
+                    onSuccess(`Customer "${created.name}" added`)
+                  } catch (e) { onError(e instanceof Error ? e.message : 'Could not add the customer') } finally { setAddingCust(false) }
                 }}>
-                <Plus size={13}/> Add Customer
+                <Plus size={13}/> {addingCust ? 'Adding…' : 'Add Customer'}
               </button>
             </div>
           </div>

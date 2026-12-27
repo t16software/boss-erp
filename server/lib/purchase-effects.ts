@@ -221,6 +221,8 @@ export async function postPurchaseInvoiceLedger(
  */
 export async function postVendorPayment(
   client: PoolClient, tenantId: number, pinvNo: string, date: string, branchCode: string, grandTotal: number,
+  /** The cash / bank account it was paid from (Record payment); none = cash */
+  from?: string,
 ) {
   const { open, next } = await openPaymentVoucher(client, tenantId, `PAY-${pinvNo}`)
   if (open) return
@@ -235,7 +237,7 @@ export async function postVendorPayment(
   const narration = `Payment to vendor — ${pinvNo}${credit > 0 ? ` (less ${notes.map(n => n.dn_no).join(', ')} ₹${credit})` : ''}`
   await postVoucher(client, tenantId, next, date, branchCode, [
     { coaCode: await accountFor(client, tenantId, 'payable'), debit: amount, credit: 0, narration },
-    { coaCode: await accountFor(client, tenantId, 'cash'),    debit: 0, credit: amount, narration },
+    { coaCode: from || await accountFor(client, tenantId, 'cash'), debit: 0, credit: amount, narration },
   ])
 }
 
@@ -263,13 +265,13 @@ export async function postDebitNoteLedger(
 
 /** Vendor refunded the debit note: DR Cash/Bank, CR Accounts Payable */
 export async function postDebitNoteRefund(
-  client: PoolClient, tenantId: number, dnNo: string, date: string, branchCode: string, amount: number,
+  client: PoolClient, tenantId: number, dnNo: string, date: string, branchCode: string, amount: number, into?: string,
 ) {
   if (amount <= 0) return
   const { open, next } = await openPaymentVoucher(client, tenantId, `VRFND-${dnNo}`)
   if (open) return
   await postVoucher(client, tenantId, next, date, branchCode, [
-    { coaCode: await accountFor(client, tenantId, 'cash'),    debit: amount, credit: 0, narration: `Refund received — ${dnNo}` },
+    { coaCode: into || await accountFor(client, tenantId, 'cash'), debit: amount, credit: 0, narration: `Refund received — ${dnNo}` },
     { coaCode: await accountFor(client, tenantId, 'payable'), debit: 0, credit: amount, narration: `Refund received — ${dnNo}` },
   ])
 }

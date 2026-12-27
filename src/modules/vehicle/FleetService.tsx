@@ -5,6 +5,7 @@ import { api } from '../../services/api'
 import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import { Badge, INR, Modal, Pagination, Segmented, errMsg, fmtDate } from '../travel/travelUi'
 import { usePageSize } from '../shared/tableUtils'
+import { PaymentAccountSelect } from '../shared/RecordPayment'
 
 type Schedule = {
   id: number; vehicleId: number; regNo: string; vehicleName: string; odometer: number; name: string; everyKm: number | null; everyDays: number | null
@@ -53,8 +54,8 @@ export default function FleetService({ vehicles, canWrite, onSuccess, onError, o
   const [sForm, setSForm] = useState<{ vehicleId: string; name: string; everyKm: string; everyDays: string; lastKm: string; lastDate: string; active: boolean; notes: string } | null>(null)
   const [sEdit, setSEdit] = useState<number | null>(null)
   const sFe = useFieldErrors(sForm)
-  const [done, setDone] = useState<{ s: Schedule; date: string; odometer: string; cost: string; vendor: string; notes: string } | null>(null)
-  const [rForm, setRForm] = useState<{ vehicleId: string; name: string; date: string; odometer: string; cost: string; vendor: string; notes: string } | null>(null)
+  const [done, setDone] = useState<{ s: Schedule; date: string; odometer: string; cost: string; vendor: string; notes: string; paidFrom?: string } | null>(null)
+  const [rForm, setRForm] = useState<{ vehicleId: string; name: string; date: string; odometer: string; cost: string; vendor: string; notes: string; paidFrom?: string } | null>(null)
   const rFe = useFieldErrors(rForm)
   const [del, setDel] = useState<{ kind: 'schedule' | 'record'; id: number; label: string } | null>(null)
   const [saving, setSaving] = useState(false)
@@ -175,6 +176,7 @@ export default function FleetService({ vehicles, canWrite, onSuccess, onError, o
           <label>Odometer (km)<input type="number" min={0} value={done.odometer} onChange={e => setDone({ ...done, odometer: e.target.value })}/></label>
           <label>Cost (₹)<input type="number" min={0} value={done.cost} onChange={e => setDone({ ...done, cost: e.target.value })}/></label>
           <label>Garage / Vendor<input maxLength={120} value={done.vendor} onChange={e => setDone({ ...done, vendor: e.target.value })}/></label>
+          {Number(done.cost) > 0 && <PaymentAccountSelect endpoint="/fleet/expenses" remember="fleet" value={done.paidFrom ?? ''} onChange={code => setDone(d => (d ? { ...d, paidFrom: code } : d))}/>}
           <label className="coa-form-full">Notes<textarea maxLength={500} rows={2} value={done.notes} onChange={e => setDone({ ...done, notes: e.target.value })}/></label>
         </div>
       </Modal>
@@ -198,6 +200,7 @@ export default function FleetService({ vehicles, canWrite, onSuccess, onError, o
           <label>Odometer (km)<input type="number" min={0} value={rForm.odometer} onChange={e => setRForm({ ...rForm, odometer: e.target.value })}/></label>
           <label>Cost (₹)<input type="number" min={0} value={rForm.cost} onChange={e => setRForm({ ...rForm, cost: e.target.value })}/></label>
           <label>Garage / Vendor<input maxLength={120} value={rForm.vendor} onChange={e => setRForm({ ...rForm, vendor: e.target.value })}/></label>
+          {Number(rForm.cost) > 0 && <PaymentAccountSelect endpoint="/fleet/expenses" remember="fleet" value={rForm.paidFrom ?? ''} onChange={code => setRForm(f => (f ? { ...f, paidFrom: code } : f))}/>}
           <label className="coa-form-full">Notes<textarea maxLength={500} rows={2} value={rForm.notes} onChange={e => setRForm({ ...rForm, notes: e.target.value })}/></label>
         </div>
       </Modal>

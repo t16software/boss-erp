@@ -252,6 +252,13 @@ export default function PosConfigPanel({ posConfig, tenantId, brandName, cashier
           {section === 'receipt' && (
             <div className="pcf-receipt">
               <div className="pcf-receipt-form">
+                <Card title="Receipt design">
+                  <Row label="GST on the receipt" hint={s.receiptStyle === 'inclusive'
+                    ? 'Each item at its price with GST in it, no tax lines — the receipt says “Prices are inclusive of GST”'
+                    : 'Items before tax, then the subtotal and CGST / SGST / IGST'}>
+                    <Segmented value={s.receiptStyle} disabled={ro} onChange={v => set('receiptStyle', v)} options={[['standard', 'GST shown separately'], ['inclusive', 'Prices include GST']]}/>
+                  </Row>
+                </Card>
                 <Card title="Paper & printing">
                   <Row label="Paper width" hint="Match your receipt roll">
                     <Segmented value={s.paperWidth} disabled={ro} onChange={v => set('paperWidth', v)} options={[['58mm', '58 mm'], ['80mm', '80 mm']]}/>
@@ -267,7 +274,7 @@ export default function PosConfigPanel({ posConfig, tenantId, brandName, cashier
                       onChange={e => set('headerText', e.target.value)}/></label>
                   <Row label="Cashier name"><Switch checked={s.showCashier} disabled={ro} onChange={v => set('showCashier', v)}/></Row>
                   <Row label="Customer name"><Switch checked={s.showCustomer} disabled={ro} onChange={v => set('showCustomer', v)}/></Row>
-                  <Row label="Tax breakup" hint="CGST / SGST / IGST lines and tax per item"><Switch checked={s.showTaxBreakup} disabled={ro} onChange={v => set('showTaxBreakup', v)}/></Row>
+                  {s.receiptStyle !== 'inclusive' && <Row label="Tax breakup" hint="CGST / SGST / IGST lines and tax per item"><Switch checked={s.showTaxBreakup} disabled={ro} onChange={v => set('showTaxBreakup', v)}/></Row>}
                   <Row label="Bill barcode" hint="Scan it later to find the bill"><Switch checked={s.showBarcode} disabled={ro} onChange={v => set('showBarcode', v)}/></Row>
                   <label className="pcf-field"><span>Footer</span>
                     <input className="pcf-input" value={draft.receiptFooter} disabled={ro} maxLength={255} placeholder="Thank you for your purchase!"

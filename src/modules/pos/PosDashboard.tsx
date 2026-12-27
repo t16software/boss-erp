@@ -9,6 +9,7 @@ import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGri
 import type { PosOrder, PosPaymentMethod } from '../../types'
 import { Card, Delta, Sparkline, StatCard, StatusPill } from '../shared/dashboardParts'
 import { fmt, fmtN, fmtShort, pctChange, rupeeTooltip } from '../shared/dashboardFormat'
+import { paymentParts } from './posShared'
 
 type Period = 'today' | 'week' | 'month'
 const PERIODS: { key: Period; label: string; prev: string }[] = [
@@ -71,7 +72,7 @@ export default function PosDashboard({ orders, counterName, onOpenOrder }: Props
 
     // Chart: by hour for today, by day otherwise
     const series: { label: string; sales: number; day?: string }[] = []
-    if (period === 'today') for (let h = 0; h < 24; h++) series.push({ label: `${h % 12 || 12}${h < 12 ? 'a' : 'p'}`, sales: 0 })
+    if (period === 'today') for (let h = 0; h < 24; h++) series.push({ label: `${h % 12 || 12}${h < 12 ? 'am' : 'pm'}`, sales: 0 })
     else for (let d = new Date(r.from); d <= r.to; d = addDays(d, 1)) {
       series.push({ label: period === 'week' ? d.toLocaleDateString('en-IN', { weekday: 'short' }) : String(d.getDate()), sales: 0, day: dayKey(d) })
     }
@@ -81,10 +82,13 @@ export default function PosDashboard({ orders, counterName, onOpenOrder }: Props
       if (row) row.sales += amt
     }
 
+    // Each part of a split bill counts under its own method (₹680 Cash + ₹500 UPI): the totals add up to the revenue,
+    // and a method's count is the bills that used it
     const pay = (['Cash', 'Card', 'UPI', 'Credit'] as PosPaymentMethod[]).map(m => {
-      const list = now.paid.filter(o => o.paymentMethod === m)
-      return { method: m, count: list.length, total: list.reduce((s, o) => s + (Number(o.grandTotal) || 0), 0) }
+      const parts = now.paid.map(o => paymentParts(o).find(([k]) => k === m)?.[1] ?? 0).filter(v => v > 0)
+      return { method: m, count: parts.length, total: Math.round(parts.reduce((s, v) => s + v, 0) * 100) / 100 }
     }).filter(p => p.count > 0)
+    const splitBills = now.paid.filter(o => paymentParts(o).length > 1).length
 
     const prod: Record<string, { name: string; qty: number; revenue: number }> = {}
     for (const o of now.paid) for (const it of o.items ?? []) {
@@ -95,10 +99,10 @@ export default function PosDashboard({ orders, counterName, onOpenOrder }: Props
     }
     const top = Object.values(prod).sort((a, b) => b.revenue - a.revenue).slice(0, 6)
     const recent = [...cur].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 8)
-    return { now, then, series, pay, top, recent, productCount: Object.keys(prod).length }
+    return { now, then, series, pay, splitBills, top, recent, productCount: Object.keys(prod).length }
   }, [orders, period])
 
-  const { now, then, series, pay, top, recent, productCount } = data
+  const { now, then, series, pay, splitBills, top, recent, productCount } = data
   const maxTop = top[0]?.revenue || 1
   const time = (iso: string) => new Date(iso).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })
 
@@ -109,7 +113,8 @@ export default function PosDashboard({ orders, counterName, onOpenOrder }: Props
         <div>
           <h1 className="db-title">POS overview</h1>
           <p className="db-subtitle">
-            {counterName ? `${counterName} · ` : 'All counters · '}
+            {/* The figures are the organisation's POS sales from every counter, not only this register's */}
+            All counters{counterName ? ` (this register: ${counterName})` : ''}{' · '}
             {new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
           </p>
         </div>
@@ -160,7 +165,7 @@ export default function PosDashboard({ orders, counterName, onOpenOrder }: Props
           )}
         </Card>
 
-        <Card title="Payment methods" subtitle={now.count ? `${fmtN(now.count)} order${now.count === 1 ? '' : 's'} · ₹${fmt(now.revenue)}` : undefined}>
+        <Card title="Payment methods" subtitle={now.count ? `${fmtN(now.count)} order${now.count === 1 ? '' : 's'} · ₹${fmt(now.revenue)}${splitBills ? ` · ${fmtN(splitBills)} split` : ''}` : undefined}>
           {pay.length === 0 ? (
             <div className="db-empty"><Wallet size={28}/><strong>No payments yet</strong><span>Cash, card, UPI and credit split appears here.</span></div>
           ) : (
@@ -174,7 +179,7 @@ export default function PosDashboard({ orders, counterName, onOpenOrder }: Props
                       <span className="pos-db-pay-amt">₹{fmt(p.total)}</span>
                     </div>
                     <span className="db-meter"><span style={{ width: `${pct}%`, background: PAY_COLORS[p.method] }}/></span>
-                    <span className="pos-db-pay-sub">{pct}% · {fmtN(p.count)} order{p.count === 1 ? '' : 's'}</span>
+                    <span className="pos-db-pay-sub">{pct}% · {fmtN(p.count)} bill{p.count === 1 ? '' : 's'}</span>
                   </li>
                 )
               })}
@@ -199,7 +204,7 @@ export default function PosDashboard({ orders, counterName, onOpenOrder }: Props
                     <td className="mono">{o.orderNo}</td>
                     <td className="truncate">{o.customerName || 'Walk-in'}</td>
                     <td>{period === 'today' ? time(o.date) : localDay(o.date)}</td>
-                    <td>{o.paymentMethod}</td>
+                    <td>{paymentParts(o).map(([m]) => m).join(' + ')}</td>
                     <td className="num">₹{fmt(o.grandTotal)}</td>
                     <td><StatusPill status={o.status}/></td>
                     <td className="num">

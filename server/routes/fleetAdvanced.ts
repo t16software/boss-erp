@@ -13,6 +13,9 @@ import pool from '../db.js'
 import { authenticate, requireRole } from '../middleware/auth.js'
 import { toCamel } from '../lib/transform.js'
 import { RuleError } from '../lib/sales-rules.js'
+import { bookFleetCost, unbookFleetCost } from '../lib/fleetBooks.js'
+import { cashBankAccounts } from '../lib/sales-effects.js'
+import type { PoolClient } from 'pg'
 import { forgetFleetSettings } from '../lib/fleetTrack.js'
 import { tenantTimeZone, dayIn } from '../lib/tenantTime.js'
 
@@ -25,6 +28,13 @@ const installed: RequestHandler = async (req, res, next) => {
 }
 router.use(installed)
 const WRITERS = requireRole('Super Admin', 'Admin', 'Finance Manager', 'Branch Accountant')
+/** A record and its voucher together, or neither */
+async function tx<T>(fn: (c: PoolClient) => Promise<T>): Promise<T> {
+  const c = await pool.connect()
+  try { await c.query('BEGIN'); const r = await fn(c); await c.query('COMMIT'); return r }
+  catch (e) { await c.query('ROLLBACK').catch(() => {}); throw e }
+  finally { c.release() }
+}
 
 const str = (v: unknown, max: number) => String(v ?? '').trim().slice(0, max)
 const money = (v: unknown, label: string) => { const n = Math.round((Number(v) || 0) * 100) / 100; if (n < 0 || n > 10_000_000) throw new RuleError(`${label} is not valid.`); return n }
@@ -127,9 +137,14 @@ router.post('/service-schedules/:id/done', WRITERS, async (req, res) => {
   if (!s[0]) { res.status(404).json({ error: 'Schedule not found' }); return }
   const v = await ownVehicle(u.tenantId, s[0].vehicle_id)
   const odo = r.odometer ?? v.odometer
-  await pool.query(
-    `INSERT INTO fleet_service_records (tenant_id, vehicle_id, schedule_id, date, odometer, name, cost, vendor, notes, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, [u.tenantId, v.id, s[0].id, r.date, odo, s[0].name, r.cost, r.vendor, r.notes, u.name ?? u.email])
+  await tx(async c => {
+    const { rows: [rec] } = await c.query(
+      `INSERT INTO fleet_service_records (tenant_id, vehicle_id, schedule_id, date, odometer, name, cost, vendor, notes, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`, [u.tenantId, v.id, s[0].id, r.date, odo, s[0].name, r.cost, r.vendor, r.notes, u.name ?? u.email])
+    // The cost in the books: repairs & maintenance, paid from the account chosen
+    const b = await bookFleetCost(c, u.tenantId, `FLS-${rec.id}`, { date: r.date, amount: r.cost ?? 0, category: 'Service', paidFrom: req.body.paidFrom, label: `${v.reg_no} · ${s[0].name}${r.vendor ? ` · ${r.vendor}` : ''}` })
+    await c.query('UPDATE fleet_service_records SET paid_from = $2, voucher_no = $3 WHERE id = $1', [rec.id, b.paidFrom, b.voucherNo])
+  })
   await pool.query('UPDATE fleet_service_schedules SET last_km = $2, last_date = $3 WHERE id = $1', [s[0].id, odo, r.date])
   if (odo > v.odometer) await pool.query('UPDATE fleet_vehicles SET odometer = $2 WHERE id = $1', [v.id, odo])
   res.json({ ok: true })
@@ -145,14 +160,23 @@ router.get('/service-records', async (req, res) => {
 router.post('/service-records', WRITERS, async (req, res) => {
   const u = req.user!, v = await ownVehicle(u.tenantId, req.body.vehicleId), r = cleanRecord(req.body), name = str(req.body.name, 120)
   if (!name) throw new RuleError('What was done? e.g. Brake pads replaced.')
-  const { rows } = await pool.query(
-    `INSERT INTO fleet_service_records (tenant_id, vehicle_id, date, odometer, name, cost, vendor, notes, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`, [u.tenantId, v.id, r.date, r.odometer, name, r.cost, r.vendor, r.notes, u.name ?? u.email])
+  const rows = await tx(async c => {
+    const { rows } = await c.query(
+      `INSERT INTO fleet_service_records (tenant_id, vehicle_id, date, odometer, name, cost, vendor, notes, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`, [u.tenantId, v.id, r.date, r.odometer, name, r.cost, r.vendor, r.notes, u.name ?? u.email])
+    const b = await bookFleetCost(c, u.tenantId, `FLS-${rows[0].id}`, { date: r.date, amount: r.cost ?? 0, category: 'Service', paidFrom: req.body.paidFrom, label: `${v.reg_no} · ${name}${r.vendor ? ` · ${r.vendor}` : ''}` })
+    return (await c.query('UPDATE fleet_service_records SET paid_from = $2, voucher_no = $3 WHERE id = $1 RETURNING *', [rows[0].id, b.paidFrom, b.voucherNo])).rows
+  })
   if (r.odometer && r.odometer > v.odometer) await pool.query('UPDATE fleet_vehicles SET odometer = $2 WHERE id = $1', [v.id, r.odometer])
   res.status(201).json(toCamel(rows[0]))
 })
 router.delete('/service-records/:id', WRITERS, async (req, res) => {
-  const { rowCount } = await pool.query('DELETE FROM fleet_service_records WHERE id = $1 AND tenant_id = $2', [Number(req.params.id), req.user!.tenantId])
+  const t = req.user!.tenantId, id = Number(req.params.id)
+  const rowCount = await tx(async c => {
+    const { rowCount } = await c.query('DELETE FROM fleet_service_records WHERE id = $1 AND tenant_id = $2', [id, t])
+    if (rowCount) await unbookFleetCost(c, t, `FLS-${id}`)   // its cost comes out of the books
+    return rowCount
+  })
   if (!rowCount) { res.status(404).json({ error: 'Record not found' }); return }
   res.json({ ok: true })
 })
@@ -175,25 +199,45 @@ router.get('/expenses', async (req, res) => {
       WHERE e.tenant_id = $1 AND e.date BETWEEN $2 AND $3 AND ($4::int IS NULL OR e.vehicle_id = $4) ORDER BY e.date DESC, e.id DESC LIMIT 2000`, [t, from, to, vid])
   res.json(rows.map(toCamel))
 })
+/** GET /expenses/payment-accounts — the cash and bank accounts a fleet cost can be paid from */
+router.get('/expenses/payment-accounts', async (req, res) => { res.json(await cashBankAccounts(pool, req.user!.tenantId)) })
+const expenseLabel = (regNo: string, e: { category: string; vendor: string; notes: string }) =>
+  [`${regNo} · ${e.category}`, e.vendor, e.notes].filter(Boolean).join(' · ').slice(0, 300)
 router.post('/expenses', WRITERS, async (req, res) => {
   const u = req.user!, v = await ownVehicle(u.tenantId, req.body.vehicleId), e = cleanExpense(req.body)
-  const { rows } = await pool.query(
-    `INSERT INTO fleet_expenses (tenant_id, vehicle_id, trip_id, date, category, amount, litres, odometer, full_tank, vendor, notes, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
-    [u.tenantId, v.id, e.tripId, e.date, e.category, e.amount, e.litres, e.odometer, e.fullTank, e.vendor, e.notes, u.name ?? u.email])
+  const rows = await tx(async c => {
+    const { rows } = await c.query(
+      `INSERT INTO fleet_expenses (tenant_id, vehicle_id, trip_id, date, category, amount, litres, odometer, full_tank, vendor, notes, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
+      [u.tenantId, v.id, e.tripId, e.date, e.category, e.amount, e.litres, e.odometer, e.fullTank, e.vendor, e.notes, u.name ?? u.email])
+    // In the books: DR the category's expense, CR the cash / bank account it was paid from
+    const b = await bookFleetCost(c, u.tenantId, `FLX-${rows[0].id}`, { date: e.date, amount: e.amount, category: e.category, paidFrom: req.body.paidFrom, label: expenseLabel(v.reg_no, e) })
+    return (await c.query('UPDATE fleet_expenses SET paid_from = $2, voucher_no = $3 WHERE id = $1 RETURNING *', [rows[0].id, b.paidFrom, b.voucherNo])).rows
+  })
   if (e.odometer && e.odometer > v.odometer) await pool.query('UPDATE fleet_vehicles SET odometer = $2 WHERE id = $1', [v.id, e.odometer])
   res.status(201).json(toCamel({ ...rows[0], reg_no: v.reg_no }))
 })
 router.put('/expenses/:id', WRITERS, async (req, res) => {
-  const t = req.user!.tenantId, v = await ownVehicle(t, req.body.vehicleId), e = cleanExpense(req.body)
-  const { rows } = await pool.query(
-    `UPDATE fleet_expenses SET vehicle_id=$3, date=$4, category=$5, amount=$6, litres=$7, odometer=$8, full_tank=$9, vendor=$10, notes=$11
-      WHERE id = $1 AND tenant_id = $2 RETURNING *`, [Number(req.params.id), t, v.id, e.date, e.category, e.amount, e.litres, e.odometer, e.fullTank, e.vendor, e.notes])
+  const t = req.user!.tenantId, v = await ownVehicle(t, req.body.vehicleId), e = cleanExpense(req.body), id = Number(req.params.id)
+  const rows = await tx(async c => {
+    const { rows } = await c.query(
+      `UPDATE fleet_expenses SET vehicle_id=$3, date=$4, category=$5, amount=$6, litres=$7, odometer=$8, full_tank=$9, vendor=$10, notes=$11
+        WHERE id = $1 AND tenant_id = $2 RETURNING *`, [id, t, v.id, e.date, e.category, e.amount, e.litres, e.odometer, e.fullTank, e.vendor, e.notes])
+    if (!rows[0]) return rows
+    // Booked again as it is now (the earlier booking reversed); paid from the account chosen, else as before
+    const b = await bookFleetCost(c, t, `FLX-${id}`, { date: e.date, amount: e.amount, category: e.category, paidFrom: req.body.paidFrom ?? rows[0].paid_from, label: expenseLabel(v.reg_no, e) })
+    return (await c.query('UPDATE fleet_expenses SET paid_from = $2, voucher_no = $3 WHERE id = $1 RETURNING *', [id, b.paidFrom, b.voucherNo])).rows
+  })
   if (!rows[0]) { res.status(404).json({ error: 'Expense not found' }); return }
   res.json(toCamel({ ...rows[0], reg_no: v.reg_no }))
 })
 router.delete('/expenses/:id', WRITERS, async (req, res) => {
-  const { rowCount } = await pool.query('DELETE FROM fleet_expenses WHERE id = $1 AND tenant_id = $2', [Number(req.params.id), req.user!.tenantId])
+  const t = req.user!.tenantId, id = Number(req.params.id)
+  const rowCount = await tx(async c => {
+    const { rowCount } = await c.query('DELETE FROM fleet_expenses WHERE id = $1 AND tenant_id = $2', [id, t])
+    if (rowCount) await unbookFleetCost(c, t, `FLX-${id}`)   // out of the books too
+    return rowCount
+  })
   if (!rowCount) { res.status(404).json({ error: 'Expense not found' }); return }
   res.json({ ok: true })
 })

@@ -26,6 +26,7 @@ import { useQuickCustomer } from '../shared/QuickCustomer'
 import { docPartyName, snapOf } from '../../services/partySnapshot'
 import { BulkDeleteDocs } from '../shared/BulkDeleteDocs'
 import { useQuickProduct } from '../shared/QuickProduct'
+import { usePaymentPrompt } from '../shared/RecordPayment'
 
 type InvStatus = 'Draft' | 'Posted' | 'Paid' | 'Cancelled'
 const INV_STATUSES: InvStatus[] = ['Draft', 'Posted', 'Paid', 'Cancelled']
@@ -396,6 +397,7 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
     return { subtotal, totalDiscount, totalTax, grandTotal }
   }, [form.items, form.taxMode, gstEnabled])
 
+  const payment = usePaymentPrompt()
   const handleSubmit = async () => {
     const filledItems = form.items.filter(i => i.productName.trim() !== '')
     if (!fe.validate({
@@ -427,6 +429,13 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
       recurringFrequency: form.recurringFrequency,
       recurringEndDate:   form.recurringFrequency !== 'none' ? (form.recurringEndDate || null) : null,
       recurringMode:      form.recurringMode,
+    }
+    // Saved as Paid: which account the money came into, and when (Record payment)
+    const wasPaid = editId !== null && docs.find(d => d.id === editId)?.status === 'Paid'
+    if (form.status === 'Paid' && !wasPaid) {
+      const p = await payment.ask({ endpoint: '/sales-flow/invoices', direction: 'in', docNo: editId !== null ? docs.find(d => d.id === editId)?.docNo ?? 'Invoice' : 'New invoice', amount: formTotals.grandTotal, docDate: form.date })
+      if (!p) return
+      Object.assign(payload, p)
     }
     setSaving(true)
     try {
@@ -485,8 +494,13 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
 
 
   const handleStatusChange = async (d: InvoiceDoc, status: InvStatus) => {
+    // Marked Paid: which account the money came into, and when
+    const p = status === 'Paid' && d.status !== 'Paid'
+      ? await payment.ask({ endpoint: '/sales-flow/invoices', direction: 'in', docNo: d.docNo, amount: Number(d.amount) || 0, docDate: d.date })
+      : {}
+    if (!p) return
     try {
-      const updated = await api.put<InvoiceDoc>(`/sales-flow/invoices/${d.id}`, { ...d, status, updatedBy: currentUserEmail() })
+      const updated = await api.put<InvoiceDoc>(`/sales-flow/invoices/${d.id}`, { ...d, status, ...p, updatedBy: currentUserEmail() })
       setDocs(prev => prev.map(x => x.id === d.id ? updated : x))
       onSuccess(`${d.docNo} → ${status}`)
       void logActivity({ tenantId, docType: 'invoice', docId: d.id, docNo: d.docNo, action: 'status_changed', notes: `${d.status} → ${status}` })
@@ -1026,6 +1040,7 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
       })()}
 
       {pdfDoc && <SalesPdfViewer doc={pdfDoc} onClose={() => setPdfDoc(null)} />}
+      {payment.dialog}
       {logDoc && <ActivityLogViewer docType="invoice" docId={logDoc.id} docNo={logDoc.docNo} onClose={() => setLogDoc(null)} />}
 
       {confirmDelete && (

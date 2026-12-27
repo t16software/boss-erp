@@ -23,6 +23,7 @@ import { useQuickCustomer } from '../shared/QuickCustomer'
 import { docPartyName, snapOf } from '../../services/partySnapshot'
 import { BulkDeleteDocs } from '../shared/BulkDeleteDocs'
 import { useQuickProduct } from '../shared/QuickProduct'
+import { usePaymentPrompt } from '../shared/RecordPayment'
 
 type CNStatus = 'Draft' | 'Issued' | 'Settled' | 'Cancelled'
 const CN_STATUSES: CNStatus[] = ['Draft', 'Issued', 'Settled', 'Cancelled']
@@ -303,6 +304,7 @@ export default function CreditNoteTab({ customers, branches, products, tenantId,
 
   const removeItem = (idx: number) => setForm(p => ({ ...p, items: p.items.filter((_, i) => i !== idx) }))
 
+  const refund = usePaymentPrompt()
   const handleSubmit = async () => {
     const filledItems = form.items.filter(i => i.productName.trim() !== '')
     if (!fe.validate({
@@ -328,6 +330,13 @@ export default function CreditNoteTab({ customers, branches, products, tenantId,
       totalTax:      formTotals.totalTax,
       updatedBy:     currentUserEmail(),
       tenantId,
+    }
+    // Saved as Settled: which account the refund was paid from, and when
+    const wasSettled = editId !== null && docs.find(d => d.id === editId)?.status === 'Settled'
+    if (form.status === 'Settled' && !wasSettled) {
+      const p = await refund.ask({ endpoint: '/sales-flow/credit-notes', direction: 'out', title: 'Record refund paid', docNo: editId !== null ? docs.find(d => d.id === editId)?.docNo ?? 'Credit note' : 'New credit note', amount: formTotals.grandTotal, docDate: form.date })
+      if (!p) return
+      Object.assign(payload, p)
     }
     setSaving(true)
     try {
@@ -386,8 +395,13 @@ export default function CreditNoteTab({ customers, branches, products, tenantId,
 
 
   const handleStatusChange = async (d: CNDoc, status: CNStatus) => {
+    // Settled = refunded: which account it was paid from, and when
+    const p = status === 'Settled' && d.status !== 'Settled'
+      ? await refund.ask({ endpoint: '/sales-flow/credit-notes', direction: 'out', title: 'Record refund paid', docNo: d.docNo, amount: Number(d.amount) || 0, docDate: d.date })
+      : {}
+    if (!p) return
     try {
-      const updated = await api.put<CNDoc>(`/sales-flow/credit-notes/${d.id}`, { ...d, status, updatedBy: currentUserEmail() })
+      const updated = await api.put<CNDoc>(`/sales-flow/credit-notes/${d.id}`, { ...d, status, ...p, updatedBy: currentUserEmail() })
       setDocs(prev => prev.map(x => x.id === d.id ? updated : x))
       onSuccess(`${d.docNo} → ${status}`)
       void logActivity({ tenantId, docType: 'credit-note', docId: d.id, docNo: d.docNo, action: 'status_changed', notes: `${d.status} → ${status}` })
@@ -878,6 +892,7 @@ export default function CreditNoteTab({ customers, branches, products, tenantId,
       })()}
 
       {pdfDoc && <SalesPdfViewer doc={pdfDoc} onClose={() => setPdfDoc(null)} />}
+      {refund.dialog}
       {logDoc && <ActivityLogViewer docType="credit-note" docId={logDoc.id} docNo={logDoc.docNo} onClose={() => setLogDoc(null)} />}
 
       {confirmDelete && (

@@ -273,6 +273,8 @@ export type PosSettings = {
   hideOutOfStock: boolean
   beepOnAdd: boolean
   paperWidth: '58mm' | '80mm'
+  /** standard: GST shown separately; inclusive: prices with GST in them and "Prices are inclusive of GST" only */
+  receiptStyle: 'standard' | 'inclusive'
   showStoreName: boolean
   headerText: string
   showCashier: boolean

@@ -113,14 +113,19 @@ describe('GSTR-1 sections', () => {
     expect(g.docs[0].series[0]).toEqual({ from: 'INV-1', to: 'INV-7', total: 7, cancelled: 1, net: 6 })
   })
   it('writes the portal JSON (dates dd-mm-yyyy, IGST for inter-state, CGST + SGST within the state)', () => {
-    const j = gstr1Json(g, TN, '112026') as Record<string, any>
+    type Itm = { itm_det: Record<string, number> }
+    type Inv = { inum: string; idt: string; pos: string; rchrg: string; inv_typ: string; itms: Itm[] }
+    const j = gstr1Json(g, TN, '112026') as {
+      fp: string; b2b: { ctin: string; inv: Inv[] }[]; b2cs: { typ: string }[]
+      hsn: { hsn_b2b: unknown[] }; doc_issue: { doc_det: { doc_num: number }[] }
+    }
     expect(j.fp).toBe('112026')
-    const tnInv = j.b2b.find((x: any) => x.ctin === TN).inv[0]
+    const tnInv = j.b2b.find(x => x.ctin === TN)!.inv[0]
     expect(tnInv).toMatchObject({ inum: 'INV-1', idt: '10-11-2026', pos: '33', rchrg: 'N', inv_typ: 'R' })
     expect(tnInv.itms[0].itm_det).toEqual({ txval: 1000, rt: 18, camt: 90, samt: 90, csamt: 0 })
-    const kaInv = j.b2b.find((x: any) => x.ctin === KA).inv[0]
+    const kaInv = j.b2b.find(x => x.ctin === KA)!.inv[0]
     expect(kaInv.itms[0].itm_det).toEqual({ txval: 5000, rt: 28, iamt: 1400, csamt: 0 })
-    expect(j.b2cs.every((r: any) => r.typ === 'OE')).toBe(true)
+    expect(j.b2cs.every(r => r.typ === 'OE')).toBe(true)
     expect(j.hsn.hsn_b2b.length).toBeGreaterThan(0)
     expect(j.doc_issue.doc_det[0]).toMatchObject({ doc_num: 1 })
   })

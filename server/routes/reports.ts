@@ -16,6 +16,7 @@ const router = Router()
 router.use(authenticate)
 
 type Row = Record<string, unknown>
+const r2 = (n: number) => Math.round(n * 100) / 100
 const num = (v: unknown) => Number(v) || 0
 const DAY = 86_400_000
 const iso = (d: Date) => d.toISOString().slice(0, 10)
@@ -296,17 +297,42 @@ async function inventory(p: Period) {
 }
 
 // ── Finance (from the ledger) ─────────────────────────────────────────────────
+/**
+ * Which accounts are what — from the organisation's own chart (type, group and name), never fixed codes:
+ * cash & bank (as Accounts → Cash Flow), receivables, payables, output / input GST, cost of sales, and what is
+ * current (not fixed assets, not long-term loans).
+ */
+async function financeAccounts(tenant: number) {
+  const coa = await q(`SELECT code, name, type, account_group FROM coa_accounts WHERE tenant_id = $1`, [tenant])
+  const bankCodes = (await q(`SELECT coa_code AS code FROM bank_accounts WHERE tenant_id = $1 AND deleted_at IS NULL AND COALESCE(coa_code, '') <> ''`, [tenant]).catch(() => [])).map(r => String(r.code))
+  const g = (r: Row) => String(r.account_group ?? ''), n = (r: Row) => String(r.name ?? ''), codes = (f: (r: Row) => boolean) => coa.filter(f).map(r => String(r.code))
+  return {
+    cash: [...new Set([...codes(r => r.type === 'Asset' && /^(cash.*bank|cash|bank accounts)$/i.test(g(r))), ...bankCodes])],
+    receivable: codes(r => r.type === 'Asset' && (/receivable/i.test(g(r)) || /debtor|receivable/i.test(n(r)))),
+    payable: codes(r => r.type === 'Liability' && /creditor|accounts payable|trade payable/i.test(n(r))),
+    gstOut: codes(r => r.type === 'Liability' && /gst/i.test(n(r)) && !/input/i.test(n(r))),
+    gstIn: codes(r => r.type === 'Asset' && /input.*(gst|tax)|gst.*receivable/i.test(n(r))),
+    cogs: codes(r => r.type === 'Expense' && (/direct exp|cost of (sales|goods)/i.test(g(r)) || /cogs|cost of goods|purchases/i.test(n(r)))),
+    fixed: codes(r => r.type === 'Asset' && /fixed/i.test(g(r))),
+    longTerm: codes(r => r.type === 'Liability' && /long|loan/i.test(g(r))),
+  }
+}
+
 async function finance(p: Period) {
+  const acc = await financeAccounts(p.tenant)
   const pl = (from: string, to: string) => one(`
     SELECT COALESCE(SUM(e.credit - e.debit) FILTER (WHERE a.type = 'Income'), 0) income,
            COALESCE(SUM(e.debit - e.credit) FILTER (WHERE a.type = 'Expense'), 0) expense,
-           COALESCE(SUM(e.debit - e.credit) FILTER (WHERE a.type = 'Expense' AND a.code LIKE '50%'), 0) cogs,
-           COALESCE(SUM(e.debit) FILTER (WHERE a.code IN ('1001', '1002', '1003')), 0) cash_in,
-           COALESCE(SUM(e.credit) FILTER (WHERE a.code IN ('1001', '1002', '1003')), 0) cash_out,
-           COALESCE(SUM(e.credit - e.debit) FILTER (WHERE a.code IN ('2002', '2003', '2004')), 0) gst_out,
-           COALESCE(SUM(e.debit - e.credit) FILTER (WHERE a.code IN ('1303', '1304', '1305')), 0) gst_in
+           COALESCE(SUM(e.debit - e.credit) FILTER (WHERE a.type = 'Expense' AND a.code = ANY($5)), 0) cogs,
+           COALESCE(SUM(e.debit) FILTER (WHERE a.code = ANY($6)), 0) cash_in,
+           COALESCE(SUM(e.credit) FILTER (WHERE a.code = ANY($6)), 0) cash_out,
+           COALESCE(SUM(e.credit - e.debit) FILTER (WHERE a.code = ANY($7)), 0) gst_out,
+           COALESCE(SUM(e.debit - e.credit) FILTER (WHERE a.code = ANY($8)), 0) gst_in
       FROM ledger_entries e JOIN coa_accounts a ON a.tenant_id = e.tenant_id AND a.code = e.coa_code
-     WHERE e.tenant_id = $1 AND e.date BETWEEN $2 AND $3 AND ${BR(4, 'e.branch_code')}`, [p.tenant, from, to, p.branch])
+     WHERE e.tenant_id = $1 AND e.date BETWEEN $2 AND $3 AND ${BR(4, 'e.branch_code')}
+       -- money moved between two cash / bank accounts is neither in nor out
+       AND NOT (a.code = ANY($6) AND NOT EXISTS (SELECT 1 FROM ledger_entries o WHERE o.tenant_id = e.tenant_id AND o.voucher_no = e.voucher_no AND NOT (o.coa_code = ANY($6))))`,
+    [p.tenant, from, to, p.branch, acc.cogs, acc.cash, acc.gstOut, acc.gstIn])
   const trend = (from: string, to: string) => q(`
     SELECT ${bucketSql(p, 'e.date')} k,
            COALESCE(SUM(e.credit - e.debit) FILTER (WHERE a.type = 'Income'), 0) income,
@@ -329,13 +355,16 @@ async function finance(p: Period) {
   ])
   const sum = (f: (r: Row) => boolean) => balances.filter(f).reduce((s, r) => s + num(r.balance), 0)
   const code = (r: Row) => String(r.code)
-  const cash = sum(r => ['1001', '1002', '1003'].includes(code(r)))
-  const receivable = sum(r => code(r).startsWith('110') && code(r) !== '1100')
-  const payable = sum(r => code(r) === '2001')
-  const currentAssets = sum(r => r.type === 'Asset' && code(r) < '1400')
-  const currentLiab = sum(r => r.type === 'Liability' && code(r) < '2100')
+  const cash = sum(r => acc.cash.includes(code(r)))
+  const receivable = sum(r => acc.receivable.includes(code(r)))
+  const payable = sum(r => acc.payable.includes(code(r)))
+  const currentAssets = sum(r => r.type === 'Asset' && !acc.fixed.includes(code(r)))
+  const currentLiab = sum(r => r.type === 'Liability' && !acc.longTerm.includes(code(r)))
   const assets = sum(r => r.type === 'Asset'), liabilities = sum(r => r.type === 'Liability'), equity = sum(r => r.type === 'Equity')
   const profit = cur.income - cur.expense, prevProfit = prev.income - prev.expense
+  // The balance sheet carries all profit made up to its date (not only this period's) — books not yet closed into
+  // retained earnings — so assets = liabilities + equity + profit to date
+  const profitToDate = sum(r => r.type === 'Income') - sum(r => r.type === 'Expense')
   return {
     kpis: {
       income: [cur.income, prev.income], expense: [cur.expense, prev.expense], netProfit: [profit, prevProfit],
@@ -347,13 +376,16 @@ async function finance(p: Period) {
       cash: [cash, 0], receivable: [receivable, 0], payable: [payable, 0], workingCapital: [currentAssets - currentLiab, 0],
       currentRatio: [currentLiab ? currentAssets / currentLiab : 0, 0],
       gstPayable: [cur.gst_out - cur.gst_in, prev.gst_out - prev.gst_in],
-      assets: [assets, 0], liabilities: [liabilities, 0], equity: [equity + profit, 0],
+      assets: [assets, 0], liabilities: [liabilities, 0], equity: [equity + profitToDate, 0],
     },
     series: series(p, tCur.map(r => ({ ...r, profit: num(r.income) - num(r.expense) })), tPrev.map(r => ({ ...r, profit: num(r.income) - num(r.expense) })), ['income', 'expense', 'profit']),
     incomeBy: withShare(incomeBy, 'amount'), expenseBy: withShare(expenseBy, 'amount'),
     balanceSheet: ['Asset', 'Liability', 'Equity'].map(t => ({
-      type: t, total: sum(r => r.type === t),
-      accounts: balances.filter(r => r.type === t && Math.abs(num(r.balance)) >= 0.005).map(r => ({ code: r.code, name: r.name, balance: r.balance })),
+      type: t, total: r2(sum(r => r.type === t) + (t === 'Equity' ? profitToDate : 0)),
+      accounts: [
+        ...balances.filter(r => r.type === t && Math.abs(num(r.balance)) >= 0.005).map(r => ({ code: r.code, name: r.name, balance: r.balance })),
+        ...(t === 'Equity' && Math.abs(profitToDate) >= 0.005 ? [{ code: 'P&L', name: profitToDate >= 0 ? 'Profit to date' : 'Loss to date', balance: r2(profitToDate) }] : []),
+      ],
     })),
   }
 }

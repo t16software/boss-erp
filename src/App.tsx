@@ -1859,7 +1859,6 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
                   initialView={posView}
                   onError={msg => addToast('error', msg)}
                   onSuccess={msg => addToast('success', msg)}
-                  onAddCustomer={c => apiSync.sync('/customers', customers, [...customers, c], setCustomers)}
                   onCheckout={handlePosCheckout}
                   onVoid={handlePosVoid}
                   gstEnabled={sysConfig.gstEnabled}

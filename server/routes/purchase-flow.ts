@@ -24,7 +24,7 @@ import {
   postPurchaseInvoiceLedger, postVendorPayment, reverseVendorPayment,
   postDebitNoteLedger, postDebitNoteRefund, reverseDebitNoteRefund, addNewPurchaseProducts,
 } from '../lib/purchase-effects.js'
-import { stockedProducts } from '../lib/sales-effects.js'
+import { stockedProducts, cashBankAccounts, moneyAccount, paymentDate } from '../lib/sales-effects.js'
 import { wholeRupeeLines } from '../lib/wholeRupee.js'
 import { limitInvoices } from '../middleware/planLimits.js'
 import { keepInternalNotes } from '../lib/internalNotes.js'
@@ -88,6 +88,8 @@ type Content = {
   subtotal: number; totalTax: number; grandTotal: number; taxMode: string; gstType: string; items: unknown[]
   /** Debit note: the goods go back to the vendor (stock out). Always true for other documents. */
   returnStock: boolean
+  /** Record payment: the cash / bank account and the date of the payment (invoice Paid) or refund (debit note Settled) */
+  paidAccount?: unknown; paidDate?: unknown
 }
 
 /**
@@ -169,6 +171,7 @@ async function prepare(client: PoolClient, kind: Kind, tenantId: number, b: Reco
     date, vendorId, branchCode: String(b.branchCode ?? b.branch_code ?? ''), linkId, dueDate,
     subtotal: money.subtotal, totalTax: money.totalTax, grandTotal: money.grandTotal,
     taxMode: money.taxMode, gstType: String(b.gstType ?? b.gst_type ?? 'cgst_sgst'), items: money.items, returnStock,
+    paidAccount: b.paidAccount, paidDate: b.paidDate,
   }
 }
 
@@ -196,7 +199,7 @@ async function applyEffects(client: PoolClient, kind: Kind, tenantId: number, do
       const { rowCount } = await client.query('SELECT 1 FROM ledger_entries WHERE tenant_id = $1 AND voucher_no = $2 LIMIT 1', [tenantId, voucher])
       if (!rowCount) await postPurchaseInvoiceLedger(client, tenantId, docNo, v.date, branch, v.grandTotal, v.totalTax, lines, v.gstType)
       if (!v.linkId) await postStockIn(client, tenantId, docNo, v.date, branch, lines)
-      if (newStatus === 'Paid') await postVendorPayment(client, tenantId, docNo, today, branch, v.grandTotal)
+      if (newStatus === 'Paid') await postVendorPayment(client, tenantId, docNo, paymentDate(v.paidDate, today, v.date), branch, v.grandTotal, await moneyAccount(client, tenantId, v.paidAccount))
       else if (prevStatus === 'Paid') await reverseVendorPayment(client, tenantId, docNo, today, branch)
     } else if (newStatus === 'Cancelled') {
       if (await isVoucherOpen(client, tenantId, voucher)) await reverseVoucher(client, tenantId, voucher, today, branch)
@@ -211,7 +214,7 @@ async function applyEffects(client: PoolClient, kind: Kind, tenantId: number, do
     // Price-only note: nothing leaves stock, so the whole credit goes to Purchases
     if (!rowCount) await postDebitNoteLedger(client, tenantId, docNo, v.date, branch, v.grandTotal, v.totalTax, v.returnStock ? lines : [], v.gstType)
     if (v.returnStock) await postPurchaseReturn(client, tenantId, docNo, v.date, branch, lines)
-    if (newStatus === 'Settled') await postDebitNoteRefund(client, tenantId, docNo, today, branch, v.grandTotal)
+    if (newStatus === 'Settled') await postDebitNoteRefund(client, tenantId, docNo, paymentDate(v.paidDate, today, v.date), branch, v.grandTotal, await moneyAccount(client, tenantId, v.paidAccount))
     else if (prevStatus === 'Settled') await reverseDebitNoteRefund(client, tenantId, docNo, today, branch)
   } else if (newStatus === 'Cancelled') {
     if (prevStatus === 'Settled') await reverseDebitNoteRefund(client, tenantId, docNo, today, branch)
@@ -256,6 +259,11 @@ function docRoutes(path: string, kind: Kind) {
         [req.user!.tenantId])
       res.json(rows.map(r => present(kind, r)))
     } catch (err) { next(err) }
+  })
+
+  // The cash and bank accounts a payment / refund can go through (Record payment)
+  router.get(`${path}/payment-accounts`, async (req: Request, res: Response, next) => {
+    try { res.json(await cashBankAccounts(pool, req.user!.tenantId)) } catch (err) { next(err) }
   })
 
   router.get(`${path}/:id`, async (req: Request, res: Response, next) => {
@@ -324,7 +332,9 @@ function docRoutes(path: string, kind: Kind) {
         ? { date: sqlDate(prev.date), vendorId: Number(prev.vendor_id), branchCode: prev.branch_code ?? '', linkId: prev[kind.linkCol] ?? null,
             dueDate: prev.due_date ? sqlDate(prev.due_date) : null, subtotal: Number(prev.subtotal), totalTax: Number(prev.total_tax),
             grandTotal: Number(prev.grand_total), taxMode: prev.tax_mode, gstType: prev.gst_type, items: prev.items ?? [],
-            returnStock: kind !== DN || prev.return_stock !== false }
+            returnStock: kind !== DN || prev.return_stock !== false,
+            // The content is locked, the payment is not: Record payment's account and date
+            paidAccount: b.paidAccount, paidDate: b.paidDate }
         : await prepare(client, kind, tenantId, b, id)
       if (locked && kind === PINV && (b.dueDate ?? b.due_date)) {
         const due = assertDate('Due date', b.dueDate ?? b.due_date)

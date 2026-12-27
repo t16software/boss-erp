@@ -313,16 +313,22 @@ router.get('/itc', async (req, res) => {
 
 type B2bInv = { ctin: string; trdnm: string; inum: string; dt: string; val: number; pos: string; rev: string; itcavl: string; txval: number; iamt: number; camt: number; samt: number; csamt: number }
 const n = (v: unknown) => Number(v) || 0
+/** The parts of a GSTR-2B file read here (portal JSON: data.docdata.b2b[].inv[].items[]) — values as the portal sends them */
+type G2bItem = { txval?: unknown; igst?: unknown; cgst?: unknown; sgst?: unknown; cess?: unknown }
+type G2bInv = { inum?: unknown; dt?: unknown; val?: unknown; pos?: unknown; rev?: unknown; itcavl?: unknown; items?: G2bItem[] }
+type G2bSupplier = { ctin?: unknown; trdnm?: unknown; inv?: G2bInv[] }
+type G2bDoc = { b2b?: G2bSupplier[]; cdnr?: { nt?: unknown[] }[] }
+type G2bData = { gstin?: unknown; rtnprd?: unknown; docdata?: G2bDoc; data?: G2bData }
 /** Supplier invoices of a GSTR-2B file (portal JSON: data.docdata.b2b[].inv[].items[]) */
 function parse2b(raw: unknown): { gstin: string; period: string; invoices: B2bInv[]; notes: number } {
-  const root = (raw && typeof raw === 'object' ? raw : {}) as Record<string, any>
-  const data = (root.data ?? root) as Record<string, any>
-  const doc = (data.docdata ?? {}) as Record<string, any>
+  const root = (raw && typeof raw === 'object' ? raw : {}) as G2bData
+  const data = root.data ?? root
+  const doc = data.docdata ?? {}
   if (!Array.isArray(doc.b2b) && !Array.isArray(doc.cdnr)) throw new RuleError('This is not a GSTR-2B file. Download GSTR-2B as JSON from the GST portal (Returns → GSTR-2B → Download JSON).')
   const invoices: B2bInv[] = []
-  for (const s of (doc.b2b ?? []) as any[]) {
-    for (const i of (s.inv ?? []) as any[]) {
-      const it = (i.items ?? []) as any[]
+  for (const s of Array.isArray(doc.b2b) ? doc.b2b : []) {
+    for (const i of Array.isArray(s.inv) ? s.inv : []) {
+      const it = Array.isArray(i.items) ? i.items : []
       invoices.push({
         ctin: normGstin(s.ctin), trdnm: String(s.trdnm ?? ''), inum: String(i.inum ?? ''), dt: String(i.dt ?? ''), val: n(i.val), pos: String(i.pos ?? ''),
         rev: String(i.rev ?? 'N'), itcavl: String(i.itcavl ?? 'Y'),
@@ -331,7 +337,7 @@ function parse2b(raw: unknown): { gstin: string; period: string; invoices: B2bIn
       })
     }
   }
-  const notes = ((doc.cdnr ?? []) as any[]).reduce((s, c) => s + ((c.nt ?? []) as any[]).length, 0)
+  const notes = (Array.isArray(doc.cdnr) ? doc.cdnr : []).reduce((s, c) => s + (Array.isArray(c.nt) ? c.nt.length : 0), 0)
   return { gstin: normGstin(data.gstin), period: String(data.rtnprd ?? ''), invoices, notes }
 }
 const normNo = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^0+/, '')

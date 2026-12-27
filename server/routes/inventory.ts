@@ -5,7 +5,7 @@ import { crudRouter } from '../lib/crud.js'
 import { authenticate } from '../middleware/auth.js'
 import { toCamel } from '../lib/transform.js'
 import type { PoolClient } from 'pg'
-import { accountFor, postVoucher, round2 } from '../lib/sales-effects.js'
+import { accountFor, postVoucher, postOpeningStock, round2 } from '../lib/sales-effects.js'
 import { RuleError, sqlDate, nextDocNo, assertDate } from '../lib/sales-rules.js'
 
 const router = Router()
@@ -336,6 +336,8 @@ router.post('/movements', async (req: Request, res: Response, next) => {
           [tenantId, movNo, date, leg.type, p.id, p.code, p.name, p.unit ?? 'Nos', qty, unitCost,
            round2(qty * unitCost), leg.from, leg.to, b.referenceNo ?? '', b.branchCode ?? '', b.notes ?? ''])
         saved.push(mov)
+        // Opening stock is value the business starts with: into the books too (DR Stock in Hand, CR Opening Balance Equity)
+        if (leg.type === 'Opening Stock') await postOpeningStock(client, tenantId, movNo, date, String(b.branchCode ?? ''), qty * unitCost, `${p.code} ${p.name}`)
       }
       if (type !== 'Transfer') {
         await client.query('UPDATE products SET stock_qty = stock_qty + $1 WHERE id = $2 AND tenant_id = $3',

@@ -26,13 +26,15 @@ export type AccountRole = 'cash' | 'receivable' | 'inventory' | 'tax' | 'revenue
   | 'bank' | 'salaryExpense' | 'employerContrib' | 'salaryPayable' | 'pfPayable' | 'esiPayable' | 'ptPayable' | 'tdsPayable' | 'payrollDeductions' | 'employeeAdvance'
   | 'wip' | 'productionAbsorbed'
   | 'fixedAssets' | 'accumDep' | 'depExpense' | 'assetGain' | 'assetLoss'
+  | 'openingEquity'
+  | 'vehicleFuel' | 'vehicleRepairs' | 'insurance' | 'finesPenalties' | 'vehicleRunning'
 
 /**
  * How each role is found in a tenant's COA (name patterns, most specific first),
  * and what is created when nothing matches.
  */
 const ACCOUNT_ROLES: Record<AccountRole, {
-  type: 'Asset' | 'Liability' | 'Income' | 'Expense'
+  type: 'Asset' | 'Liability' | 'Equity' | 'Income' | 'Expense'
   patterns: string[]
   create: { code: string; name: string; group: string; normal: 'Debit' | 'Credit' }
 }> = {
@@ -96,6 +98,20 @@ const ACCOUNT_ROLES: Record<AccountRole, {
                        create: { code: '4910', name: 'Gain on Sale of Assets', group: 'Indirect Income', normal: 'Credit' } },
   assetLoss:         { type: 'Expense',   patterns: ['%loss on%asset%', '%loss on sale%', '%asset%written off%'],
                        create: { code: '5120', name: 'Loss on Sale of Assets', group: 'Non-Cash', normal: 'Debit' } },
+  // Opening stock brought into the books (postOpeningStock) — what the business started with, on the equity side
+  openingEquity:     { type: 'Equity',    patterns: ['%opening balance%', '%opening stock%'],
+                       create: { code: '3900', name: 'Opening Balance Equity', group: 'Capital', normal: 'Credit' } },
+  // Fleet costs (lib/fleetBooks.ts) — fuel, repairs, insurance, fines, and tolls / parking / other running costs
+  vehicleFuel:       { type: 'Expense',   patterns: ['%vehicle%fuel%', '%fuel%', '%petrol%', '%diesel%'],
+                       create: { code: '5130', name: 'Vehicle Fuel', group: 'Operating', normal: 'Debit' } },
+  vehicleRepairs:    { type: 'Expense',   patterns: ['%vehicle%repair%', '%repairs%maint%', '%repair%', '%maintenance%'],
+                       create: { code: '5108', name: 'Repairs & Maintenance', group: 'Operating', normal: 'Debit' } },
+  insurance:         { type: 'Expense',   patterns: ['%vehicle%insurance%', '%insurance%'],
+                       create: { code: '5109', name: 'Insurance', group: 'Operating', normal: 'Debit' } },
+  finesPenalties:    { type: 'Expense',   patterns: ['%fines%', '%penalt%'],
+                       create: { code: '5132', name: 'Fines & Penalties', group: 'Operating', normal: 'Debit' } },
+  vehicleRunning:    { type: 'Expense',   patterns: ['%vehicle%running%', '%vehicle%expense%', '%toll%'],
+                       create: { code: '5131', name: 'Vehicle Running Expenses', group: 'Operating', normal: 'Debit' } },
 }
 
 /** First active account of a type whose name matches, preferring posting (leaf) accounts over group headings. */
@@ -109,13 +125,21 @@ export async function findAccount(client: PoolClient, tenantId: number, type: st
   return rows[0]?.code ?? null
 }
 
+/** COA code for a role as the postings would pick it — or null when the COA has none yet (never creates one) */
+export async function existingAccountFor(client: Pick<PoolClient, 'query'>, tenantId: number, role: AccountRole): Promise<string | null> {
+  const def = ACCOUNT_ROLES[role]
+  for (const pattern of def.patterns) {
+    const code = await findAccount(client as PoolClient, tenantId, def.type, pattern)
+    if (code) return code
+  }
+  return null
+}
+
 /** COA code for a role — matched by name within the right account type, created if missing. */
 export async function accountFor(client: PoolClient, tenantId: number, role: AccountRole): Promise<string> {
   const def = ACCOUNT_ROLES[role]
-  for (const pattern of def.patterns) {
-    const code = await findAccount(client, tenantId, def.type, pattern)
-    if (code) return code
-  }
+  const found = await existingAccountFor(client, tenantId, role)
+  if (found) return found
   // Not in the COA yet — create it on the first free code at or after the default
   const base = Number(def.create.code)
   for (let n = base; n < base + 100; n++) {
@@ -193,6 +217,73 @@ export async function postVoucher(
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
       [tenantId, voucherNo, date, l.coaCode, l.debit, l.credit, branchCode ?? '', l.narration])
   }
+}
+
+/**
+ * Opening stock (a product added with stock, an "Opening Stock" movement, a config import) in the books:
+ *   DR Stock in Hand   CR Opening Balance Equity     at quantity × cost — voucher OPS-<movement no>.
+ * Without it the stock is in the store but not in the accounts, and every sale of it takes the
+ * stock account below zero.
+ */
+export async function postOpeningStock(
+  client: PoolClient, tenantId: number, movNo: string, date: string, branchCode: string, value: number, label: string,
+) {
+  const v = round2(value)
+  if (v <= 0.005) return
+  const voucherNo = `OPS-${movNo}`.slice(0, 40)
+  const { rowCount } = await client.query('SELECT 1 FROM ledger_entries WHERE tenant_id = $1 AND voucher_no = $2 LIMIT 1', [tenantId, voucherNo])
+  if (rowCount) return
+  await postVoucher(client, tenantId, voucherNo, date, branchCode, [
+    { coaCode: await accountFor(client, tenantId, 'inventory'),     debit: v, credit: 0, narration: `Opening stock — ${label}` },
+    { coaCode: await accountFor(client, tenantId, 'openingEquity'), debit: 0, credit: v, narration: `Opening stock — ${label}` },
+  ])
+}
+
+/**
+ * The cash and bank accounts money can come in through or go out from: active asset accounts in a cash / bank
+ * group (as Accounts → Cash Flow) or behind a bank account in Settings → Bank Accounts; headings left out.
+ */
+export async function cashBankAccounts(client: Pick<PoolClient, 'query'>, tenantId: number) {
+  const { rows } = await client.query<{ code: string; name: string; bank: string | null; is_default: boolean | null }>(
+    `SELECT a.code, a.name, b.label AS bank, b.is_default FROM coa_accounts a
+       LEFT JOIN bank_accounts b ON b.tenant_id = a.tenant_id AND b.coa_code = a.code AND b.deleted_at IS NULL AND b.status = 'Active'
+      WHERE a.tenant_id = $1 AND a.active AND a.type = 'Asset'
+        AND (a.account_group ILIKE 'cash%bank%' OR a.account_group ILIKE 'cash' OR a.account_group ILIKE 'bank accounts' OR b.id IS NOT NULL)
+        AND NOT EXISTS (SELECT 1 FROM coa_accounts c WHERE c.tenant_id = a.tenant_id AND c.parent_code = a.code AND c.active)
+      ORDER BY a.code`, [tenantId])
+  const seen = new Set<string>()
+  return rows.filter(r => !seen.has(r.code) && seen.add(r.code))
+    .map(r => ({ code: r.code, name: r.bank && r.bank !== r.name ? `${r.name} — ${r.bank}` : r.name, isDefault: !!r.is_default, cash: /cash/i.test(r.name) }))
+}
+
+/** The account a payment / receipt / refund goes through, as chosen — a cash or bank account; none chosen = cash */
+export async function moneyAccount(client: PoolClient, tenantId: number, chosen: unknown): Promise<string> {
+  const code = String(chosen ?? '').trim()
+  if (!code) return accountFor(client, tenantId, 'cash')
+  if (!(await cashBankAccounts(client, tenantId)).some(a => a.code === code)) throw new RuleError('Choose a cash or bank account for the payment.')
+  return code
+}
+
+/** The date money moved: as given (not before the document, not in the future), else the fallback */
+export function paymentDate(raw: unknown, fallback: string, docDate: string): string {
+  const d = String(raw ?? '').slice(0, 10)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return fallback
+  if (d > todayStr()) throw new RuleError('The payment date can\'t be in the future.')
+  if (docDate && d < String(docDate).slice(0, 10)) throw new RuleError(`The payment date can't be before the document date (${String(docDate).slice(0, 10)}).`)
+  return d
+}
+
+/**
+ * Where money paid by a method lands: Cash → the cash account; Card / UPI / bank transfer → the default bank
+ * account (Settings → Bank Accounts), else the bank account in the chart of accounts.
+ */
+export async function receiptAccount(client: PoolClient, tenantId: number, method: string): Promise<string> {
+  if (/^cash$/i.test(method.trim())) return accountFor(client, tenantId, 'cash')
+  const { rows: [b] } = await client.query<{ coa_code: string }>(
+    `SELECT b.coa_code FROM bank_accounts b JOIN coa_accounts a ON a.tenant_id = b.tenant_id AND a.code = b.coa_code AND a.active
+      WHERE b.tenant_id = $1 AND b.deleted_at IS NULL AND b.status = 'Active' AND COALESCE(b.coa_code, '') <> ''
+      ORDER BY b.is_default DESC, b.id LIMIT 1`, [tenantId])
+  return b?.coa_code ?? accountFor(client, tenantId, 'bank')
 }
 
 // ── Products & stock ──────────────────────────────────────────────────────────
@@ -392,6 +483,10 @@ async function advancesOn(client: PoolClient, tenantId: number, invoiceNo: strin
  */
 export async function postInvoiceReceipt(
   client: PoolClient, tenantId: number, invoiceNo: string, date: string, branchCode: string, grandTotal: number,
+  /** How it was paid (a POS bill: { Cash: 680, UPI: 500 }) — each part to its own account; none = all to cash */
+  paidWith?: { method: string; amount: number }[],
+  /** The cash / bank account it came into (Record payment) — used when not paid by POS methods */
+  into?: string,
 ) {
   const { open, next } = await openPaymentVoucher(client, tenantId, `RCPT-${invoiceNo}`)
   if (open) return
@@ -406,8 +501,21 @@ export async function postInvoiceReceipt(
   if (amount <= 0) return
   const less = [credit > 0 && `less ${notes.map(n => n.cn_no).join(', ')} ₹${credit}`, advance > 0 && `less advance ₹${advance}`].filter(Boolean).join(', ')
   const narration = `Payment received — ${invoiceNo}${less ? ` (${less})` : ''}`
+  // The money side: cash for cash, the bank for card / UPI — split in proportion when the receipt is less than the bill
+  const parts = (paidWith ?? []).filter(p => p.amount > 0)
+  const paid = parts.reduce((s, p) => s + p.amount, 0)
+  const debit = new Map<string, number>()
+  if (paid > 0) {
+    let left = amount
+    for (const [i, p] of parts.entries()) {
+      const share = i === parts.length - 1 ? round2(left) : round2(amount * p.amount / paid)
+      left = round2(left - share)
+      const code = await receiptAccount(client, tenantId, p.method)
+      debit.set(code, round2((debit.get(code) ?? 0) + share))
+    }
+  } else debit.set(into || await accountFor(client, tenantId, 'cash'), amount)
   await postVoucher(client, tenantId, next, date, branchCode, [
-    { coaCode: await accountFor(client, tenantId, 'cash'),       debit: amount, credit: 0, narration },
+    ...[...debit].map(([coaCode, v]) => ({ coaCode, debit: v, credit: 0, narration })),
     { coaCode: await accountFor(client, tenantId, 'receivable'), debit: 0, credit: amount, narration },
   ])
 }
@@ -437,16 +545,16 @@ export async function postCreditNoteLedger(
   await postVoucher(client, tenantId, `CN-${cnNo}`, date, branchCode, out)
 }
 
-/** Credit refunded to the customer: DR Receivable, CR Cash. */
+/** Credit refunded to the customer: DR Receivable, CR Cash / Bank (the account it was paid from). */
 export async function postCreditNoteRefund(
-  client: PoolClient, tenantId: number, cnNo: string, date: string, branchCode: string, amount: number,
+  client: PoolClient, tenantId: number, cnNo: string, date: string, branchCode: string, amount: number, from?: string,
 ) {
   if (amount <= 0) return
   const { open, next } = await openPaymentVoucher(client, tenantId, `RFND-${cnNo}`)
   if (open) return
   await postVoucher(client, tenantId, next, date, branchCode, [
     { coaCode: await accountFor(client, tenantId, 'receivable'), debit: amount, credit: 0, narration: `Refund paid — ${cnNo}` },
-    { coaCode: await accountFor(client, tenantId, 'cash'),       debit: 0, credit: amount, narration: `Refund paid — ${cnNo}` },
+    { coaCode: from || await accountFor(client, tenantId, 'cash'), debit: 0, credit: amount, narration: `Refund paid — ${cnNo}` },
   ])
 }
 

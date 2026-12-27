@@ -16,6 +16,20 @@ export function posAmount(raw: string, decimals = 2): string {
   if (dot < 0 || decimals === 0) return whole
   return `${whole || '0'}.${clean.slice(dot + 1).replace(/\./g, '').slice(0, decimals)}`
 }
+/** What a bill was paid with: { Cash: 700, UPI: 500 } — a split ("UPI: ₹500.00") comes off the main method (server/lib/posSession.ts) */
+export function paymentsOf(o: { paymentMethod: string; splitPayment?: string | null; grandTotal: number }): Record<string, number> {
+  const total = Math.round((Number(o.grandTotal) || 0) * 100) / 100
+  const m = /^\s*([A-Za-z ]+?)\s*:\s*[^\d-]*([\d,]+(?:\.\d+)?)/.exec(o.splitPayment ?? '')
+  const split = m ? Math.min(total, Math.round(Number(m[2].replace(/,/g, '')) * 100) / 100) : 0
+  if (!m || !split) return { [o.paymentMethod || 'Other']: total }
+  const out: Record<string, number> = { [o.paymentMethod || 'Other']: Math.round((total - split) * 100) / 100 }
+  out[m[1]] = Math.round(((out[m[1]] ?? 0) + split) * 100) / 100
+  return out
+}
+/** The same as [method, amount] pairs, main method first — one pair, or two for a split bill */
+export const paymentParts = (o: { paymentMethod: string; splitPayment?: string | null; grandTotal: number }): [string, number][] =>
+  Object.entries(paymentsOf(o)).filter(([, v]) => v > 0)
+
 /** Number boxes: the keys that would make a value negative or exponential never get in */
 export const blockSignKeys = (e: { key: string; preventDefault: () => void }) => { if (['-', '+', 'e', 'E'].includes(e.key)) e.preventDefault() }
 /** A typed number kept between 0 and `max` (and within 8 digits) */
@@ -75,6 +89,10 @@ type ReceiptProps = {
 
 /** The receipt as printed — what POS → Config → Receipt turns on or off */
 export function ReceiptPaper({ order, storeName, cashierName, footer, settings: s, id }: ReceiptProps) {
+  const inclusive = s.receiptStyle === 'inclusive'
+  // Line amounts already have their GST and line discount; what is left to the total is the bill discount
+  const itemsTotal = Math.round(order.items.reduce((t, it) => t + (Number(it.total) || 0), 0) * 100) / 100
+  const billDiscount = Math.round((itemsTotal - Number(order.grandTotal)) * 100) / 100
   return (
     <div id={id} className={`pos-receipt-body pos-receipt-paper pos-receipt-paper--${s.paperWidth}`}>
       <div className="pos-receipt-store center">
@@ -97,9 +115,10 @@ export function ReceiptPaper({ order, storeName, cashierName, footer, settings: 
             <div className="rc-name">{it.productName}</div>
             <div className="rc-line">
               <span>
-                <span className="rc-qty">{it.qty} {it.unit ? `${it.unit} ` : ''}× {fmtCurrency(it.unitPrice)}</span>
+                {/* GST inclusive: the rate with its GST in it (what the customer pays per unit) */}
+                <span className="rc-qty">{it.qty} {it.unit ? `${it.unit} ` : ''}× {fmtCurrency(inclusive ? Number(it.unitPrice) * (1 + (Number(it.taxPct) || 0) / 100) : it.unitPrice)}</span>
                 {it.discountPct > 0 && <span className="disc"> · −{it.discountPct}%</span>}
-                {s.showTaxBreakup && it.taxPct > 0 && <span className="disc"> · +{it.taxPct}% tax</span>}
+                {!inclusive && s.showTaxBreakup && it.taxPct > 0 && <span className="disc"> · +{it.taxPct}% tax</span>}
               </span>
               <span className="rc-amt">{fmtCurrency(it.total)}</span>
             </div>
@@ -107,6 +126,17 @@ export function ReceiptPaper({ order, storeName, cashierName, footer, settings: 
         ))}
       </div>
       <hr className="pos-receipt-divider"/>
+      {inclusive ? (
+        // Prices include GST: no subtotal before tax, no tax lines — the items, a bill discount if any, the total
+        <div className="pos-receipt-totals">
+          {billDiscount > 0.005 && <>
+            <div className="row"><span>Items</span><span>{fmtCurrency(itemsTotal)}</span></div>
+            <div className="row disc"><span>Bill discount</span><span>-{fmtCurrency(billDiscount)}</span></div>
+          </>}
+          <div className="grand pos-receipt-grand"><span>TOTAL</span><span>{fmtCurrency(order.grandTotal)}</span></div>
+          {Number(order.totalTax) > 0 && <div className="pos-receipt-incl center">Prices are inclusive of GST</div>}
+        </div>
+      ) : (
       <div className="pos-receipt-totals">
         <div className="row"><span>Subtotal</span><span>{fmtCurrency(order.subtotal)}</span></div>
         {order.totalDiscount > 0 && <div className="row disc"><span>Discount</span><span>-{fmtCurrency(order.totalDiscount)}</span></div>}
@@ -118,10 +148,13 @@ export function ReceiptPaper({ order, storeName, cashierName, footer, settings: 
         </> : order.totalTax > 0 && <div className="row"><span>Tax</span><span>{fmtCurrency(order.totalTax)}</span></div>}
         <div className="grand pos-receipt-grand"><span>TOTAL</span><span>{fmtCurrency(order.grandTotal)}</span></div>
       </div>
+      )}
       <hr className="pos-receipt-divider"/>
       <div className="pos-receipt-payment">
-        <div className="row"><span>Payment</span><span>{order.paymentMethod}</span></div>
-        {order.splitPayment && <div className="row disc"><span>Split</span><span>{order.splitPayment}</span></div>}
+        {paymentParts(order).length > 1 ? <>
+          <div className="row"><span>Payment</span><span>Split</span></div>
+          {paymentParts(order).map(([m, amt]) => <div key={m} className="row pos-receipt-part"><span>&nbsp;&nbsp;{m}</span><span>{fmtCurrency(amt)}</span></div>)}
+        </> : <div className="row"><span>Payment</span><span>{order.paymentMethod}</span></div>}
         <div className="row"><span>Paid</span><span>{fmtCurrency(order.amountPaid)}</span></div>
         {order.change > 0 && <div className="row"><span>Change</span><span>{fmtCurrency(order.change)}</span></div>}
       </div>
@@ -177,6 +210,7 @@ export function printReceipt(el: HTMLElement | null, title: string, paperWidth: 
     .rc-head{display:flex;justify-content:space-between;font-weight:bold;border-bottom:1px dashed #000;padding-bottom:2px;margin-bottom:3px}
     .rc-item{padding:2px 0}.rc-name{font-weight:bold;overflow-wrap:anywhere}
     .rc-line{display:flex;justify-content:space-between;gap:6px}.rc-amt{white-space:nowrap;font-weight:bold}
+    .pos-receipt-incl{margin-top:4px;font-size:.92em;font-style:italic}
   </style></head><body>${el.innerHTML}</body></html>`)
   doc.close()
   setTimeout(() => {

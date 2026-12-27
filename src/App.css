@@ -6419,8 +6419,9 @@ input.input-error:focus, select.input-error:focus, textarea.input-error:focus {
 }
 .pos-addcust-modal {
   background: #fff; border-radius: 14px; box-shadow: 0 20px 60px rgba(0,0,0,0.18);
-  width: 360px; max-width: 96vw; display: flex; flex-direction: column; overflow: hidden;
+  width: 380px; max-width: 96vw; display: flex; flex-direction: column; overflow: hidden;
 }
+.pos-addcust-modal > .pos-pay-modal-header { border-radius: 14px 14px 0 0; }
 .pos-addcust-header {
   display: flex; align-items: center; justify-content: space-between;
   padding: 1rem 1.2rem 0.75rem; border-bottom: 1px solid #f1f5f9;
@@ -6434,8 +6435,12 @@ input.input-error:focus, select.input-error:focus, textarea.input-error:focus {
   padding: 1rem 1.2rem;
 }
 .pos-addcust-label {
-  font-size: 0.75rem; font-weight: 600; color: #475569; margin-top: 0.25rem;
+  display: block; font-size: 0.75rem; font-weight: 600; color: #475569; margin-top: 0.25rem;
 }
+.pos-addcust-label:first-child { margin-top: 0; }
+.pos-addcust-body .phone-input { margin-top: 0; }
+.pos-addcust-body .phone-input .phone-prefix { border-width: 1.5px; border-radius: 8px 0 0 8px; padding: 0 0.65rem; font-size: 0.85rem; }
+.pos-addcust-body .field-error { margin: 0; }
 .pos-addcust-req { color: #ef4444; }
 .pos-addcust-input {
   padding: 0.5rem 0.75rem; border: 1.5px solid #e2e8f0; border-radius: 8px;
@@ -6914,6 +6919,9 @@ input.input-error:focus, select.input-error:focus, textarea.input-error:focus {
 .pos-hist-actions { display:flex; gap:0.25rem; align-items:center; white-space:nowrap; }
 .pos-hist-note { font-size:0.7rem; color:#94a3b8; margin-top:1px; }
 .pos-hist-split { font-size:0.7rem; color:#6366f1; margin-top:1px; }
+.pos-hist-pays { display: flex; flex-wrap: wrap; gap: 4px; }
+.pos-hist-pays .pos-pay-method-badge b { font-weight: 700; margin-left: 2px; }
+.pos-hist-items tfoot .pos-hist-paid td { font-size: 0.76rem; color: #475569; padding-top: 2px; padding-bottom: 2px; }
 
 /* Split payment panel */
 .pos-pay-method.split.active { background: #6366f1; border-color: #6366f1; color: #fff; display:flex; gap:2px; }
@@ -7143,6 +7151,7 @@ input.input-error:focus, select.input-error:focus, textarea.input-error:focus {
 .pos-receipt-payment .row { display:flex; justify-content:space-between; font-size:0.8rem; }
 .pos-receipt-payment .disc { color:#6366f1; }
 .pos-receipt-note { font-size:0.78rem; color:#64748b; font-style:italic; }
+.pos-receipt-incl { margin-top: 0.4em; font-size: 0.85em; font-style: italic; color: #475569; }
 .pos-receipt-footer { text-align:center; font-size:0.78rem; color:#94a3b8; }
 
 /* ── POS Cash Session Button ──────────────────────────────────────── */
@@ -12059,6 +12068,8 @@ button.coa-btn-edit:hover:not(:disabled) { background: #f1f5f9; border-color: #9
     width: 100% !important; max-width: 100% !important; min-width: 0 !important; max-height: 92dvh; overflow-y: auto;
     margin: 0; border-radius: 18px 18px 0 0; padding-bottom: env(safe-area-inset-bottom); animation: pos-sheet-up 0.2s ease-out; }
   .pos-shell .pos-pay-modal-header { border-radius: 18px 18px 0 0; }
+  .pos-shell .pos-addcust-footer > button { flex: 1; justify-content: center; min-height: 46px; }
+  .pos-shell .pos-addcust-input, .pos-shell .pos-addcust-body .phone-input > input { min-height: 46px; font-size: 16px; }
 
   /* Orders / sessions tables scroll sideways inside their box */
   .pos-shell .pos-history-table-wrap { overflow-x: auto; }
@@ -12669,3 +12680,9 @@ button.prod-bulk-all:hover { background: #fef2f2; border-color: #fca5a5; color: 
 /* Delete all — documents kept, with the reason (shared/BulkDeleteDocs.tsx) */
 .bulkdel-skipped { max-height: 260px; overflow-y: auto; margin: 0.4rem 0 0; padding-left: 1.1rem; font-size: 0.84rem; color: #475569; }
 .bulkdel-skipped li { margin-bottom: 0.25rem; }
+
+/* Record payment (shared/RecordPayment.tsx) */
+.rp-summary { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 0.8rem; padding: 0.6rem 0.8rem; border-radius: 8px; background: #f1f5f9; font-size: 0.9rem; }
+.rp-summary span { font-weight: 800; font-variant-numeric: tabular-nums; color: #0f172a; }
+.rp-hint { display: inline-flex; align-items: center; gap: 0.3rem; margin-top: 0.3rem; font-size: 0.74rem; font-weight: 400; color: #64748b; }
+.rp-loading { display: block; padding: 0.55rem 0; font-size: 0.8rem; font-weight: 400; color: #94a3b8; }

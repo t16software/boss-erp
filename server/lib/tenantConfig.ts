@@ -42,6 +42,7 @@ import { TEMPLATE_TYPES, cleanDocTemplate } from './docTemplateClean.js'
 import { createTenantUser, USER_EMAIL_RE } from './tenantUsers.js'
 import { seriesByKey, nextSeriesNo } from './numberSeries.js'
 import { todayStr } from './sales-rules.js'
+import { postOpeningStock } from './sales-effects.js'
 
 export const CONFIG_FORMAT = 'boss-erp-tenant-config'
 const MAX_ROWS = 5000
@@ -451,6 +452,7 @@ export async function importTenantConfig(tenantId: number, cfg: TenantConfig,
              VALUES ($1,$2,$3,'Opening Stock',$4,$5,$6,$7,$8,$9,$10,'Opening stock','From the imported config file')`,
             [tenantId, `OPEN-${id}-${code}`.slice(0, 40), todayStr(), id, code, p.name, p.unit ?? 'Nos', p.openingStock, cost, Math.round(p.openingStock * cost * 100) / 100])
           await c.query('UPDATE products SET stock_qty = stock_qty + $1 WHERE id = $2 AND tenant_id = $3', [p.openingStock, id, tenantId])
+          await postOpeningStock(c, tenantId, `OPEN-${id}-${code}`.slice(0, 40), todayStr(), '', p.openingStock * cost, `${code} ${p.name}`)
           summary.products.openingStock = (summary.products.openingStock ?? 0) + 1
         }
       }

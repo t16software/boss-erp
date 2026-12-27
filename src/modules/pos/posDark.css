@@ -80,6 +80,9 @@
 .pos-shell.pos-dark .pos-addcust-req { color: #f87171; }
 .pos-shell.pos-dark .pos-addcust-input { border: 1.5px solid #2a3549; border-radius: 8px; color: #e5e9f2; outline: none; background: #111a2b; }
 .pos-shell.pos-dark .pos-addcust-input:focus { border-color: var(--bp); background: #151e30; }
+.pos-shell.pos-dark .pos-addcust-body .phone-prefix { background: #1a2438; border-color: #2a3549; color: #b6bfce; }
+.pos-shell.pos-dark .pos-addcust-body .phone-input:focus-within .phone-prefix { border-color: var(--bp); }
+.pos-shell.pos-dark .pos-addcust-body .phone-input:has(> input.input-error) .phone-prefix { border-color: #ef4444; }
 .pos-shell.pos-dark .pos-addcust-footer { border-top: 1px solid #2a3549; }
 .pos-shell.pos-dark .pos-addcust-cancel { border-radius: 8px; border: 1.5px solid #2a3549; background: #151e30; color: #94a0b4; }
 .pos-shell.pos-dark .pos-addcust-cancel:hover { background: #1a2438; }
@@ -215,6 +218,7 @@
 .pos-shell.pos-dark .pos-hist-filter-btn.active { background: var(--bp); border-color: var(--bp); color: #fff; }
 .pos-shell.pos-dark .pos-hist-note { color: #7d899e; }
 .pos-shell.pos-dark .pos-hist-split { color: #a5b4fc; }
+.pos-shell.pos-dark .pos-hist-items tfoot .pos-hist-paid td { color: #b6bfce; }
 .pos-shell.pos-dark .pos-pay-method.split.active { background: #6366f1; border-color: #6366f1; color: #fff; }
 .pos-shell.pos-dark .pos-split-panel { border-bottom: 1px solid #2a3549; background: #111a2b; border-radius: 0; }
 .pos-shell.pos-dark .pos-split-row-header { color: #94a0b4; }

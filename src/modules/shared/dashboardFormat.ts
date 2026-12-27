@@ -16,4 +16,4 @@ export function pctChange(cur: number, prev: number): number | null {
   return ((cur - prev) / Math.abs(prev)) * 100
 }
 
-export const rupeeTooltip = (v: unknown) => [`₹${typeof v === 'number' ? v.toLocaleString('en-IN') : v}`, undefined] as [string, undefined]
+export const rupeeTooltip = (v: unknown) => [`₹${typeof v === 'number' ? fmt(v) : v}`, undefined] as [string, undefined]

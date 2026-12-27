@@ -57,7 +57,7 @@ export function QuickCustomerDialog({ name, tenantId, onClose, onCreated, kind =
       const base = vendor ? '/vendors' : '/customers'
       const { code } = await api.get<{ code: string }>(`${base}/next-code`)
       const body = vendor
-        ? { code, name: data.name, group: '', contact: '', email: data.email, phone: data.phone, address: data.address, gstNo: data.gstNo, stateCode: data.stateCode, paymentTerms: '30 days', status: 'Active', tenantId } satisfies Omit<Vendor, 'id'>
+        ? { code, name: data.name, group: '', contact: '', email: data.email, phone: data.phone, address: data.address, gstNo: data.gstNo, stateCode: data.stateCode, paymentTerms: '', status: 'Active', tenantId } satisfies Omit<Vendor, 'id'>
         : { ...data, code }
       const created = await api.post<Customer>(base, body)
       void logActivity({ tenantId, docType: kind, docId: created.id, docNo: created.code, action: 'created',

@@ -65,16 +65,22 @@ export const LIMIT_KEYS: LimitKey[] = ['users', 'branches', 'warehouses', 'produ
 const bool = (v: unknown, d: boolean) => typeof v === 'boolean' ? v : d
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 /** A policy from untrusted input: only known keys, sane values */
+/** What a policy may arrive as — every value unchecked until cleanPolicy has looked at it */
+type RawPolicy = {
+  pages?: Record<string, { off?: unknown; events?: unknown } | null>
+  flow?: { require?: unknown; approval?: { enabled?: unknown; pages?: unknown; above?: unknown } }
+  data?: { limits?: Record<string, unknown> } & Record<string, unknown>
+}
 export function cleanPolicy(raw: unknown): TenantPolicy {
-  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, any>
+  const r = (raw && typeof raw === 'object' ? raw : {}) as RawPolicy
   const pages: TenantPolicy['pages'] = {}
-  for (const [k, v] of Object.entries((r.pages ?? {}) as Record<string, any>)) {
+  for (const [k, v] of Object.entries(r.pages && typeof r.pages === 'object' ? r.pages : {})) {
     if (!/^[a-z][\w.]{1,60}$/i.test(k) || !v || typeof v !== 'object') continue
     const events = Array.isArray(v.events) ? [...new Set(v.events.filter((e: unknown) => typeof e === 'string' && /^[a-z]{2,20}$/.test(e as string)))] as string[] : []
     if (v.off === true || events.length) pages[k] = { ...(v.off === true ? { off: true } : {}), ...(events.length ? { events } : {}) }
   }
-  const f = (r.flow ?? {}) as Record<string, any>, a = (f.approval ?? {}) as Record<string, any>
-  const d = (r.data ?? {}) as Record<string, any>
+  const f = r.flow ?? {}, a = f.approval ?? {}
+  const d = r.data ?? {}
   const limits: TenantPolicy['data']['limits'] = {}
   for (const k of LIMIT_KEYS) {
     const n = d.limits?.[k]

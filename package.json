@@ -1,7 +1,7 @@
 {
   "name": "boss-erp",
   "private": true,
-  "version": "1.4.0",
+  "version": "1.5.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -18,8 +18,11 @@
     "migrate:rollback": "tsx server/migrate.ts --rollback",
     "tenants:split": "tsx server/split-tenants.ts",
     "seed:demo": "node --env-file=.env scripts/seed-demo.mjs",
+    "seed:demo:data": "node --env-file=.env scripts/seed-demo.mjs --into-existing",
     "seed:hr": "node scripts/seed-hr-demo.mjs",
     "seed:mfg": "node scripts/seed-mfg-demo.mjs",
+    "seed:pos": "node --env-file=.env scripts/seed-pos-demo.mjs",
+    "audit:books": "tsx scripts/books-audit.ts",
     "seed": "tsx server/seed.ts"
   },
   "dependencies": {

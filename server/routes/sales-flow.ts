@@ -23,7 +23,7 @@ import { assignDocNo } from '../lib/assignDocNo.js'
 import {
   postStockOut, reverseStockOut, hasStockOut, type StockLine,
   postInvoiceLedger, postInvoiceReceipt, reverseInvoiceReceipt,
-  postCreditNoteLedger, postCreditNoteRefund, reverseCreditNoteRefund,
+  postCreditNoteLedger, postCreditNoteRefund, reverseCreditNoteRefund, cashBankAccounts, moneyAccount, paymentDate,
   postSalesReturn, reverseSalesReturn, stockedProducts,
   assertWithinCreditLimit,
 } from '../lib/sales-effects.js'
@@ -536,7 +536,9 @@ async function prepareInvoice(client: PoolClient, tenantId: number, b: Record<st
  */
 async function applyInvoiceEffects(
   client: PoolClient, tenantId: number, sinvNo: string, prevStatus: string | null, newStatus: string,
-  v: { date: unknown; branchCode: unknown; grandTotal: unknown; totalTax: unknown; items: unknown; dvId: unknown; gstType?: unknown },
+  v: { date: unknown; branchCode: unknown; grandTotal: unknown; totalTax: unknown; items: unknown; dvId: unknown; gstType?: unknown; paidWith?: { method: string; amount: number }[]
+       /** Record payment: the cash / bank account it came into and the date */
+       paidAccount?: unknown; paidDate?: unknown },
 ) {
   const date = sqlDate(v.date)
   const branch = String(v.branchCode ?? '')
@@ -550,7 +552,12 @@ async function applyInvoiceEffects(
     if (!rowCount) await postInvoiceLedger(client, tenantId, sinvNo, date, branch, Number(v.grandTotal ?? 0), Number(v.totalTax ?? 0), lines, v.gstType)
     if (!v.dvId) await postStockOut(client, tenantId, sinvNo, date, branch, lines)
 
-    if (newStatus === 'Paid') await postInvoiceReceipt(client, tenantId, sinvNo, todayStr(), branch, Number(v.grandTotal ?? 0))
+    // Received on the date given (Record payment); else: Paid when created → the invoice's date, marked Paid later → today.
+    // Into the account chosen (cash / bank); a POS bill splits by how it was paid.
+    if (newStatus === 'Paid') {
+      const into = v.paidWith ? undefined : await moneyAccount(client, tenantId, v.paidAccount)
+      await postInvoiceReceipt(client, tenantId, sinvNo, paymentDate(v.paidDate, prevStatus === null ? date : todayStr(), date), branch, Number(v.grandTotal ?? 0), v.paidWith, into)
+    }
     else if (prevStatus === 'Paid') await reverseInvoiceReceipt(client, tenantId, sinvNo, todayStr(), branch)
   } else if (newStatus === 'Cancelled') {
     if (await isVoucherOpen(client, tenantId, voucherNo)) await reverseVoucher(client, tenantId, voucherNo, todayStr(), branch)
@@ -575,6 +582,13 @@ router.get('/invoices', async (req: Request, res: Response, next) => {
 const recurringMode = (v: unknown) => v === 'email' ? 'email' : 'draft'
 
 /** Every recurring schedule: customer, cycle, next date, end, how many made, the last one and any problem */
+/** GET /invoices/payment-accounts, /credit-notes/payment-accounts — the cash and bank accounts money can go through */
+const paymentAccounts = async (req: Request, res: Response, next: (e?: unknown) => void) => {
+  try { res.json(await cashBankAccounts(pool, req.user!.tenantId)) } catch (err) { next(err) }
+}
+router.get('/invoices/payment-accounts', paymentAccounts)
+router.get('/credit-notes/payment-accounts', paymentAccounts)
+
 router.get('/invoices/recurring', async (req: Request, res: Response, next) => {
   try {
     const t = req.user!.tenantId
@@ -661,7 +675,8 @@ export async function insertSalesInvoice(client: PoolClient, tenantId: number, b
     ],
   )
   const sinvId = rows[0].id as number
-  await applyInvoiceEffects(client, tenantId, sinvNo, null, status, row)
+  const paidWith = Array.isArray(b.paidWith) ? (b.paidWith as { method: string; amount: number }[]) : undefined
+  await applyInvoiceEffects(client, tenantId, sinvNo, null, status, { ...row, paidWith, paidAccount: b.paidAccount, paidDate: b.paidDate })
   if ((b.recurringFrequency ?? b.recurring_frequency ?? 'none') !== 'none') {
     await client.query('UPDATE sales_invoices SET recurring_mode = $2 WHERE id = $1', [sinvId, recurringMode(b.recurringMode)])
     await refreshRecurring(client, tenantId, sinvId)
@@ -773,7 +788,7 @@ router.put('/invoices/:id', async (req: Request, res: Response, next) => {
     await refreshRecurring(client, tenantId, sinvId)
 
     if (newStatus !== prevStatus || SINV_BOOKED.includes(newStatus)) {
-      await applyInvoiceEffects(client, tenantId, sinvNo, prevStatus, newStatus, v)
+      await applyInvoiceEffects(client, tenantId, sinvNo, prevStatus, newStatus, { ...v, paidAccount: b.paidAccount, paidDate: b.paidDate })
     }
 
     await client.query('COMMIT')
@@ -834,7 +849,9 @@ async function fetchCn(tenantId: number, id: number) {
  */
 async function applyCnEffects(
   client: PoolClient, tenantId: number, cnNo: string, prevStatus: string | null, newStatus: string,
-  row: { date: unknown; branchCode: unknown; amount: unknown; totalTax: unknown; gstType?: unknown; restock?: unknown; items?: unknown; sinvId?: unknown },
+  row: { date: unknown; branchCode: unknown; amount: unknown; totalTax: unknown; gstType?: unknown; restock?: unknown; items?: unknown; sinvId?: unknown
+         /** Record payment: the cash / bank account the refund was paid from and the date */
+         paidAccount?: unknown; paidDate?: unknown },
 ) {
   const grandTotal = Number(row.amount ?? 0)
   const totalTax   = Math.min(Number(row.totalTax ?? 0), grandTotal)
@@ -845,7 +862,7 @@ async function applyCnEffects(
       'SELECT 1 FROM ledger_entries WHERE tenant_id = $1 AND voucher_no = $2 LIMIT 1', [tenantId, voucherNo])
     if (!rowCount && grandTotal > 0) await postCreditNoteLedger(client, tenantId, cnNo, sqlDate(row.date), branch, grandTotal, totalTax, row.gstType)
     if (row.restock === true) await postSalesReturn(client, tenantId, cnNo, sqlDate(row.date), branch, stockLines(row.items), await saleRefs(client, tenantId, row.sinvId))
-    if (newStatus === 'Settled') await postCreditNoteRefund(client, tenantId, cnNo, todayStr(), branch, grandTotal)
+    if (newStatus === 'Settled') await postCreditNoteRefund(client, tenantId, cnNo, paymentDate(row.paidDate, todayStr(), sqlDate(row.date)), branch, grandTotal, await moneyAccount(client, tenantId, row.paidAccount))
     else if (prevStatus === 'Settled') await reverseCreditNoteRefund(client, tenantId, cnNo, todayStr(), branch)
   } else if (newStatus === 'Cancelled') {
     await reverseCreditNoteRefund(client, tenantId, cnNo, todayStr(), branch)
@@ -969,7 +986,7 @@ export async function insertCreditNote(client: PoolClient, tenantId: number, b: 
       ],
     )
     const cnId = rows[0].id as number
-    await applyCnEffects(client, tenantId, cnNo, null, status, row)
+    await applyCnEffects(client, tenantId, cnNo, null, status, { ...row, paidAccount: b.paidAccount, paidDate: b.paidDate })
   return { id: cnId, cnNo }
 }
 
@@ -1046,7 +1063,7 @@ router.put('/credit-notes/:id', async (req: Request, res: Response, next) => {
     )
 
     if (newStatus !== prevStatus || CN_BOOKED.includes(newStatus)) {
-      await applyCnEffects(client, tenantId, cnNo, prevStatus, newStatus, v)
+      await applyCnEffects(client, tenantId, cnNo, prevStatus, newStatus, { ...v, paidAccount: b.paidAccount, paidDate: b.paidDate })
     }
 
     await client.query('COMMIT')

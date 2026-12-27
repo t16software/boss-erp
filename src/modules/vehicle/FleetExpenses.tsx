@@ -6,10 +6,13 @@ import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import { Badge, INR, Modal, Pagination, Segmented, errMsg, fmtDate } from '../travel/travelUi'
 import { fromMax, clampFrom, clampTo, localToday } from '../../services/dates'
 import { usePageSize } from '../shared/tableUtils'
+import { PaymentAccountSelect } from '../shared/RecordPayment'
 
 type Expense = {
   id: number; vehicleId: number; regNo: string; tripId: number | null; date: string; category: string; amount: number; litres: number | null
   odometer: number | null; fullTank: boolean; vendor: string; notes: string; createdBy: string
+  /** The cash / bank account it was paid from (in the books as voucher FLX-<id>) */
+  paidFrom?: string | null
 }
 type Summary = { vehicleId: number; regNo: string; name: string; type: string; litres: number; fuelCost: number; otherCost: number; serviceCost: number; totalCost: number; km: number; kmpl: number | null; costPerKm: number | null }
 type Vehicle = { id: number; regNo: string; name: string; odometer: number; status: string }
@@ -17,7 +20,7 @@ type Vehicle = { id: number; regNo: string; name: string; odometer: number; stat
 const CATEGORIES = ['Fuel', 'Repair', 'Toll', 'Parking', 'Fine', 'Insurance', 'Other']
 const today = () => new Date().toISOString().slice(0, 10)
 const monthStart = () => `${today().slice(0, 8)}01`
-const blank = () => ({ vehicleId: '', date: today(), category: 'Fuel', amount: '', litres: '', fullTank: true, odometer: '', vendor: '', notes: '' })
+const blank = () => ({ vehicleId: '', date: today(), category: 'Fuel', amount: '', litres: '', fullTank: true, odometer: '', vendor: '', notes: '', paidFrom: '' })
 
 type Props = { vehicles: Vehicle[]; canWrite: boolean; onSuccess: (m: string) => void; onError: (m: string) => void; onVehiclesChanged: () => void }
 
@@ -118,7 +121,7 @@ export default function FleetExpenses({ vehicles, canWrite, onSuccess, onError, 
                 <td style={{ textAlign: 'right', fontWeight: 600 }}>{INR(r.amount)}</td>
                 {canWrite && (
                   <td className="coa-actions" style={{ justifyContent: 'center' }}>
-                    <button className="coa-btn-edit" title="Edit" onClick={() => { setEdit(r.id); setForm({ vehicleId: String(r.vehicleId), date: r.date.slice(0, 10), category: r.category, amount: String(r.amount), litres: r.litres != null ? String(r.litres) : '', fullTank: r.fullTank, odometer: r.odometer != null ? String(r.odometer) : '', vendor: r.vendor, notes: r.notes }) }}><Pencil size={13}/></button>
+                    <button className="coa-btn-edit" title="Edit" onClick={() => { setEdit(r.id); setForm({ vehicleId: String(r.vehicleId), date: r.date.slice(0, 10), category: r.category, amount: String(r.amount), litres: r.litres != null ? String(r.litres) : '', fullTank: r.fullTank, odometer: r.odometer != null ? String(r.odometer) : '', vendor: r.vendor, notes: r.notes, paidFrom: r.paidFrom ?? '' }) }}><Pencil size={13}/></button>
                     <button className="coa-btn-edit" style={{ color: '#dc2626' }} title="Delete" onClick={() => setDel(r)}><Trash2 size={13}/></button>
                   </td>
                 )}
@@ -166,6 +169,7 @@ export default function FleetExpenses({ vehicles, canWrite, onSuccess, onError, 
           </>)}
           <label>{form.category === 'Fuel' ? 'Fuel Station' : 'Paid To'}<input maxLength={120} value={form.vendor} onChange={e => setForm({ ...form, vendor: e.target.value })}/></label>
           <label>Notes<input maxLength={500} value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })}/></label>
+          <PaymentAccountSelect endpoint="/fleet/expenses" remember="fleet" value={form.paidFrom} onChange={code => setForm(f => (f ? { ...f, paidFrom: code } : f))}/>
         </div>
         {form.category === 'Fuel' && <p className="trv-help">Mileage (km/l) is worked out between two full-tank fills that have odometer readings.</p>}
       </Modal>

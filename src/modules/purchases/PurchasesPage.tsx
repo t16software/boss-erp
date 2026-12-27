@@ -23,6 +23,7 @@ import { snapOf } from '../../services/partySnapshot'
 import { BulkDeleteDocs } from '../shared/BulkDeleteDocs'
 import { useQuickProduct } from '../shared/QuickProduct'
 import { useQuickVendor } from '../shared/QuickCustomer'
+import { usePaymentPrompt, type PaymentChoice } from '../shared/RecordPayment'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -310,6 +311,9 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
   const [deletedVendors, setDeletedVendors] = useState<Vendor[]>([])
   useEffect(() => { if (tab.hasVendor) api.get<Vendor[]>('/vendors?deleted=true').then(setDeletedVendors).catch(() => {}) }, [tab.hasVendor])
   const anyVendor = (id: number | null | undefined) => vendors.find(v => v.id === id) ?? deletedVendors.find(v => v.id === id)
+  /** The vendor as they were on the document (history never changes), else the record — defined before the search
+   *  filter below uses it (a const used earlier in the render is not initialised yet) */
+  const docVendor = (d: PurchaseDoc) => snapOf(d).name || (anyVendor(d.vendorId)?.name ?? '')
   const activeVendors = useMemo(
     () => vendors.filter(v => v.tenantId === tenantId && v.status === 'Active'),
     [vendors, tenantId],
@@ -343,8 +347,6 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
   const totalPages = Math.max(1, Math.ceil(sorted.length / pageSize))
   const paged      = sorted.slice((page - 1) * pageSize, page * pageSize)
   const vendorName = (id: number) => anyVendor(id)?.name ?? '—'
-  /** The vendor as they were on the document (history never changes), else the record */
-  const docVendor = (d: PurchaseDoc) => snapOf(d).name || (anyVendor(d.vendorId)?.name ?? '')
 
   const statusCounts = useMemo(() => {
     const result: Record<string, number> = { total: filtered.length }
@@ -477,6 +479,11 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
       // Saved with its current status; it becomes Sent once the email goes
       if (choice === 'email') { status = before?.status ?? tab.defaultStatus; emailAfter = true }
     }
+    let paid: PaymentChoice | null = null
+    if (movesMoney(status) && before?.status !== status) {
+      paid = await askPayment(before?.docNo ?? `New ${tab.label.toLowerCase()}`, formTotals.grandTotal, form.date)
+      if (!paid) return
+    }
     setSaving(true)
     try {
       const payload = {
@@ -500,6 +507,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
         totalTax:   formTotals.totalTax,
         grandTotal: formTotals.grandTotal,
         tenantId,
+        ...(paid ?? {}),
       }
       if (editId !== null) {
         const orig = docs.find(d => d.id === editId)
@@ -568,9 +576,17 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
   /** Open the document with the Email form; it is marked Sent once the email goes */
   const emailThenMark = (d: PurchaseDoc) => { setMarkOnEmail(d); setPdfDoc(buildPdf(d)) }
 
+  /** Invoice Paid / debit note Settled: which cash or bank account the money went through, and when */
+  const payment = usePaymentPrompt()
+  const askPayment = (docNo: string, amount: number, docDate: string): Promise<PaymentChoice | null> => payment.ask(tab.key === 'invoice'
+    ? { endpoint: tab.endpoint, direction: 'out', title: 'Record payment to vendor', docNo, amount, docDate }
+    : { endpoint: tab.endpoint, direction: 'in', title: 'Record refund received', docNo, amount, docDate })
+  const movesMoney = (status: string) => (tab.key === 'invoice' && status === 'Paid') || (tab.key === 'debit-note' && status === 'Settled')
   const applyStatus = async (d: PurchaseDoc, status: string) => {
+    const p = movesMoney(status) && d.status !== status ? await askPayment(d.docNo, Number(d.grandTotal) || 0, d.date) : {}
+    if (!p) return
     try {
-      const updated = await api.put<PurchaseDoc>(`${tab.endpoint}/${d.id}`, { ...d, status })
+      const updated = await api.put<PurchaseDoc>(`${tab.endpoint}/${d.id}`, { ...d, status, ...p })
       void logActivity({ tenantId, docType: DOC_TYPE_MAP[tab.key], docId: d.id, docNo: d.docNo, action: 'status_changed', notes: `${d.status} → ${status}` })
       setDocs(prev => prev.map(x => x.id === d.id ? updated : x))
       onSuccess(`${d.docNo} status changed to "${status}"${newProductsNote(updated)}`)
@@ -1176,6 +1192,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
       )}
 
       {/* Activity Log Viewer */}
+      {payment.dialog}
       {logDoc && (
         <ActivityLogViewer
           docType={DOC_TYPE_MAP[tab.key]}

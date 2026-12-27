@@ -57,18 +57,29 @@ async function cashCodes(tenant: number): Promise<string[]> {
 // ── Trial balance ──────────────────────────────────────────────────────────────
 router.get('/trial-balance', async (req, res) => {
   const p = range(req)
+  // Income and expense accounts start every financial year (1 April) at nil: the profit or loss of earlier
+  // years opens in Retained Earnings instead — the trial balance still balances, and a year's P&L is that year's
+  const fyStart = `${Number(p.from.slice(5, 7)) >= 4 ? p.from.slice(0, 4) : Number(p.from.slice(0, 4)) - 1}-04-01`
   // Opening balances are organisation-wide: a branch's trial balance starts from its own postings only
   const { rows } = await pool.query(`
     SELECT a.code, a.name, a.type, a.account_group, a.normal_balance, a.parent_code, a.active,
            CASE WHEN $4 = '' THEN COALESCE(a.opening_balance, 0) * CASE WHEN a.normal_balance = 'Credit' THEN -1 ELSE 1 END ELSE 0 END ob,
-           COALESCE(SUM(e.debit - e.credit) FILTER (WHERE e.date < $2), 0) before,
+           COALESCE(SUM(e.debit - e.credit) FILTER (WHERE e.date < $2 AND (a.type NOT IN ('Income', 'Expense') OR e.date >= $5)), 0) before,
+           COALESCE(SUM(e.debit - e.credit) FILTER (WHERE e.date < $5 AND a.type IN ('Income', 'Expense')), 0) earlier_pl,
            COALESCE(SUM(e.debit) FILTER (WHERE e.date BETWEEN $2 AND $3), 0) dr,
            COALESCE(SUM(e.credit) FILTER (WHERE e.date BETWEEN $2 AND $3), 0) cr
       FROM coa_accounts a
       LEFT JOIN ledger_entries e ON e.tenant_id = a.tenant_id AND e.coa_code = a.code AND e.date <= $3 AND ${BR(4)}
      WHERE a.tenant_id = $1
      GROUP BY a.code, a.name, a.type, a.account_group, a.normal_balance, a.parent_code, a.active, a.opening_balance
-     ORDER BY a.code`, [p.tenant, p.from, p.to, p.branch])
+     ORDER BY a.code`, [p.tenant, p.from, p.to, p.branch, fyStart])
+  // Earlier years' profit (credit) / loss (debit) → the retained earnings account (else the first equity account)
+  const earlierPl = r2(rows.reduce((s, r) => s + num(r.earlier_pl), 0))
+  if (Math.abs(earlierPl) >= 0.005) {
+    const leafEquity = rows.filter(r => r.type === 'Equity' && !rows.some(c => c.parent_code === r.code))
+    const target = leafEquity.find(r => /retained|reserves? *& *surplus|profit *& *loss/i.test(String(r.name))) ?? leafEquity[0]
+    if (target) target.before = num(target.before) + earlierPl
+  }
   const accounts = rows.map(r => {
     const opening = r2(num(r.ob) + num(r.before))
     const debit = r2(num(r.dr)), credit = r2(num(r.cr))

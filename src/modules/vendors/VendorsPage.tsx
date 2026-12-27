@@ -36,7 +36,7 @@ function pageNums(cur: number, total: number): (number | '…')[] {
 type FormDraft = Omit<Vendor, 'id'>
 const EMPTY_FORM: FormDraft = {
   code: '', name: '', contact: '', email: '', phone: '',
-  address: '', gstNo: '', stateCode: '', paymentTerms: '30 days',
+  address: '', gstNo: '', stateCode: '', paymentTerms: '',
   status: 'Active', tenantId: 0, group: '',
 }
 
@@ -114,7 +114,7 @@ export default function VendorsPage({ vendors, groups, onUpdate, onGroupsUpdate,
   const openAdd = () => {
     const code = nextInSeries(vendors.map(v => v.code), 'V', 3)
     setEditId(null)
-    setForm({ ...EMPTY_FORM, tenantId, group: normalGroups[0]?.name ?? '', code })
+    setForm({ ...EMPTY_FORM, tenantId, code })   // Group and Payment terms start empty — chosen, never assumed
     fe.reset()
     setShowForm(true)
     api.get<{ code: string }>('/vendors/next-code').then(r => setForm(p => (p.code === code ? { ...p, code: r.code } : p))).catch(() => {})
@@ -462,14 +462,21 @@ export default function VendorsPage({ vendors, groups, onUpdate, onGroupsUpdate,
                   </select>}
             </label>
             <label className="coa-label">Group
-              <select className="coa-input" value={form.group} onChange={e => set('group', e.target.value)}>
-                <option value="">— No Group —</option>
+              <select className={`coa-input${form.group ? '' : ' is-placeholder'}`} value={form.group} onChange={e => {
+                const name = e.target.value
+                set('group', name)
+                // The group's default terms fill an empty Payment terms (and can still be changed)
+                const terms = normalGroups.find(g => g.name === name)?.paymentTerms
+                if (terms && !form.paymentTerms) set('paymentTerms', terms)
+              }}>
+                <option value="">— Select —</option>
                 {normalGroups.map(g => <option key={g.id} value={g.name}>{g.name}</option>)}
               </select>
             </label>
             <label className="coa-label">Payment Terms
-              <select className="coa-input" value={form.paymentTerms} onChange={e => set('paymentTerms', e.target.value)}>
-                {PAYMENT_TERMS.map(t => <option key={t}>{t}</option>)}
+              <select className={`coa-input${form.paymentTerms ? '' : ' is-placeholder'}`} value={form.paymentTerms} onChange={e => set('paymentTerms', e.target.value)}>
+                <option value="">— Select —</option>
+                {[...new Set([...PAYMENT_TERMS, ...(form.paymentTerms ? [form.paymentTerms] : [])])].map(t => <option key={t}>{t}</option>)}
               </select>
             </label>
             <label className="coa-label">Status
