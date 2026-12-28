@@ -20,6 +20,7 @@ import { defaultBranch, canPickBranch, multiBranch } from '../../services/branch
 import { InternalNotesField, InternalNotesView } from '../shared/InternalNotes'
 import SearchSelect from '../shared/SearchSelect'
 import { snapOf } from '../../services/partySnapshot'
+import { DeletedPartyMark } from '../shared/DeletedParty'
 import { BulkDeleteDocs } from '../shared/BulkDeleteDocs'
 import { useQuickProduct } from '../shared/QuickProduct'
 import { useQuickVendor } from '../shared/QuickCustomer'
@@ -311,6 +312,8 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
   const [deletedVendors, setDeletedVendors] = useState<Vendor[]>([])
   useEffect(() => { if (tab.hasVendor) api.get<Vendor[]>('/vendors?deleted=true').then(setDeletedVendors).catch(() => {}) }, [tab.hasVendor])
   const anyVendor = (id: number | null | undefined) => vendors.find(v => v.id === id) ?? deletedVendors.find(v => v.id === id)
+  /** The document's vendor has been deleted (it keeps their name) — marked after the name */
+  const vendorGone = (id: number | null | undefined) => !!id && !vendors.some(v => v.id === id) && deletedVendors.some(v => v.id === id)
   /** The vendor as they were on the document (history never changes), else the record — defined before the search
    *  filter below uses it (a const used earlier in the render is not initialised yet) */
   const docVendor = (d: PurchaseDoc) => snapOf(d).name || (anyVendor(d.vendorId)?.name ?? '')
@@ -884,8 +887,11 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
                         <span className="coa-code" style={{ fontSize: '0.72rem', textDecoration: isDeleted ? 'line-through' : undefined }}>{d.docNo}</span><BranchTag code={branchOf(d)}/>
                         {isDeleted && <span style={{ fontSize: '0.65rem', background: '#fef2f2', color: '#dc2626', borderRadius: 999, padding: '0 5px', fontWeight: 700, border: '1px solid #fca5a5' }}>Deleted</span>}
                       </div>
-                      <span style={{ fontSize: '0.82rem', fontWeight: 500, color: '#1e293b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 210 }}>
-                        {tab.hasVendor ? (docVendor(d) || '—') : (d.requester || '—')}
+                      <span style={{ display: 'flex', alignItems: 'center', minWidth: 0 }}>
+                        <span style={{ fontSize: '0.82rem', fontWeight: 500, color: '#1e293b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 210 }}>
+                          {tab.hasVendor ? (docVendor(d) || '—') : (d.requester || '—')}
+                        </span>
+                        {tab.hasVendor && vendorGone(d.vendorId) && <DeletedPartyMark kind="vendor"/>}
                       </span>
                     </div>
                   </td>
@@ -994,7 +1000,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
               {d.dueDate && <span><strong>Due:</strong> {new Date(d.dueDate).toLocaleDateString('en-IN')}</span>}
               {d.supplierInvNo && <span><strong>Supplier bill:</strong> {d.supplierInvNo}{d.supplierInvDate ? ` · ${new Date(d.supplierInvDate).toLocaleDateString('en-IN')}` : ''}</span>}
               {d.branchCode && <span className="branch-meta"><strong>Branch:</strong> <BranchTag code={d.branchCode} always/></span>}
-              {tab.hasVendor && d.vendorId && <span><strong>Vendor:</strong> {(docVendor(d) || '—')}</span>}
+              {tab.hasVendor && d.vendorId && <span><strong>Vendor:</strong> {(docVendor(d) || '—')}{vendorGone(d.vendorId) && <DeletedPartyMark kind="vendor"/>}</span>}
             </div>
             {(d.requester || d.department) && (
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', marginBottom: '0.75rem' }}>
@@ -1108,6 +1114,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
                 <button className="coa-btn-outline" style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }} onClick={closeDetail}><ArrowLeft size={14}/> Back</button>
                 <h4 style={{ margin: 0, fontSize: '0.95rem', color: 'var(--text-primary)', fontWeight: 700, flex: 1 }}>
                   {d.docNo}{tab.hasVendor ? ` — ${(docVendor(d) || '—')}` : (d.requester ? ` — ${d.requester}` : '')}
+                  {tab.hasVendor && vendorGone(d.vendorId) && <DeletedPartyMark kind="vendor"/>}
                 </h4>
                 <button style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#64748b', padding: '0.25rem' }} onClick={() => setDetailFull(false)}><Minimize2 size={14}/></button>
               </div>
@@ -1123,6 +1130,7 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
               <div className="coa-modal-header">
                 <h4 className="coa-form-title">
                   {d.docNo}{tab.hasVendor ? ` — ${(docVendor(d) || '—')}` : (d.requester ? ` — ${d.requester}` : '')}
+                  {tab.hasVendor && vendorGone(d.vendorId) && <DeletedPartyMark kind="vendor"/>}
                 </h4>
                 <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
                   <button className="coa-modal-close" title="Expand" onClick={() => setDetailFull(true)}><Maximize2 size={14}/></button>

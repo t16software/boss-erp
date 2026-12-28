@@ -24,6 +24,27 @@ export type Release = {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.6.0',
+    date: '2026-12-28',
+    title: 'Delivery challans and invoices take stock out once, and invoices show what is delivered',
+    added: [
+      'Invoices show their delivery: Delivered, Partly delivered or Not delivered (Sales → Invoice). Open an invoice to see each product’s delivered quantity and the challans that delivered it.',
+      'Create a delivery challan from an invoice (Sales → Invoice → Create delivery challan). It brings only what is not delivered yet, so an invoice can be delivered in parts on several challans.',
+      'One delivery challan can be billed on several invoices: “Create invoice” on a challan brings only what is not billed yet, and says so when the challan is fully billed.',
+      'Delivery challans show the invoice they deliver (For SINV-…) and the invoices raised from them (Invoiced · SINV-…).',
+      'A deleted customer or vendor is marked on their documents: the name stays as it was, with a small mark next to it — point at it or tap it to see that the customer or vendor has been deleted. In sales and purchase lists, document headers and the dashboard.',
+    ],
+    improved: [
+      'A sale’s goods leave stock once, whichever comes first — the delivery challan or the invoice. An invoice raised from a challan takes out only the products or quantities the challan did not deliver; a challan made against a booked invoice, only what the invoice did not take.',
+      'A delivery challan can be cancelled after an invoice was raised from it, and an invoice after its challans were delivered — stock stays right, the other document then carries the goods.',
+      'Security updates for sending email and making PDFs.',
+    ],
+    fixed: [
+      'An invoice made with “Create invoice” on a delivery challan took the goods out of stock a second time. Those invoices are now linked to their challan and the extra stock is back.',
+      'Marking a GST return filed, or saving the GST registration date, between midnight and 5:30 am said the date was in the future.',
+    ],
+  },
+  {
     version: '1.5.0',
     date: '2026-12-27',
     title: 'Accounts you can trust, payments by cash or bank, document verification and quick add everywhere',

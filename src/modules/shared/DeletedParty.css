@@ -1,0 +1,17 @@
+/* A deleted customer / vendor: a small mark after their name on documents (DeletedParty.tsx) */
+.party-deleted {
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  margin-left: 4px; padding: 1px; border: 0; border-radius: 4px; background: none;
+  color: #dc2626; line-height: 0; vertical-align: -1px; cursor: help;
+}
+.party-deleted:hover { background: #fef2f2; }
+.party-deleted:focus-visible { outline: 2px solid #93c5fd; outline-offset: 1px; }
+/* in the blue document headers */
+.coa-modal-header .party-deleted { color: inherit; opacity: 0.9; }
+.coa-modal-header .party-deleted:hover { background: rgba(255, 255, 255, 0.18); }
+
+.party-deleted-tip {
+  position: fixed; z-index: 2000; max-width: 260px; padding: 6px 9px; border-radius: 7px;
+  background: #1e293b; color: #f8fafc; font-size: 0.74rem; font-weight: 500; line-height: 1.4;
+  white-space: normal; box-shadow: 0 6px 18px rgba(15, 23, 42, 0.25); pointer-events: none;
+}

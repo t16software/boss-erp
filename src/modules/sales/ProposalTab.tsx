@@ -20,6 +20,7 @@ import { InternalNotesField, InternalNotesView } from '../shared/InternalNotes'
 import SearchSelect from '../shared/SearchSelect'
 import { useQuickCustomer } from '../shared/QuickCustomer'
 import { docPartyName, snapOf } from '../../services/partySnapshot'
+import { useDeletedParties, DeletedPartyMark } from '../shared/DeletedParty'
 import { BulkDeleteDocs } from '../shared/BulkDeleteDocs'
 import { useQuickProduct } from '../shared/QuickProduct'
 
@@ -82,6 +83,8 @@ type Props = {
 }
 
 export default function ProposalTab({ customers, branches, products, tenantId, canWrite, canBulkDelete = false, onError, onSuccess, onCreatePackingList, onCreateInvoice, onCountsChange }: Props) {
+  // Customers deleted since — their documents keep the name, marked as deleted
+  const goneCustomers = useDeletedParties('customer')
   // Business Control → Discounts: the Disc % field is hidden when discounts are off, and capped
   const discPolicy = useDiscountPolicy()
   const [proposals, setProposals]     = useState<SalesProposal[]>([])
@@ -426,7 +429,7 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
             const expired = new Date(p.validUntil) < new Date() && (p.status === 'Draft' || p.status === 'Sent')
             return (
               <SalesRow key={p.id} deleted={isDeleted} onOpen={() => setShowDetail(p)}>
-                <DocCell party={docPartyName('customer', p, customers, p.customerId, '-')} no={p.proposalNo} branch={branchOf(p)} deleted={isDeleted} sub={p.subject || 'No subject'}/>
+                <DocCell party={docPartyName('customer', p, customers, p.customerId, '-')} partyDeleted={goneCustomers.has(Number(p.customerId)) && 'customer'} no={p.proposalNo} branch={branchOf(p)} deleted={isDeleted} sub={p.subject || 'No subject'}/>
                 <DateCell date={p.date}/>
                 <DateCell date={p.validUntil} tone={expired ? 'danger' : undefined} note={expired ? 'Expired' : undefined}/>
                 <ItemsCell count={Array.isArray(p.items) ? p.items.length : 0}/>
@@ -582,7 +585,7 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
             <div style={{ position: 'fixed', inset: 0, zIndex: 1100, background: 'var(--bg)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', padding: '0.6rem 1.2rem', background: 'var(--surface)', borderBottom: '1px solid var(--border)', flexShrink: 0 }}>
                 <button className="coa-btn-outline" style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }} onClick={closeDetail}><ArrowLeft size={14}/> Back</button>
-                <h4 style={{ margin: 0, fontSize: '0.95rem', color: 'var(--text-primary)', fontWeight: 700, flex: 1 }}>{p.proposalNo} - {docPartyName('customer', p, customers, p.customerId, '-')}</h4>
+                <h4 style={{ margin: 0, fontSize: '0.95rem', color: 'var(--text-primary)', fontWeight: 700, flex: 1 }}>{p.proposalNo} - {docPartyName('customer', p, customers, p.customerId, '-')}{goneCustomers.has(Number(p.customerId)) && <DeletedPartyMark kind="customer"/>}</h4>
                 <button style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#64748b', padding: '0.25rem' }} title="Back to modal" onClick={() => setDetailFullPage(false)}><Minimize2 size={14}/></button>
               </div>
               <div style={{ flex: 1, overflowY: 'auto', padding: '1.2rem max(1.5rem, calc(50vw - 480px))' }}>{detailBody}</div>
@@ -595,7 +598,7 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
           <div className="coa-modal-overlay">
             <div className="coa-modal" style={{ width: 'min(740px,95vw)' }} onClick={e => e.stopPropagation()}>
               <div className="coa-modal-header">
-                <h4 className="coa-form-title">{p.proposalNo} - {docPartyName('customer', p, customers, p.customerId, '-')}</h4>
+                <h4 className="coa-form-title">{p.proposalNo} - {docPartyName('customer', p, customers, p.customerId, '-')}{goneCustomers.has(Number(p.customerId)) && <DeletedPartyMark kind="customer"/>}</h4>
                 <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
                   <button className="coa-modal-close" title="Expand" onClick={() => setDetailFullPage(true)}><Maximize2 size={14}/></button>
                   <button className="coa-modal-close" onClick={closeDetail}><X size={15}/></button>

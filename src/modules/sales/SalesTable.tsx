@@ -6,6 +6,7 @@
 import type { ReactNode } from 'react'
 import BranchTag from '../shared/BranchTag'
 import { ChevronDown } from 'lucide-react'
+import { DeletedPartyMark, type PartyKind } from '../shared/DeletedParty'
 
 export const fmtDate = (d: string | null | undefined) =>
   d ? new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'
@@ -48,10 +49,12 @@ export function SalesRow({ deleted, highlighted, onOpen, children }: {
 }
 
 /** "No. · Customer" cell: document number (+ tags), customer below, optional third line */
-export function DocCell({ no, party, sub, tags, deleted, branch }: {
+export function DocCell({ no, party, sub, tags, deleted, branch, partyDeleted }: {
   no: string; party: string; sub?: ReactNode; tags?: ReactNode; deleted?: boolean
   /** The document's branch — shown to users who see every branch */
   branch?: string | null
+  /** The party has been deleted (the document keeps its name): marked after the name */
+  partyDeleted?: PartyKind | false | null
 }) {
   return (
     <td className="sl-c-doc">
@@ -61,7 +64,9 @@ export function DocCell({ no, party, sub, tags, deleted, branch }: {
         {deleted && <span className="sl-tag sl-tag--danger">Deleted</span>}
         {tags}
       </div>
-      <div className="sl-party" title={party}>{party}</div>
+      {partyDeleted
+        ? <div className="sl-party-line"><span className="sl-party" title={party}>{party}</span><DeletedPartyMark kind={partyDeleted}/></div>
+        : <div className="sl-party" title={party}>{party}</div>}
       {sub && <div className="sl-sub">{sub}</div>}
     </td>
   )

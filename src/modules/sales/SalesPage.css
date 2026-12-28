@@ -46,6 +46,9 @@
   margin-top: 0.15rem; font-size: 0.82rem; font-weight: 500; color: #1e293b;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px;
 }
+/* a deleted party: the name, then its mark — the name shortens, the mark stays */
+.sl-party-line { display: flex; align-items: center; margin-top: 0.15rem; max-width: 262px; }
+.sl-party-line .sl-party { margin-top: 0; min-width: 0; }
 .sl-sub {
   margin-top: 1px; font-size: 0.72rem; color: #94a3b8;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px;
@@ -102,6 +105,22 @@
   color: #475569; font-size: 0.78rem; font-weight: 600;
 }
 .sl .sl-totals .sl-c-amount { color: #1e293b; font-size: 0.83rem; font-weight: 700; }
+
+/* A document of a sale made from / against another (challan ↔ invoice): what that means for stock */
+.sl-link-note {
+  display: flex; align-items: flex-start; gap: 0.5rem; margin-bottom: 0.75rem; padding: 0.5rem 0.75rem;
+  border-radius: 7px; background: #eff6ff; border: 1px solid #bfdbfe; color: #1e3a8a; font-size: 0.78rem; line-height: 1.45;
+}
+.sl-link-note svg { flex-shrink: 0; margin-top: 2px; }
+
+/* An invoice's delivery: per product, delivered of billed */
+.sl-delivery {
+  margin-bottom: 0.75rem; padding: 0.5rem 0.75rem; border-radius: 6px; background: #f8fafc;
+  border-left: 3px solid #e2e8f0; font-size: 0.78rem; color: #475569;
+}
+.sl-delivery-head { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.3rem; color: #1e293b; }
+.sl-delivery-line { display: flex; justify-content: space-between; gap: 0.75rem; padding: 0.1rem 0; }
+.sl-delivery-line span:last-child { white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 /* -- Lifecycle cue used inside the tabs -- */
 .sl-locked-note {

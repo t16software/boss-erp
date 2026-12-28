@@ -8,7 +8,7 @@
  *   SMTP_PASS
  *   SMTP_FROM     (default: noreply@freerp.app)
  */
-import nodemailer from 'nodemailer'
+import nodemailer, { type Transporter } from 'nodemailer'
 
 function createTransporter() {
   const host = process.env.SMTP_HOST
@@ -31,7 +31,7 @@ function createTransporter() {
 const FROM = process.env.SMTP_FROM ?? 'BOSS Cloud <noreply@freerp.app>'
 
 /** The platform's own SMTP (.env SMTP_*) for system notifications, or null when it isn't set */
-export function platformMailer(): { transport: nodemailer.Transporter; from: string } | null {
+export function platformMailer(): { transport: Transporter; from: string } | null {
   const transport = createTransporter()
   return transport ? { transport, from: FROM } : null
 }

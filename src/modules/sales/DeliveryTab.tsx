@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect } from 'react'
-import { Plus, Search, Pencil, Trash2, ChevronLeft, ChevronRight, X, Receipt, Maximize2, Minimize2, ArrowLeft, Printer, Clock, CalendarDays, RotateCcw } from 'lucide-react'
+import { Plus, Search, Pencil, Trash2, ChevronLeft, ChevronRight, X, Receipt, Maximize2, Minimize2, ArrowLeft, Printer, Clock, CalendarDays, RotateCcw, Truck } from 'lucide-react'
 import { statusOptions, formStatusOptions, isLocked, canDelete, lockedReason } from './salesFlow'
 import { SalesTable, SalesRow, DocCell, DateCell, TextCell, ItemsCell, NumCell, StatusCell, ActionsCell, RowAction, EmptyRow } from './SalesTable'
 import { branchOf } from '../shared/BranchTag'
@@ -19,6 +19,7 @@ import { InternalNotesField, InternalNotesView } from '../shared/InternalNotes'
 import SearchSelect from '../shared/SearchSelect'
 import { useQuickCustomer } from '../shared/QuickCustomer'
 import { docPartyName, snapOf } from '../../services/partySnapshot'
+import { useDeletedParties, DeletedPartyMark } from '../shared/DeletedParty'
 import { BulkDeleteDocs } from '../shared/BulkDeleteDocs'
 import { useQuickProduct } from '../shared/QuickProduct'
 
@@ -39,6 +40,11 @@ export type DVDoc = {
   date: string
   customerId: number
   plId: number | null
+  /** The invoice it delivers (made against it) */
+  sinvId?: number | null
+  sinvNo?: string | null
+  /** Invoices raised from it */
+  billedOn?: string[]
   branchCode: string
   deliveryAddress: string
   notes: string
@@ -55,6 +61,9 @@ export type DVSeed = {
   customerId: number
   plRef: string
   plId?: number
+  /** Made against an invoice: what it has not delivered yet */
+  sinvId?: number
+  sinvNo?: string
   branchCode: string
   deliveryAddress: string
   notes: string
@@ -70,6 +79,9 @@ type FormDraft = {
   customerId: number
   plRef: string
   plId: number | null
+  /** Against an invoice: the sale's goods leave stock once (what the invoice took doesn't leave again) */
+  sinvId: number | null
+  sinvNo?: string
   date: string
   branchCode: string
   deliveryAddress: string
@@ -80,7 +92,7 @@ type FormDraft = {
 }
 
 const EMPTY_FORM: FormDraft = {
-  customerId: 0, plRef: '', plId: null, date: today(), branchCode: '',
+  customerId: 0, plRef: '', plId: null, sinvId: null, date: today(), branchCode: '',
   deliveryAddress: '', status: 'Draft', items: [], notes: '', internalNotes: '',
 }
 
@@ -108,6 +120,8 @@ type Props = {
 }
 
 export default function DeliveryTab({ customers, branches, products, tenantId, canWrite, canBulkDelete = false, onError, onSuccess, onCreateInvoice, seed, onSeedConsumed, onCountsChange }: Props) {
+  // Customers deleted since — their documents keep the name, marked as deleted
+  const goneCustomers = useDeletedParties('customer')
   const [docs, setDocs]               = useState<DVDoc[]>([])
   const [loading, setLoading]         = useState(false)
   const [saving, setSaving]           = useState(false)
@@ -144,7 +158,7 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
   useEffect(() => { loadDocs(showDeleted) }, [showDeleted])
   useEffect(() => { setPage(1) }, [search, statusFilter, customerFilter, dateFrom, dateTo, sort, pageSize])
 
-  // Auto-open form with pre-filled data when seed arrives from Packing List dispatch
+  // Auto-open form with pre-filled data when seed arrives from Packing List dispatch or an invoice
   useEffect(() => {
     if (!seed) return
     const cust = customers.find(c => c.id === seed.customerId)
@@ -156,6 +170,8 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
       customerId:      seed.customerId,
       plRef:           seed.plRef,
       plId:            seed.plId ?? null,
+      sinvId:          seed.sinvId ?? null,
+      sinvNo:          seed.sinvNo,
       branchCode:      seed.branchCode || defaultBranch(branches),
       deliveryAddress: seed.deliveryAddress || (cust as unknown as { address?: string })?.address || '',
       date:            today(),
@@ -214,6 +230,8 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
       customerId:      d.customerId,
       plRef:           d.plId ? String(d.plId) : '',
       plId:            d.plId ?? null,
+      sinvId:          d.sinvId ?? null,
+      sinvNo:          d.sinvNo ?? undefined,
       date:            d.date,
       branchCode:      d.branchCode,
       deliveryAddress: d.deliveryAddress,
@@ -254,6 +272,7 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
     const payload = {
       customerId:      form.customerId,
       plId:            form.plId ?? null,
+      sinvId:          form.sinvId ?? null,
       date:            form.date,
       branchCode:      form.branchCode,
       deliveryAddress: form.deliveryAddress,
@@ -422,7 +441,12 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
             const totalQty = items.reduce((s, i) => s + (Number(i.qty) || 0), 0)
             return (
               <SalesRow key={d.id} deleted={isDeleted} onOpen={() => setShowDetail(d)}>
-                <DocCell party={docPartyName('customer', d, customers, d.customerId, '—')} no={d.dvNo} branch={branchOf(d)} deleted={isDeleted} sub={d.notes || undefined}/>
+                <DocCell party={docPartyName('customer', d, customers, d.customerId, '—')} partyDeleted={goneCustomers.has(Number(d.customerId)) && 'customer'} no={d.dvNo} branch={branchOf(d)} deleted={isDeleted} sub={d.notes || undefined}
+                  tags={<>
+                    {d.sinvNo && <span className="sl-tag" title="Delivers this invoice">For {d.sinvNo}</span>}
+                    {d.billedOn && d.billedOn.length > 0 && <span className="sl-tag sl-tag--success" title={`Invoiced on ${d.billedOn.join(', ')}`}>Invoiced{d.billedOn.length > 1 ? ` ×${d.billedOn.length}` : ` · ${d.billedOn[0]}`}</span>}
+                  </>}
+                />
                 <DateCell date={d.date}/>
                 <TextCell text={d.deliveryAddress}/>
                 <ItemsCell count={items.length}/>
@@ -487,6 +511,8 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
               <span><strong>Date:</strong> {new Date(d.date).toLocaleDateString('en-IN')}</span>
               {d.branchCode && <span className="branch-meta"><strong>Branch:</strong> <BranchTag code={d.branchCode} always/></span>}
               {d.updatedBy && <span style={{ color: '#94a3b8' }}>Updated by: {d.updatedBy}</span>}
+              {d.sinvNo && <span><strong>Against invoice:</strong> {d.sinvNo}</span>}
+              {d.billedOn && d.billedOn.length > 0 && <span><strong>Invoiced on:</strong> {d.billedOn.join(', ')}</span>}
             </div>
             {d.deliveryAddress && (
               <div style={{ marginBottom: '0.75rem', fontSize: '0.82rem', color: '#475569', background: '#f8fafc', borderRadius: 6, padding: '0.5rem 0.75rem', borderLeft: '3px solid #e2e8f0' }}>
@@ -549,7 +575,7 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
             <div style={{ position: 'fixed', inset: 0, zIndex: 1100, background: 'var(--bg)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', padding: '0.6rem 1.2rem', background: 'var(--surface)', borderBottom: '1px solid var(--border)', flexShrink: 0 }}>
                 <button className="coa-btn-outline" style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }} onClick={closeDetail}><ArrowLeft size={14}/> Back</button>
-                <h4 style={{ margin: 0, fontSize: '0.95rem', color: 'var(--text-primary)', fontWeight: 700, flex: 1 }}>{d.dvNo} — {docPartyName('customer', d, customers, d.customerId, '—')}</h4>
+                <h4 style={{ margin: 0, fontSize: '0.95rem', color: 'var(--text-primary)', fontWeight: 700, flex: 1 }}>{d.dvNo} — {docPartyName('customer', d, customers, d.customerId, '—')}{goneCustomers.has(Number(d.customerId)) && <DeletedPartyMark kind="customer"/>}</h4>
                 <button style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#64748b', padding: '0.25rem' }} title="Back to modal" onClick={() => setDetailFullPage(false)}><Minimize2 size={14}/></button>
               </div>
               <div style={{ flex: 1, overflowY: 'auto', padding: '1.2rem max(1.5rem, calc(50vw - 480px))' }}>{detailBody}</div>
@@ -562,7 +588,7 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
           <div className="coa-modal-overlay">
             <div className="coa-modal" style={{ width: 'min(720px,95vw)' }} onClick={e => e.stopPropagation()}>
               <div className="coa-modal-header">
-                <h4 className="coa-form-title">{d.dvNo} — {docPartyName('customer', d, customers, d.customerId, '—')}</h4>
+                <h4 className="coa-form-title">{d.dvNo} — {docPartyName('customer', d, customers, d.customerId, '—')}{goneCustomers.has(Number(d.customerId)) && <DeletedPartyMark kind="customer"/>}</h4>
                 <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
                   <button className="coa-modal-close" title="Expand" onClick={() => setDetailFullPage(true)}><Maximize2 size={14}/></button>
                   <button className="coa-modal-close" onClick={closeDetail}><X size={15}/></button>
@@ -594,6 +620,15 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
         const formBody = (
           <div className="coa-modal-body">
             {/* Header fields */}
+            {form.sinvId && (
+              <div className="sl-link-note">
+                <Truck size={14}/>
+                <span>
+                  Against invoice <strong>{form.sinvNo ?? `#${form.sinvId}`}</strong> — the sale's goods leave stock once:
+                  what the invoice already took out won't leave again with this challan, only extra products or quantities will.
+                </span>
+              </div>
+            )}
             <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
               <label style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
                 <span>Customer <span className="req">*</span></span>

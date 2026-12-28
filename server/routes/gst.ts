@@ -22,7 +22,7 @@
 import { Router, type Request } from 'express'
 import pool, { masterPool } from '../db.js'
 import { authenticate, requireRole } from '../middleware/auth.js'
-import { RuleError } from '../lib/sales-rules.js'
+import { RuleError, todayStr } from '../lib/sales-rules.js'
 import {
   loadBooks, buildGstr1, gstr1Json, buildGstr3b, creditLedger, runChecks, dueDates, returnPeriodOf, periodStart, monthsBetween,
   gstinStatus, normGstin, stateOfGstin, STATES, r2, type Books, type Doc, type Tri,
@@ -37,7 +37,8 @@ const finance = requireRole('Super Admin', 'Admin', 'Finance Manager')
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 const PERIOD = /^\d{4}-(0[1-9]|1[0-2])$/
-const today = () => new Date().toISOString().slice(0, 10)
+/** The business's date (server local time, IST — Dockerfile.backend), not UTC: just after midnight UTC is still yesterday */
+const today = todayStr
 const lastDay = (month: string) => { const [y, m] = month.split('-').map(Number); return `${month}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}` }
 /** The period asked for: from / to (YYYY-MM-DD) — this month by default */
 function range(req: Request) {

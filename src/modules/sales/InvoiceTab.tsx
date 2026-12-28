@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect } from 'react'
 import {
   Plus, Search, Pencil, Trash2, ChevronLeft, ChevronRight,
-  X, FileMinus, Maximize2, Minimize2, ArrowLeft, Printer, Clock, CalendarDays, RotateCcw } from 'lucide-react'
+  X, FileMinus, Maximize2, Minimize2, ArrowLeft, Printer, Clock, CalendarDays, RotateCcw, Truck } from 'lucide-react'
 import { statusOptions, formStatusOptions, isLocked, canDelete, lockedReason, isPastDue } from './salesFlow'
 import type { InvoiceDefaults } from '../settings/InvoiceDefaultsTab'
 import { SalesTable, SalesRow, DocCell, DateCell, ItemsCell, AmountCell, StatusCell, ActionsCell, RowAction, EmptyRow, TotalsRow, fmtMoney } from './SalesTable'
@@ -24,6 +24,7 @@ import RecurringInvoices from './RecurringInvoices'
 import SearchSelect from '../shared/SearchSelect'
 import { useQuickCustomer } from '../shared/QuickCustomer'
 import { docPartyName, snapOf } from '../../services/partySnapshot'
+import { useDeletedParties, DeletedPartyMark } from '../shared/DeletedParty'
 import { BulkDeleteDocs } from '../shared/BulkDeleteDocs'
 import { useQuickProduct } from '../shared/QuickProduct'
 import { usePaymentPrompt } from '../shared/RecordPayment'
@@ -61,6 +62,10 @@ export type InvoiceDoc = {
   notes: string
   internalNotes?: string
   dvId: number | null
+  /** The delivery challan it was raised from */
+  dvNo?: string | null
+  /** What delivery challans have delivered against it (invoices of goods) */
+  delivery?: InvoiceDelivery | null
   updatedBy: string
   tenantId: number
   billTo: string
@@ -76,10 +81,27 @@ export type InvoiceDoc = {
   taxMode?: 'exclusive' | 'inclusive' | 'exempt'
 }
 
+/** Delivered against an invoice, per product — by the challan it was raised from or challans made against it */
+export type InvoiceDelivery = {
+  status: 'Delivered' | 'Partly delivered' | 'Not delivered'
+  lines: { productId: number; name: string; billed: number; delivered: number }[]
+  challans: string[]
+  /** Part of a sale with delivery challans (raised from one, or challans made against it) */
+  linked: boolean
+}
+const qtyStr = (n: number) => (Number(n) || 0).toLocaleString('en-IN', { maximumFractionDigits: 3 })
+const DELIVERY_TAG = { Delivered: 'sl-tag sl-tag--success', 'Partly delivered': 'sl-tag sl-tag--warning', 'Not delivered': 'sl-tag' } as const
+const deliveryTip = (dl: InvoiceDelivery) => [
+  ...dl.lines.map(l => `${l.name}: ${qtyStr(l.delivered)} of ${qtyStr(l.billed)} delivered`),
+  dl.challans.length ? `Delivered on ${dl.challans.join(', ')}` : 'Nothing delivered yet',
+].join('\n')
+
 export type InvoiceSeed = {
   partyId: number
   fromRef: string
   dvId?: number
+  /** Invoices that already bill part of that delivery — this one has what is left */
+  billedOn?: string[]
   branchCode?: string
   items: InvItem[]
   taxMode?: 'exclusive' | 'inclusive' | 'exempt'
@@ -138,6 +160,10 @@ type FormDraft = {
   /** What the next invoices do: saved as a draft to check, or posted and emailed to the customer */
   recurringMode: 'draft' | 'email'
   items: InvItem[]
+  /** Raised from a delivery challan: its goods already left stock — only what is beyond it leaves with the invoice */
+  dvId: number | null
+  dvNo?: string
+  billedOn?: string[]
 }
 
 const EMPTY_FORM: FormDraft = {
@@ -146,7 +172,7 @@ const EMPTY_FORM: FormDraft = {
   billTo: '', shipTo: '', taxMode: 'exclusive',
   gstType: 'cgst_sgst',
   recurringFrequency: 'none', recurringEndDate: '', recurringMode: 'draft',
-  items: [],
+  items: [], dvId: null,
 }
 
 type Props = {
@@ -161,13 +187,17 @@ type Props = {
   onError:   (msg: string) => void
   onSuccess: (msg: string) => void
   onCreateCreditNote?: (inv: InvoiceDoc) => void
+  /** Delivery challan for what is not delivered yet */
+  onCreateDelivery?: (inv: InvoiceDoc) => void
   seed?: InvoiceSeed | null
   onSeedConsumed?: () => void
   onCountsChange?: (counts: Record<string, number>) => void
   highlightId?: number | null
 }
 
-export default function InvoiceTab({ customers, branches, products, tenantId, canWrite, canBulkDelete = false, gstEnabled = true, onError, onSuccess, onCreateCreditNote, seed, onSeedConsumed, onCountsChange, highlightId: highlightIdProp }: Props) {
+export default function InvoiceTab({ customers, branches, products, tenantId, canWrite, canBulkDelete = false, gstEnabled = true, onError, onSuccess, onCreateCreditNote, onCreateDelivery, seed, onSeedConsumed, onCountsChange, highlightId: highlightIdProp }: Props) {
+  // Customers deleted since — their documents keep the name, marked as deleted
+  const goneCustomers = useDeletedParties('customer')
   // Business Control → Discounts: the Disc % field is hidden when discounts are off, and capped
   const discPolicy = useDiscountPolicy()
   const [docs, setDocs]                 = useState<InvoiceDoc[]>([])
@@ -261,6 +291,9 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
       billTo:     seed.billTo || addr,
       shipTo:     seed.shipTo || addr,
       items:      seed.items,
+      dvId:       seed.dvId ?? null,
+      dvNo:       seed.dvId ? seed.fromRef : undefined,
+      billedOn:   seed.billedOn,
     })
     setFullPage(false)
     setShowForm(true)
@@ -343,6 +376,8 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
       recurringEndDate:   d.recurringEndDate ?? '',
       recurringMode:      d.recurringMode === 'email' ? 'email' : 'draft',
       items:      Array.isArray(d.items) ? d.items.map(i => ({ ...i })) : [],
+      dvId:       d.dvId ?? null,
+      dvNo:       d.dvNo ?? undefined,
     })
     setFullPage(false); setShowForm(true)
   }
@@ -429,6 +464,8 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
       recurringFrequency: form.recurringFrequency,
       recurringEndDate:   form.recurringFrequency !== 'none' ? (form.recurringEndDate || null) : null,
       recurringMode:      form.recurringMode,
+      // Raised from a delivery challan — the server keeps the sale's goods out of stock once
+      dvId:               form.dvId,
     }
     // Saved as Paid: which account the money came into, and when (Record payment)
     const wasPaid = editId !== null && docs.find(d => d.id === editId)?.status === 'Paid'
@@ -611,13 +648,14 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
             const pastDue = isPastDue(d.status, d.dueDate)
             return (
               <SalesRow key={d.id} deleted={isDeleted} highlighted={d.id === highlightId} onOpen={() => setShowDetail(d)}>
-                <DocCell party={d.partyId ? docPartyName('customer', d, customers, d.partyId, 'Walk-in Customer') : 'Walk-in customer'}
+                <DocCell party={d.partyId ? docPartyName('customer', d, customers, d.partyId, 'Walk-in Customer') : 'Walk-in customer'} partyDeleted={goneCustomers.has(Number(d.partyId)) && 'customer'}
                   no={d.docNo}
                   branch={branchOf(d)}
                   deleted={isDeleted}
                   tags={<>
                     {d.posOrderId && <span className="sl-tag sl-tag--warning">POS</span>}
-                    {d.dvId && <span className="sl-tag sl-tag--success">From delivery</span>}
+                    {d.dvId && <span className="sl-tag" title="Raised from this delivery challan">From {d.dvNo ?? 'delivery'}</span>}
+                    {d.delivery?.linked && <span className={DELIVERY_TAG[d.delivery.status]} title={deliveryTip(d.delivery)}>{d.delivery.status}</span>}
                     {d.recurringFrequency && d.recurringFrequency !== 'none' && <span className="sl-tag sl-tag--info">↻ {d.recurringFrequency}</span>}
                     {d.recurringParentId && <span className="sl-tag sl-tag--info" title="Made automatically from a recurring invoice">↻ auto</span>}
                   </>}
@@ -644,6 +682,7 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
                     ) : (
                       <>
                         {d.status !== 'Cancelled' && d.status !== 'Draft' && onCreateCreditNote && <RowAction icon={<FileMinus size={13}/>} label="Create credit note" tone="accent" onClick={() => onCreateCreditNote(d)}/>}
+                        {onCreateDelivery && d.delivery && d.delivery.status !== 'Delivered' && <RowAction icon={<Truck size={13}/>} label="Create delivery challan" tone="accent" onClick={() => onCreateDelivery(d)}/>}
                         {!isLocked('invoice', d.status) && <RowAction icon={<Pencil size={13}/>} label="Edit" tone="primary" onClick={() => openEdit(d)}/>}
                         <RowAction icon={<Clock size={13}/>} label="Activity log" tone="log" onClick={() => setLogDoc(d)}/>
                         {canDelete('invoice', d.status) && <RowAction icon={<Trash2 size={13}/>} label="Delete" tone="danger" onClick={() => setConfirmDelete(d)}/>}
@@ -717,6 +756,21 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
                 )}
               </div>
             )}
+            {d.delivery?.linked && (
+              <div className="sl-delivery">
+                <div className="sl-delivery-head">
+                  <strong>Delivery</strong>
+                  <span className={DELIVERY_TAG[d.delivery.status]}>{d.delivery.status}</span>
+                  {d.delivery.challans.length > 0 && <span>by {d.delivery.challans.join(', ')}</span>}
+                </div>
+                {d.delivery.lines.map(l => (
+                  <div key={l.productId} className="sl-delivery-line">
+                    <span>{l.name}</span>
+                    <span>{qtyStr(l.delivered)} of {qtyStr(l.billed)} delivered</span>
+                  </div>
+                ))}
+              </div>
+            )}
             {Array.isArray(d.items) && d.items.length > 0 && (
               <div className="coa-table-wrap" style={{ marginBottom: '0.75rem' }}>
                 <table className="coa-table">
@@ -777,6 +831,12 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
                 <FileMinus size={13} style={{ verticalAlign: 'middle', marginRight: 4 }}/>Create Credit Note
               </button>
             )}
+            {canWrite && onCreateDelivery && !d.deletedAt && d.delivery && d.delivery.status !== 'Delivered' && (
+              <button className="coa-btn-outline" style={{ color: '#0891b2', borderColor: '#0891b2' }}
+                onClick={() => { onCreateDelivery(d); closeDetail() }}>
+                <Truck size={13} style={{ verticalAlign: 'middle', marginRight: 4 }}/>Create Delivery Challan
+              </button>
+            )}
             {canWrite && !d.deletedAt && canDelete('invoice', d.status) && <button className="coa-btn-danger" onClick={() => { setConfirmDelete(d); closeDetail() }}><Trash2 size={13} style={{ verticalAlign: 'middle', marginRight: 4 }}/>Delete</button>}
             {canWrite && !isLocked('invoice', d.status) && <button className="coa-btn-primary" onClick={() => { openEdit(d); closeDetail() }}>Edit</button>}
             {canWrite && isLocked('invoice', d.status) && <span className="sl-locked-note" title={lockedReason('invoice', d.status)}>Locked · {d.status}</span>}
@@ -788,7 +848,7 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
             <div style={{ position: 'fixed', inset: 0, zIndex: 1100, background: 'var(--bg)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', padding: '0.6rem 1.2rem', background: 'var(--surface)', borderBottom: '1px solid var(--border)', flexShrink: 0 }}>
                 <button className="coa-btn-outline" style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }} onClick={closeDetail}><ArrowLeft size={14}/> Back</button>
-                <h4 style={{ margin: 0, fontSize: '0.95rem', color: 'var(--text-primary)', fontWeight: 700, flex: 1 }}>{d.docNo} — {docPartyName('customer', d, customers, d.partyId, 'Walk-in Customer')}</h4>
+                <h4 style={{ margin: 0, fontSize: '0.95rem', color: 'var(--text-primary)', fontWeight: 700, flex: 1 }}>{d.docNo} — {docPartyName('customer', d, customers, d.partyId, 'Walk-in Customer')}{goneCustomers.has(Number(d.partyId)) && <DeletedPartyMark kind="customer"/>}</h4>
                 <button style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#64748b', padding: '0.25rem' }} title="Back to modal" onClick={() => setDetailFullPage(false)}><Minimize2 size={14}/></button>
               </div>
               <div style={{ flex: 1, overflowY: 'auto', padding: '1.2rem max(1.5rem, calc(50vw - 480px))' }}>{detailBody}</div>
@@ -801,7 +861,7 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
           <div className="coa-modal-overlay">
             <div className="coa-modal" style={{ width: 'min(700px,95vw)' }} onClick={e => e.stopPropagation()}>
               <div className="coa-modal-header">
-                <h4 className="coa-form-title">{d.docNo} — {docPartyName('customer', d, customers, d.partyId, 'Walk-in Customer')}</h4>
+                <h4 className="coa-form-title">{d.docNo} — {docPartyName('customer', d, customers, d.partyId, 'Walk-in Customer')}{goneCustomers.has(Number(d.partyId)) && <DeletedPartyMark kind="customer"/>}</h4>
                 <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
                   <button className="coa-modal-close" title="Expand" onClick={() => setDetailFullPage(true)}><Maximize2 size={14}/></button>
                   <button className="coa-modal-close" onClick={closeDetail}><X size={15}/></button>
@@ -819,6 +879,16 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
 
         const formBody = (
           <div className="coa-modal-body">
+            {form.dvId && (
+              <div className="sl-link-note">
+                <Truck size={14}/>
+                <span>
+                  Raised from delivery challan <strong>{form.dvNo ?? `#${form.dvId}`}</strong> — the sale's goods leave stock once:
+                  what the challan delivered won't leave again with this invoice, only extra products or quantities will.
+                  {form.billedOn?.length ? <> Part of it is already billed on {form.billedOn.join(', ')} — this invoice has what is left.</> : null}
+                </span>
+              </div>
+            )}
             <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
               <label style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
                 <span>Customer <span className="req">*</span></span>

@@ -6,11 +6,13 @@
  * Checks (per organisation): every voucher balances; trial balance; ledger lines point at real
  * accounts; booked sales / purchase invoices and credit notes have their ledger voucher (and
  * cancelled ones are reversed); Paid invoices have a receipt; product stock equals its stock
- * movements; documents link to customers / vendors / invoices that exist; integration records
- * (e-commerce, travel, WhatsApp, chatbot) point at real documents. Prints problems; changes nothing.
+ * movements; a sale's delivery challans and invoices take its goods out once; documents link to
+ * customers / vendors / invoices that exist; integration records (e-commerce, travel, WhatsApp,
+ * chatbot) point at real documents. Prints problems; changes nothing.
  */
 import { listTenantIds } from '../server/lib/tenant-db.js'
 import { poolForTenant } from '../server/db.js'
+import { saleGroupProblems } from '../server/lib/saleStock.js'
 
 type Finding = { tenant: number; check: string; count: number; sample: string }
 const findings: Finding[] = []
@@ -47,7 +49,7 @@ async function audit(t: number) {
   // ── Sales ───────────────────────────────────────────────────────────────────
   await check('Booked sales invoice without its ledger voucher',
     `SELECT s.sinv_no, s.status, s.grand_total FROM sales_invoices s
-      WHERE s.tenant_id = $1 AND s.deleted_at IS NULL AND s.status IN ('Posted','Paid','Overdue')
+      WHERE s.tenant_id = $1 AND s.deleted_at IS NULL AND s.status IN ('Posted','Paid','Overdue') AND ABS(s.grand_total) > 0.005
         AND NOT EXISTS (SELECT 1 FROM ledger_entries l WHERE l.tenant_id = s.tenant_id AND l.voucher_no = 'SINV-' || s.sinv_no) LIMIT 50`)
   await check('Sales invoice ledger voucher ≠ invoice total (receivable side)',
     `SELECT s.sinv_no, s.grand_total, SUM(l.debit)::numeric(18,2) AS posted FROM sales_invoices s
@@ -59,7 +61,7 @@ async function audit(t: number) {
         AND EXISTS (SELECT 1 FROM ledger_entries l WHERE l.tenant_id = s.tenant_id AND l.voucher_no = 'SINV-' || s.sinv_no)
         AND NOT EXISTS (SELECT 1 FROM ledger_entries l WHERE l.tenant_id = s.tenant_id AND l.voucher_no = 'REV-SINV-' || s.sinv_no) LIMIT 50`)
   await check('Paid sales invoice without an open receipt voucher',
-    `SELECT s.sinv_no FROM sales_invoices s WHERE s.tenant_id = $1 AND s.deleted_at IS NULL AND s.status = 'Paid'
+    `SELECT s.sinv_no FROM sales_invoices s WHERE s.tenant_id = $1 AND s.deleted_at IS NULL AND s.status = 'Paid' AND ABS(s.grand_total) > 0.005
         AND NOT EXISTS (SELECT 1 FROM ledger_entries l WHERE l.tenant_id = s.tenant_id AND (l.voucher_no = 'RCPT-' || s.sinv_no OR l.voucher_no LIKE 'RCPT-' || s.sinv_no || '-%')
                           AND NOT EXISTS (SELECT 1 FROM ledger_entries r WHERE r.tenant_id = l.tenant_id AND r.voucher_no = 'REV-' || l.voucher_no)) LIMIT 50`)
   await check('Unpaid (Posted / Overdue) invoice that still has an open receipt',
@@ -92,10 +94,16 @@ async function audit(t: number) {
       WHERE p.tenant_id = $1 AND p.deleted_at IS NULL AND p.type <> 'Service' AND ABS(p.stock_qty - COALESCE(m.net, 0)) > 0.001 ORDER BY p.code LIMIT 50`, [t, IN_TYPES, OUT_TYPES])
   await check('Stock movement of an unknown type',
     `SELECT DISTINCT type FROM stock_movements WHERE tenant_id = $1 AND NOT (type = ANY($2) OR type = ANY($3))`, [t, IN_TYPES, OUT_TYPES])
-  await check('Booked direct invoice (not from a delivery) with stocked items but no stock movement',
+  await check('Booked direct invoice (no delivery challan) with stocked items but no stock movement',
     `SELECT s.sinv_no FROM sales_invoices s WHERE s.tenant_id = $1 AND s.deleted_at IS NULL AND s.status IN ('Posted','Paid','Overdue') AND s.dv_id IS NULL
+        AND NOT EXISTS (SELECT 1 FROM delivery_vouchers d WHERE d.tenant_id = s.tenant_id AND d.sinv_id = s.id AND d.deleted_at IS NULL AND d.status <> 'Cancelled')
         AND EXISTS (SELECT 1 FROM jsonb_array_elements(s.items) it JOIN products p ON p.tenant_id = s.tenant_id AND (p.id = NULLIF(it->>'productId','')::int OR LOWER(p.name) = LOWER(it->>'productName')) AND p.type <> 'Service')
         AND NOT EXISTS (SELECT 1 FROM stock_movements m WHERE m.tenant_id = s.tenant_id AND m.reference_no = s.sinv_no) LIMIT 50`)
+  // Challans and invoices of one sale: per product, out of stock = the larger of delivered and billed (lib/saleStock.ts)
+  try {
+    const problems = await saleGroupProblems(pool, t)
+    if (problems.length) findings.push({ tenant: t, check: 'Sale (delivery challans + invoices) whose goods are not out of stock exactly once', count: problems.length, sample: problems.slice(0, 4).join(' | ') })
+  } catch (e) { findings.push({ tenant: t, check: 'Sale stock of challans + invoices (query failed)', count: 1, sample: (e as Error).message }) }
 
   // ── Extensions ──────────────────────────────────────────────────────────────
   await check('Online order points at an invoice that does not exist',

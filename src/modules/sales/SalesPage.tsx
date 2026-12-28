@@ -62,39 +62,53 @@ export default function SalesPage({ customers, branches, products, inventoryData
 
   const flow = useMemo(() => buildFlow(sfData, tenantId), [sfData, tenantId])
 
+  /** Delivery challan → invoice: what it delivered and is not billed yet (several invoices may bill one challan) */
   const seedInvoiceFromDelivery = async (dv: DVDoc) => {
     try {
       const seed = await api.get<{
         partyId: number; branchCode: string; shipTo: string
         gstType: 'cgst_sgst' | 'igst'; taxMode: 'exclusive' | 'inclusive' | 'exempt'
-        items: import('./InvoiceTab').InvItem[]
+        items: import('./InvoiceTab').InvItem[]; billedOn?: string[]
       }>(`/sales-flow/delivery-vouchers/${dv.id}/invoice-seed`)
       setInvoiceSeed({
         partyId:    seed.partyId ?? dv.customerId,
         fromRef:    dv.dvNo,
         dvId:       dv.id,
+        billedOn:   seed.billedOn,
         branchCode: seed.branchCode || dv.branchCode,
         gstType:    seed.gstType,
         taxMode:    seed.taxMode,
         shipTo:     seed.shipTo || dv.deliveryAddress,
         items:      withSource(seed.items, dv.dvNo),
       })
-    } catch {
-      // Fallback: create seed with zero prices
-      setInvoiceSeed({
-        partyId:    dv.customerId,
-        fromRef:    dv.dvNo,
-        dvId:       dv.id,
-        branchCode: dv.branchCode,
-        shipTo:     dv.deliveryAddress,
-        items:      withSource((dv.items ?? []).map((i, idx) => ({
-          id: idx + 1, productName: i.productName, qty: i.qty, unit: i.unit,
-          unitPrice: 0, discountPct: 0, taxPct: 18,
-          amount: 0, discountAmount: 0, taxAmount: 0, total: 0,
-        })), dv.dvNo),
-      })
+      onTabChange('invoice')
+    } catch (e) {
+      // e.g. the challan is fully billed already — say so rather than open a form that would bill it twice
+      onError(e instanceof Error ? e.message : String(e))
     }
-    onTabChange('invoice')
+  }
+
+  /** Invoice → delivery challan: what is not delivered yet (several challans may deliver one invoice) */
+  const seedDeliveryFromInvoice = async (inv: InvoiceDoc) => {
+    try {
+      const seed = await api.get<{
+        customerId: number; branchCode: string; deliveryAddress: string; sinvId: number; sinvNo: string
+        items: import('./DeliveryTab').DVItem[]
+      }>(`/sales-flow/invoices/${inv.id}/delivery-seed`)
+      setDvSeed({
+        customerId:      seed.customerId,
+        plRef:           '',
+        sinvId:          seed.sinvId,
+        sinvNo:          seed.sinvNo,
+        branchCode:      seed.branchCode || inv.branchCode,
+        deliveryAddress: seed.deliveryAddress,
+        notes:           `Against ${seed.sinvNo}`,
+        items:           withSource(seed.items, seed.sinvNo),
+      })
+      onTabChange('delivery')
+    } catch (e) {
+      onError(e instanceof Error ? e.message : String(e))
+    }
   }
 
   const seedCreditNoteFromInvoice = (inv: InvoiceDoc) => {
@@ -253,6 +267,7 @@ export default function SalesPage({ customers, branches, products, inventoryData
           onError={onError}
           onSuccess={onSuccess}
           onCreateCreditNote={seedCreditNoteFromInvoice}
+          onCreateDelivery={canPage(SALES_TAB_PAGE.delivery, 'create') ? seedDeliveryFromInvoice : undefined}
           onCountsChange={setCount('invoice')}
           seed={invoiceSeed}
           onSeedConsumed={() => setInvoiceSeed(null)}

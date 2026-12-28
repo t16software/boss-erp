@@ -21,7 +21,7 @@ import { toCamel, applyAliasToRow } from '../lib/transform.js'
 import { salesDiscountGuard } from '../lib/discountPolicy.js'
 import { assignDocNo } from '../lib/assignDocNo.js'
 import {
-  postStockOut, reverseStockOut, hasStockOut, type StockLine,
+  reverseStockOut, type StockLine,
   postInvoiceLedger, postInvoiceReceipt, reverseInvoiceReceipt,
   postCreditNoteLedger, postCreditNoteRefund, reverseCreditNoteRefund, cashBankAccounts, moneyAccount, paymentDate,
   postSalesReturn, reverseSalesReturn, stockedProducts,
@@ -31,6 +31,7 @@ import { limitInvoices } from '../middleware/planLimits.js'
 import { keepInternalNotes } from '../lib/internalNotes.js'
 import { refreshRecurring, makeDueInvoices } from '../lib/recurringInvoices.js'
 import { wholeRupeeLines } from '../lib/wholeRupee.js'
+import { syncSaleGroup, syncAfterLeaving, deliveryOf, lockSaleStock } from '../lib/saleStock.js'
 import {
   RuleError, assertTransition, nextDocNo, reverseVoucher, isVoucherOpen,
   sqlDate, todayStr, assertDate, termsToDays, addDays, computeTotals,
@@ -95,7 +96,24 @@ router.use('/proforma',         crudRouter({ table: 'proforma_invoices', preCrea
 // ── Delivery Vouchers (custom — triggers stock movement on "Delivered") ───────
 
 const DV_COLS = `id, tenant_id, dv_no, date, pl_id, customer_id, branch_code,
-                 delivery_address, notes, internal_notes, status, items, updated_by, deleted_at, created_at, party_snapshot`
+                 delivery_address, notes, internal_notes, status, items, updated_by, deleted_at, created_at, party_snapshot, sinv_id,
+                 (SELECT s.sinv_no FROM sales_invoices s WHERE s.id = delivery_vouchers.sinv_id AND s.tenant_id = delivery_vouchers.tenant_id
+                     AND s.deleted_at IS NULL) AS sinv_no,
+                 (SELECT COALESCE(array_agg(s.sinv_no ORDER BY s.date, s.id), '{}') FROM sales_invoices s
+                   WHERE s.tenant_id = delivery_vouchers.tenant_id AND s.dv_id = delivery_vouchers.id
+                     AND s.deleted_at IS NULL AND s.status <> 'Cancelled') AS billed_on`
+
+/** A challan made against an invoice: the invoice must be this customer's and not cancelled */
+async function checkDcInvoice(client: PoolClient, tenantId: number, sinvId: unknown, customerId: unknown): Promise<number | null> {
+  const id = Number(sinvId) || null
+  if (!id) return null
+  const { rows: [inv] } = await client.query(
+    'SELECT sinv_no, status, customer_id FROM sales_invoices WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL', [id, tenantId])
+  if (!inv) throw new RuleError('The invoice this delivery is made against no longer exists.')
+  if (inv.status === 'Cancelled') throw new RuleError(`Invoice ${inv.sinv_no} is cancelled — a delivery can't be made against it.`)
+  if (customerId && Number(inv.customer_id) !== Number(customerId)) throw new RuleError(`Invoice ${inv.sinv_no} belongs to a different customer.`)
+  return id
+}
 
 async function fetchDv(tenantId: number, id: number) {
   const { rows } = await pool.query(
@@ -113,16 +131,6 @@ const stockLines = (items: unknown): StockLine[] =>
     qty:         Number(i.qty ?? 0),
     unit:        String(i.unit ?? 'Nos'),
   }))
-
-/** The active (not cancelled / deleted) invoice raised from a delivery, if any */
-async function activeInvoiceForDv(client: PoolClient | typeof pool, tenantId: number, dvId: unknown, excludeInvoiceId: number | null = null) {
-  const { rows } = await client.query(
-    `SELECT sinv_no FROM sales_invoices
-      WHERE tenant_id = $1 AND dv_id = $2 AND deleted_at IS NULL AND status <> 'Cancelled'
-        AND ($3::int IS NULL OR id <> $3) LIMIT 1`,
-    [tenantId, dvId, excludeInvoiceId])
-  return rows[0]?.sinv_no as string | undefined
-}
 
 router.get('/delivery-vouchers', async (req: Request, res: Response, next) => {
   try {
@@ -156,26 +164,25 @@ router.post('/delivery-vouchers', async (req: Request, res: Response, next) => {
     const date = assertDate('Delivery date', b.date)
     if (!stockLines(b.items).some(i => i.productName.trim() && i.qty > 0)) throw new RuleError('Add at least one item with a quantity.')
     await client.query('BEGIN')
+    const sinvId = await checkDcInvoice(client, tenantId, b.sinvId ?? b.sinv_id, b.customerId ?? b.customer_id)
     const dvNo = await nextDocNo(client, 'delivery_vouchers', 'dv_no', tenantId, b.dvNo ?? b.dv_no, 'DC-')
     const { rows } = await client.query(
       `INSERT INTO delivery_vouchers
          (tenant_id, dv_no, date, pl_id, customer_id, branch_code,
-          delivery_address, notes, status, items, updated_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+          delivery_address, notes, status, items, updated_by, sinv_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
       [tenantId, dvNo, date, b.plId ?? b.pl_id ?? null,
        b.customerId ?? b.customer_id, b.branchCode ?? b.branch_code ?? '',
        b.deliveryAddress ?? b.delivery_address ?? '',
        b.notes ?? '', status,
        JSON.stringify(b.items ?? []),
-       b.updatedBy ?? b.updated_by ?? ''],
+       b.updatedBy ?? b.updated_by ?? '', sinvId],
     )
     const dvId = rows[0].id as number
 
+    // Delivered: its goods leave stock — less what its sale (the invoice it is made against) already took out
     if (status === 'Delivered') {
-      await postStockOut(
-        client, tenantId, dvNo, date, String(b.branchCode ?? ''),
-        stockLines(b.items), (b.fromLocationId ?? b.from_location_id) as number | null,
-      )
+      await syncSaleGroup(client, tenantId, { kind: 'dc', id: dvId }, { kind: 'dc', id: dvId }, (b.fromLocationId ?? b.from_location_id) as number | null)
     }
     await client.query('COMMIT')
     res.status(201).json(await fetchDv(tenantId, dvId))
@@ -202,10 +209,6 @@ router.put('/delivery-vouchers/:id', async (req: Request, res: Response, next) =
     const dvNo       = prev.dv_no as string
     const newStatus  = String(b.status ?? prevStatus)
     assertTransition('delivery voucher', DV_TRANSITIONS, prevStatus, newStatus)
-    if (newStatus === 'Cancelled' && prevStatus !== 'Cancelled') {
-      const inv = await activeInvoiceForDv(client, tenantId, dvId)
-      if (inv) throw new RuleError(`Invoice ${inv} was raised from this delivery. Cancel the invoice first.`)
-    }
 
     // Delivered / cancelled vouchers have moved stock — their content is frozen
     const locked = prevStatus === 'Delivered' || prevStatus === 'Cancelled'
@@ -217,28 +220,34 @@ router.put('/delivery-vouchers/:id', async (req: Request, res: Response, next) =
     }
     const v = locked
       ? { date: prev.date, plId: prev.pl_id, customerId: prev.customer_id, branchCode: prev.branch_code,
-          address: prev.delivery_address, items: prev.items }
+          address: prev.delivery_address, items: prev.items, sinvId: prev.sinv_id ?? null }
       : { date: b.date, plId: b.plId ?? b.pl_id ?? null, customerId: b.customerId ?? b.customer_id,
           branchCode: b.branchCode ?? b.branch_code ?? '', address: b.deliveryAddress ?? b.delivery_address ?? '',
-          items: b.items ?? [] }
+          items: b.items ?? [],
+          // The invoice it is made against: a new link is checked; the one it has stays (even if that invoice was cancelled since)
+          sinvId: ('sinvId' in b || 'sinv_id' in b) && (Number(b.sinvId ?? b.sinv_id) || null) !== (Number(prev.sinv_id) || null)
+            ? await checkDcInvoice(client, tenantId, b.sinvId ?? b.sinv_id, b.customerId ?? b.customer_id)
+            : prev.sinv_id ?? null }
 
     await client.query(
       `UPDATE delivery_vouchers SET
          date=$3, pl_id=$4, customer_id=$5, branch_code=$6,
-         delivery_address=$7, notes=$8, status=$9, items=$10, updated_by=$11
+         delivery_address=$7, notes=$8, status=$9, items=$10, updated_by=$11, sinv_id=$12
        WHERE id=$1 AND tenant_id=$2`,
       [dvId, tenantId, v.date, v.plId, v.customerId, v.branchCode, v.address,
        b.notes ?? prev.notes ?? '', newStatus, JSON.stringify(v.items ?? []),
-       b.updatedBy ?? b.updated_by ?? ''],
+       b.updatedBy ?? b.updated_by ?? '', v.sinvId],
     )
 
-    if (newStatus === 'Delivered' && !(await hasStockOut(client, tenantId, dvNo))) {
-      await postStockOut(
-        client, tenantId, dvNo, sqlDate(v.date), String(v.branchCode ?? ''),
-        stockLines(v.items), (b.fromLocationId ?? b.from_location_id) as number | null,
-      )
+    // Delivered: its goods leave stock, less what its sale already took out (the invoice it is made against, or
+    // invoices raised from it). Cancelled: what it took comes back and its sale is re-balanced — an invoice it
+    // delivered then carries its own goods.
+    if (newStatus === 'Delivered') {
+      await syncSaleGroup(client, tenantId, { kind: 'dc', id: dvId }, { kind: 'dc', id: dvId }, (b.fromLocationId ?? b.from_location_id) as number | null)
     } else if (newStatus === 'Cancelled' && prevStatus === 'Delivered') {
+      await lockSaleStock(client, tenantId)
       await reverseStockOut(client, tenantId, dvNo)
+      await syncAfterLeaving(client, tenantId, { kind: 'dc', id: dvId })
     }
 
     await client.query('COMMIT')
@@ -437,13 +446,33 @@ router.get('/delivery-vouchers/:id/invoice-seed', async (req: Request, res: Resp
       }
     })
 
+    // Several invoices can bill one delivery: the form gets only what is not billed yet — less what invoices raised
+    // from it (and the invoice it was made against) already bill, matched by product
+    const { rows: billedRows } = await pool.query(
+      `SELECT sinv_no, items FROM sales_invoices WHERE tenant_id = $1 AND deleted_at IS NULL AND status <> 'Cancelled'
+          AND (dv_id = $2 OR id = (SELECT sinv_id FROM delivery_vouchers WHERE id = $2 AND tenant_id = $1))`, [tenantId, dvId])
+    const billedQty = new Map<string, number>()
+    for (const r of billedRows) for (const it of (typeof r.items === 'string' ? jsonList(r.items) : r.items ?? []) as Record<string, unknown>[]) {
+      const k = String(it.productName ?? it.description ?? '').trim().toLowerCase()
+      if (k) billedQty.set(k, (billedQty.get(k) ?? 0) + (Number(it.qty) || 0))
+    }
+    const toBill = resultItems.map(it => {
+      const k = String(it.productName ?? '').trim().toLowerCase()
+      const already = Math.min(Number(it.qty) || 0, billedQty.get(k) ?? 0)
+      billedQty.set(k, (billedQty.get(k) ?? 0) - already)
+      const qty = Math.round(((Number(it.qty) || 0) - already) * 1000) / 1000
+      const amount = qty * it.unitPrice, discountAmount = amount * it.discountPct / 100, taxAmount = (amount - discountAmount) * it.taxPct / 100
+      return { ...it, qty, amount, discountAmount, taxAmount, total: amount - discountAmount + taxAmount }
+    }).filter(it => it.qty > 0).map((it, i) => ({ ...it, id: i + 1 }))
+    if (!toBill.length) throw new RuleError(`${dv.dv_no} is fully billed (${billedRows.map(r => r.sinv_no).join(', ')}).`)
     res.json({
       partyId:      dv.customer_id,
       branchCode:   dv.branch_code,
       shipTo:       dv.delivery_address ?? '',
       gstType:      'cgst_sgst',
       taxMode:      'exclusive',
-      items:        resultItems,
+      items:        toBill,
+      billedOn:     billedRows.map(r => r.sinv_no),
     })
   } catch (err) { next(err) }
 })
@@ -455,14 +484,15 @@ const SINV_COLS = `id, tenant_id, sinv_no AS doc_no, date, due_date, dv_id,
                    subtotal, total_discount, total_tax, grand_total AS amount, notes, internal_notes,
                    status, items, bill_to, ship_to, updated_by, tax_mode, gst_type,
                    recurring_frequency, recurring_end_date, recurring_mode, recurring_next_date, recurring_paused,
-                   recurring_parent_id, recurring_last_error, pos_order_id, deleted_at, created_at, party_snapshot`
+                   recurring_parent_id, recurring_last_error, pos_order_id, deleted_at, created_at, party_snapshot,
+                   (SELECT d.dv_no FROM delivery_vouchers d WHERE d.id = sales_invoices.dv_id AND d.tenant_id = sales_invoices.tenant_id) AS dv_no`
 
 async function fetchSinv(tenantId: number, id: number) {
   const { rows } = await pool.query(
     `SELECT ${SINV_COLS} FROM sales_invoices WHERE id = $1 AND tenant_id = $2`,
     [id, tenantId],
   )
-  return rows[0] ? toCamel(rows[0]) : null
+  return rows[0] ? (await withDelivery(tenantId, rows))[0] : null
 }
 
 type SinvContent = {
@@ -512,15 +542,16 @@ async function prepareInvoice(client: PoolClient, tenantId: number, b: Record<st
     dueDate = addDays(date, termsToDays(rows[0]?.payment_terms))
   }
 
-  // Raised from a delivery: it must be live and not already billed
-  const dvId = (b.dvId ?? b.dv_id ?? null) as number | null
-  if (dvId) {
+  // Raised from a delivery: a new link must be to a live delivery of this customer. Several invoices may bill one
+  // delivery (part billing) — stock stays right through lib/saleStock.ts. The link an invoice already has stays as it
+  // was (its delivery may have been cancelled since).
+  const dvId = (Number(b.dvId ?? b.dv_id) || null)
+  const { rows: [had] } = invoiceId ? await client.query('SELECT dv_id FROM sales_invoices WHERE id = $1 AND tenant_id = $2', [invoiceId, tenantId]) : { rows: [] }
+  if (dvId && dvId !== (Number(had?.dv_id) || null)) {
     const { rows } = await client.query('SELECT dv_no, status, customer_id FROM delivery_vouchers WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL', [dvId, tenantId])
     if (!rows[0]) throw new RuleError('The linked delivery voucher no longer exists.')
     if (rows[0].status === 'Cancelled') throw new RuleError(`Delivery ${rows[0].dv_no} is cancelled — it can't be invoiced.`)
     if (customerId && Number(rows[0].customer_id) !== Number(customerId)) throw new RuleError(`Delivery ${rows[0].dv_no} belongs to a different customer.`)
-    const billed = await activeInvoiceForDv(client, tenantId, dvId, invoiceId)
-    if (billed) throw new RuleError(`Delivery ${rows[0].dv_no} is already billed on ${billed}.`)
   }
 
   return {
@@ -550,7 +581,10 @@ async function applyInvoiceEffects(
     const { rowCount } = await client.query(
       'SELECT 1 FROM ledger_entries WHERE tenant_id = $1 AND voucher_no = $2 LIMIT 1', [tenantId, voucherNo])
     if (!rowCount) await postInvoiceLedger(client, tenantId, sinvNo, date, branch, Number(v.grandTotal ?? 0), Number(v.totalTax ?? 0), lines, v.gstType)
-    if (!v.dvId) await postStockOut(client, tenantId, sinvNo, date, branch, lines)
+    // Stock: the invoice's goods leave stock, less what its sale's delivery challans already took out (a challan it
+    // was raised from, or challans made against it) — per product, never twice (lib/saleStock.ts)
+    const me = await invoiceIdOf(client, tenantId, sinvNo)
+    if (me) await syncSaleGroup(client, tenantId, { kind: 'inv', id: me }, { kind: 'inv', id: me })
 
     // Received on the date given (Record payment); else: Paid when created → the invoice's date, marked Paid later → today.
     // Into the account chosen (cash / bank); a POS bill splits by how it was paid.
@@ -561,8 +595,24 @@ async function applyInvoiceEffects(
     else if (prevStatus === 'Paid') await reverseInvoiceReceipt(client, tenantId, sinvNo, todayStr(), branch)
   } else if (newStatus === 'Cancelled') {
     if (await isVoucherOpen(client, tenantId, voucherNo)) await reverseVoucher(client, tenantId, voucherNo, todayStr(), branch)
-    if (!v.dvId) await reverseStockOut(client, tenantId, sinvNo)
+    // What this invoice itself took out comes back; its sale is re-balanced — a challan of it then carries its own goods
+    await lockSaleStock(client, tenantId)
+    await reverseStockOut(client, tenantId, sinvNo)
+    const me = await invoiceIdOf(client, tenantId, sinvNo)
+    if (me) await syncAfterLeaving(client, tenantId, { kind: 'inv', id: me })
   }
+}
+
+async function invoiceIdOf(client: PoolClient, tenantId: number, sinvNo: string): Promise<number | null> {
+  const { rows } = await client.query('SELECT id FROM sales_invoices WHERE tenant_id = $1 AND sinv_no = $2 ORDER BY deleted_at NULLS FIRST, id DESC LIMIT 1', [tenantId, sinvNo])
+  return rows[0] ? Number(rows[0].id) : null
+}
+
+/** The invoices as the app shows them — with what has been delivered against each (invoices of goods) */
+async function withDelivery<T extends Record<string, unknown>>(tenantId: number, rows: T[]) {
+  if (!rows.length) return rows.map(toCamel)
+  const d = await deliveryOf(pool, tenantId, rows.map(r => ({ id: Number(r.id), date: r.date, created_at: r.created_at, dv_id: r.dv_id, status: String(r.status), items: r.items, pos_order_id: r.pos_order_id, deleted_at: r.deleted_at })))
+  return rows.map(r => ({ ...toCamel(r), delivery: d.get(Number(r.id)) ?? null }))
 }
 
 router.get('/invoices', async (req: Request, res: Response, next) => {
@@ -574,7 +624,38 @@ router.get('/invoices', async (req: Request, res: Response, next) => {
        ORDER BY date DESC, id DESC`,
       [req.user!.tenantId],
     )
-    res.json(rows.map(toCamel))
+    res.json(await withDelivery(req.user!.tenantId, rows))
+  } catch (err) { next(err) }
+})
+
+/**
+ * GET /invoices/:id/delivery-seed — a delivery challan for an invoice: what is not delivered yet (several challans
+ * can deliver one invoice), the customer and the delivery address
+ */
+router.get('/invoices/:id(\\d+)/delivery-seed', async (req: Request, res: Response, next) => {
+  try {
+    const tenantId = req.user!.tenantId
+    const { rows: [inv] } = await pool.query(
+      `SELECT id, sinv_no, date, created_at, customer_id, branch_code, ship_to, bill_to, status, items, dv_id, pos_order_id, deleted_at
+         FROM sales_invoices WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`, [Number(req.params.id), tenantId])
+    if (!inv) { res.status(404).json({ error: 'Not found' }); return }
+    if (inv.status === 'Cancelled') throw new RuleError(`${inv.sinv_no} is cancelled — nothing to deliver.`)
+    const d = (await deliveryOf(pool, tenantId, [{ ...inv, pos_order_id: null }])).get(Number(inv.id))
+    if (!d) throw new RuleError(`${inv.sinv_no} has no goods to deliver (services only).`)
+    const left = new Map(d.lines.map(l => [l.productId, Math.round((l.billed - l.delivered) * 1000) / 1000]))
+    const byName = new Map(d.lines.map(l => [l.name.trim().toLowerCase(), l.productId]))
+    const items: { id: number; productId: number; productName: string; qty: number; unit: string; remarks: string }[] = []
+    for (const it of (typeof inv.items === 'string' ? jsonList(inv.items) : inv.items ?? []) as Record<string, unknown>[]) {
+      const pid = Number(it.productId) || byName.get(String(it.productName ?? '').trim().toLowerCase())
+      if (!pid || !left.has(pid)) continue
+      const qty = Math.min(Number(it.qty) || 0, left.get(pid)!)
+      if (qty <= 0) continue
+      left.set(pid, Math.round((left.get(pid)! - qty) * 1000) / 1000)
+      items.push({ id: items.length + 1, productId: pid, productName: String(it.productName ?? ''), qty, unit: String(it.unit ?? 'Nos'), remarks: '' })
+    }
+    if (!items.length) throw new RuleError(`${inv.sinv_no} is fully delivered (${d.challans.join(', ')}).`)
+    res.json({ customerId: inv.customer_id, branchCode: inv.branch_code, deliveryAddress: inv.ship_to || inv.bill_to || '',
+      sinvId: inv.id, sinvNo: inv.sinv_no, items, deliveredOn: d.challans })
   } catch (err) { next(err) }
 })
 
@@ -875,9 +956,11 @@ async function applyCnEffects(
 async function saleRefs(client: PoolClient, tenantId: number, sinvId: unknown): Promise<string[]> {
   if (!sinvId) return []
   const { rows } = await client.query(
-    `SELECT i.sinv_no, d.dv_no FROM sales_invoices i LEFT JOIN delivery_vouchers d ON d.id = i.dv_id AND d.tenant_id = i.tenant_id
-      WHERE i.id = $1 AND i.tenant_id = $2`, [sinvId, tenantId])
-  return rows[0] ? [rows[0].sinv_no, rows[0].dv_no].filter(Boolean) : []
+    `SELECT i.sinv_no AS no FROM sales_invoices i WHERE i.id = $1 AND i.tenant_id = $2
+     UNION ALL
+     SELECT d.dv_no FROM delivery_vouchers d JOIN sales_invoices i ON i.id = $1 AND i.tenant_id = d.tenant_id
+      WHERE d.tenant_id = $2 AND (d.id = i.dv_id OR d.sinv_id = i.id)`, [sinvId, tenantId])
+  return rows.map(r => r.no as string).filter(Boolean)
 }
 
 /**

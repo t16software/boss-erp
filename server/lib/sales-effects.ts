@@ -319,36 +319,9 @@ export async function stockedProducts(client: PoolClient, tenantId: number, line
   return [...byId.values()]
 }
 
-/**
- * Move stock out for a delivery or a direct invoice. Idempotent per document.
- * Stock may go negative — that is reported on the inventory page rather than
- * hidden, so a later cancellation always returns exactly what was taken.
- */
-export async function postStockOut(
-  client: PoolClient, tenantId: number, refNo: string, date: string, branchCode: string,
-  lines: StockLine[], fromLocationId?: number | null,
-) {
-  const { rowCount: done } = await client.query(
-    `SELECT 1 FROM stock_movements WHERE tenant_id = $1 AND reference_no = $2 AND type = 'Sales Delivery' LIMIT 1`,
-    [tenantId, refNo])
-  if (done) return
+// Sales stock out — a sale's delivery challans and invoices together, each product once: lib/saleStock.ts
 
-  for (const { product, qty, unit } of await stockedProducts(client, tenantId, lines)) {
-    await client.query(
-      `INSERT INTO stock_movements
-         (tenant_id, mov_no, date, type, product_id, product_code, product_name,
-          unit, qty, unit_cost, total_cost, from_location_id, reference_no, branch_code)
-       VALUES ($1,$2,$3,'Sales Delivery',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
-      [tenantId, `SM-${refNo}-${product.id}`.slice(0, 40), date, product.id, product.code, product.name,
-       unit, qty, product.purchasePrice, round2(product.purchasePrice * qty),
-       fromLocationId ?? null, refNo, branchCode ?? ''])
-    await client.query(
-      `UPDATE products SET stock_qty = stock_qty - $1 WHERE id = $2 AND tenant_id = $3`,
-      [qty, product.id, tenantId])
-  }
-}
-
-/** Return the stock taken by a delivery / direct invoice (on cancellation). */
+/** Return the stock a delivery challan / invoice took (on cancellation). */
 export async function reverseStockOut(client: PoolClient, tenantId: number, refNo: string) {
   const { rows } = await client.query(
     `DELETE FROM stock_movements
@@ -410,13 +383,6 @@ export async function reverseSalesReturn(client: PoolClient, tenantId: number, c
     if (row.product_id) await client.query('UPDATE products SET stock_qty = stock_qty - $1 WHERE id = $2 AND tenant_id = $3', [Number(row.qty), row.product_id, tenantId])
   }
   if (await isVoucherOpen(client, tenantId, `CNR-${cnNo}`)) await reverseVoucher(client, tenantId, `CNR-${cnNo}`, date, branchCode)
-}
-
-export async function hasStockOut(client: PoolClient, tenantId: number, refNo: string) {
-  const { rowCount } = await client.query(
-    `SELECT 1 FROM stock_movements WHERE tenant_id = $1 AND reference_no = $2 AND type = 'Sales Delivery' LIMIT 1`,
-    [tenantId, refNo])
-  return !!rowCount
 }
 
 // ── Invoice ledger ────────────────────────────────────────────────────────────

@@ -19,6 +19,7 @@ import { InternalNotesField, InternalNotesView } from '../shared/InternalNotes'
 import SearchSelect from '../shared/SearchSelect'
 import { useQuickCustomer } from '../shared/QuickCustomer'
 import { docPartyName, snapOf } from '../../services/partySnapshot'
+import { useDeletedParties, DeletedPartyMark } from '../shared/DeletedParty'
 import { BulkDeleteDocs } from '../shared/BulkDeleteDocs'
 import { useQuickProduct } from '../shared/QuickProduct'
 
@@ -111,6 +112,8 @@ type Props = {
 }
 
 export default function PackingListTab({ customers, branches, products, locations, tenantId, canWrite, canBulkDelete = false, onError, onSuccess, seed, onSeedConsumed, onNavigateToDelivery, onCountsChange }: Props) {
+  // Customers deleted since — their documents keep the name, marked as deleted
+  const goneCustomers = useDeletedParties('customer')
   const [lists, setLists]             = useState<PLDoc[]>([])
   const [loading, setLoading]         = useState(false)
   const [saving, setSaving]           = useState(false)
@@ -449,7 +452,7 @@ export default function PackingListTab({ customers, branches, products, location
             const ref = [l.soRef, l.carrier].filter(Boolean).join(' · ')
             return (
               <SalesRow key={l.id} deleted={isDeleted} onOpen={() => setShowDetail(l)}>
-                <DocCell party={docPartyName('customer', l, customers, l.customerId, '—')} no={l.plNo} branch={branchOf(l)} deleted={isDeleted} sub={ref || 'No reference'}/>
+                <DocCell party={docPartyName('customer', l, customers, l.customerId, '—')} partyDeleted={goneCustomers.has(Number(l.customerId)) && 'customer'} no={l.plNo} branch={branchOf(l)} deleted={isDeleted} sub={ref || 'No reference'}/>
                 <DateCell date={l.date}/>
                 <TextCell text={l.deliveryAddress}/>
                 <ItemsCell count={l.items.length}/>
@@ -591,7 +594,7 @@ export default function PackingListTab({ customers, branches, products, location
             <div style={{ position: 'fixed', inset: 0, zIndex: 1100, background: 'var(--bg)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', padding: '0.6rem 1.2rem', background: 'var(--surface)', borderBottom: '1px solid var(--border)', flexShrink: 0 }}>
                 <button className="coa-btn-outline" style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }} onClick={closeDetail}><ArrowLeft size={14}/> Back</button>
-                <h4 style={{ margin: 0, fontSize: '0.95rem', color: 'var(--text-primary)', fontWeight: 700, flex: 1 }}>{l.plNo} — {docPartyName('customer', l, customers, l.customerId, '—')}</h4>
+                <h4 style={{ margin: 0, fontSize: '0.95rem', color: 'var(--text-primary)', fontWeight: 700, flex: 1 }}>{l.plNo} — {docPartyName('customer', l, customers, l.customerId, '—')}{goneCustomers.has(Number(l.customerId)) && <DeletedPartyMark kind="customer"/>}</h4>
                 <button style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#64748b', padding: '0.25rem' }} title="Back to modal" onClick={() => setDetailFullPage(false)}><Minimize2 size={14}/></button>
               </div>
               <div style={{ flex: 1, overflowY: 'auto', padding: '1.2rem max(1.5rem, calc(50vw - 480px))' }}>{detailBody}</div>
@@ -604,7 +607,7 @@ export default function PackingListTab({ customers, branches, products, location
           <div className="coa-modal-overlay">
             <div className="coa-modal" style={{ width: 'min(760px,95vw)' }} onClick={e => e.stopPropagation()}>
               <div className="coa-modal-header">
-                <h4 className="coa-form-title">{l.plNo} — {docPartyName('customer', l, customers, l.customerId, '—')}</h4>
+                <h4 className="coa-form-title">{l.plNo} — {docPartyName('customer', l, customers, l.customerId, '—')}{goneCustomers.has(Number(l.customerId)) && <DeletedPartyMark kind="customer"/>}</h4>
                 <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
                   <button className="coa-modal-close" title="Expand" onClick={() => setDetailFullPage(true)}><Maximize2 size={14}/></button>
                   <button className="coa-modal-close" onClick={closeDetail}><X size={15}/></button>

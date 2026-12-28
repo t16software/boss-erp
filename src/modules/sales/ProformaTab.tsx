@@ -22,6 +22,7 @@ import { InternalNotesField, InternalNotesView } from '../shared/InternalNotes'
 import SearchSelect from '../shared/SearchSelect'
 import { useQuickCustomer } from '../shared/QuickCustomer'
 import { docPartyName, snapOf } from '../../services/partySnapshot'
+import { useDeletedParties, DeletedPartyMark } from '../shared/DeletedParty'
 import { BulkDeleteDocs } from '../shared/BulkDeleteDocs'
 import { useQuickProduct } from '../shared/QuickProduct'
 
@@ -127,6 +128,8 @@ type Props = {
 }
 
 export default function ProformaTab({ customers, branches, products, tenantId, canWrite, canBulkDelete = false, gstEnabled = true, onError, onSuccess, onConvertToInvoice, onCountsChange }: Props) {
+  // Customers deleted since — their documents keep the name, marked as deleted
+  const goneCustomers = useDeletedParties('customer')
   // Business Control → Discounts: the Disc % field is hidden when discounts are off, and capped
   const discPolicy = useDiscountPolicy()
   const [docs, setDocs]                 = useState<ProformaDoc[]>([])
@@ -468,7 +471,7 @@ export default function ProformaTab({ customers, branches, products, tenantId, c
             const isDeleted = !!d.deletedAt
             return (
               <SalesRow key={d.id} deleted={isDeleted} onOpen={() => setShowDetail(d)}>
-                <DocCell party={docPartyName('customer', d, customers, d.partyId, '—')} no={d.docNo} branch={branchOf(d)} deleted={isDeleted}/>
+                <DocCell party={docPartyName('customer', d, customers, d.partyId, '—')} partyDeleted={goneCustomers.has(Number(d.partyId)) && 'customer'} no={d.docNo} branch={branchOf(d)} deleted={isDeleted}/>
                 <DateCell date={d.date}/>
                 <td className="sl-c-text">
                   {d.taxMode === 'inclusive' ? <span className="sl-tag sl-tag--info">Tax inclusive</span>
@@ -622,7 +625,7 @@ export default function ProformaTab({ customers, branches, products, tenantId, c
             <div style={{ position: 'fixed', inset: 0, zIndex: 1100, background: 'var(--bg)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', padding: '0.6rem 1.2rem', background: 'var(--surface)', borderBottom: '1px solid var(--border)', flexShrink: 0 }}>
                 <button className="coa-btn-outline" style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }} onClick={closeDetail}><ArrowLeft size={14}/> Back</button>
-                <h4 style={{ margin: 0, fontSize: '0.95rem', color: 'var(--text-primary)', fontWeight: 700, flex: 1 }}>{d.docNo} — {docPartyName('customer', d, customers, d.partyId, '—')}</h4>
+                <h4 style={{ margin: 0, fontSize: '0.95rem', color: 'var(--text-primary)', fontWeight: 700, flex: 1 }}>{d.docNo} — {docPartyName('customer', d, customers, d.partyId, '—')}{goneCustomers.has(Number(d.partyId)) && <DeletedPartyMark kind="customer"/>}</h4>
                 <button style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#64748b', padding: '0.25rem' }} title="Back to modal" onClick={() => setDetailFullPage(false)}><Minimize2 size={14}/></button>
               </div>
               <div style={{ flex: 1, overflowY: 'auto', padding: '1.2rem max(1.5rem, calc(50vw - 480px))' }}>{detailBody}</div>
@@ -635,7 +638,7 @@ export default function ProformaTab({ customers, branches, products, tenantId, c
           <div className="coa-modal-overlay">
             <div className="coa-modal" style={{ width: 'min(700px,95vw)' }} onClick={e => e.stopPropagation()}>
               <div className="coa-modal-header">
-                <h4 className="coa-form-title">{d.docNo} — {docPartyName('customer', d, customers, d.partyId, '—')}</h4>
+                <h4 className="coa-form-title">{d.docNo} — {docPartyName('customer', d, customers, d.partyId, '—')}{goneCustomers.has(Number(d.partyId)) && <DeletedPartyMark kind="customer"/>}</h4>
                 <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
                   <button className="coa-modal-close" title="Expand" onClick={() => setDetailFullPage(true)}><Maximize2 size={14}/></button>
                   <button className="coa-modal-close" onClick={closeDetail}><X size={15}/></button>
