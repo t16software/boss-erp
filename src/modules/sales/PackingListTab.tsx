@@ -22,6 +22,8 @@ import { docPartyName, snapOf } from '../../services/partySnapshot'
 import { useDeletedParties, DeletedPartyMark } from '../shared/DeletedParty'
 import { BulkDeleteDocs } from '../shared/BulkDeleteDocs'
 import { useQuickProduct } from '../shared/QuickProduct'
+import { qtyProps } from '../../services/units'
+import { UnitSelect } from '../shared/UnitSelect'
 
 type PLStatus = 'Draft' | 'Packed' | 'Dispatched' | 'Cancelled'
 const STATUSES: PLStatus[] = ['Draft', 'Packed', 'Dispatched', 'Cancelled']
@@ -741,9 +743,9 @@ export default function PackingListTab({ customers, branches, products, location
                         wrapperStyle={{ flex: '2 1 160px', minWidth: 0 }}
                        onCreate={quickProduct.onCreate} createLabel={t => `Add product “${t}”`}/>
                     )}
-                    <input className="po-item-input narrow" style={{ flex: '1 0 60px', textAlign: 'right' }} type="number" min={0} placeholder="Ord." value={it.orderedQty} onChange={e => updateItem(idx, 'orderedQty', Number(e.target.value))}/>
-                    <input className="po-item-input narrow" style={{ flex: '1 0 60px', textAlign: 'right' }} type="number" min={0} placeholder="Packed" value={it.packedQty} onChange={e => updateItem(idx, 'packedQty', Number(e.target.value))}/>
-                    <input readOnly={fromSource(it)} title={fromSource(it) ? lockedTip(it) : undefined} maxLength={20} className={`po-item-input narrow${fromSource(it) ? ' is-locked' : ''}`} style={{ flex: '0 0 58px' }} placeholder="Unit" value={it.unit} onChange={e => updateItem(idx, 'unit', e.target.value)}/>
+                    <input className="po-item-input narrow" style={{ flex: '1 0 60px', textAlign: 'right' }} type="number" {...qtyProps(it.unit)} placeholder="Ord." value={it.orderedQty} onChange={e => updateItem(idx, 'orderedQty', Number(e.target.value))}/>
+                    <input className="po-item-input narrow" style={{ flex: '1 0 60px', textAlign: 'right' }} type="number" {...qtyProps(it.unit)} placeholder="Packed" value={it.packedQty} onChange={e => updateItem(idx, 'packedQty', Number(e.target.value))}/>
+                    <UnitSelect disabled={fromSource(it)} title={fromSource(it) ? lockedTip(it) : undefined} className={`po-item-input narrow${fromSource(it) ? ' is-locked' : ''}`} style={{ flex: '0 0 74px' }} value={it.unit} onChange={v => updateItem(idx, 'unit', v)}/>
                     <input className="po-item-input narrow" style={{ flex: '0 0 58px', textAlign: 'right' }} type="number" min={0} step="0.01" placeholder="kg" value={it.weightKg} onChange={e => updateItem(idx, 'weightKg', Number(e.target.value))}/>
                     <input maxLength={2000} className="po-item-input wide" style={{ flex: '1 0 80px' }} placeholder="Remarks" value={it.remarks} onChange={e => updateItem(idx, 'remarks', e.target.value)}/>
                     <button className="coa-btn-edit" style={{ color: '#dc2626', flexShrink: 0 }} onClick={() => removeItem(idx)}><X size={12}/></button>
@@ -763,10 +765,6 @@ export default function PackingListTab({ customers, branches, products, location
               <label>
                 Packing Notes
                 <textarea maxLength={2000} rows={2} placeholder="Special packing instructions, handling notes…" value={form.packingNotes} onChange={e => setForm(p => ({ ...p, packingNotes: e.target.value }))}/>
-              </label>
-              <label>
-                Internal Notes
-                <textarea maxLength={2000} rows={2} value={form.notes} onChange={e => setForm(p => ({ ...p, notes: e.target.value }))}/>
               </label>
               <InternalNotesField party="customer" value={form.internalNotes ?? ''} onChange={v => setForm(p => ({ ...p, internalNotes: v }))}/>
             </div>

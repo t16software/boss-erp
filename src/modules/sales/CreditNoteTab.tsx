@@ -25,6 +25,8 @@ import { useDeletedParties, DeletedPartyMark } from '../shared/DeletedParty'
 import { BulkDeleteDocs } from '../shared/BulkDeleteDocs'
 import { useQuickProduct } from '../shared/QuickProduct'
 import { usePaymentPrompt } from '../shared/RecordPayment'
+import { qtyProps } from '../../services/units'
+import { UnitSelect } from '../shared/UnitSelect'
 
 type CNStatus = 'Draft' | 'Issued' | 'Settled' | 'Cancelled'
 const CN_STATUSES: CNStatus[] = ['Draft', 'Issued', 'Settled', 'Cancelled']
@@ -819,8 +821,8 @@ export default function CreditNoteTab({ customers, branches, products, tenantId,
                       wrapperStyle={{ flex: '2 1 160px', minWidth: 0 }}
                      onCreate={quickProduct.onCreate} createLabel={t => `Add product “${t}”`}/>
                   )}
-                  <input className="po-item-input" style={{ flex: '0 0 58px' }} type="number" min={0.01} step={0.01} placeholder="Qty"   value={it.qty}         onChange={e => updateItem(idx, 'qty',         Number(e.target.value))}/>
-                  <input readOnly={fromSource(it)} title={fromSource(it) ? lockedTip(it) : undefined} maxLength={255} className={`po-item-input${fromSource(it) ? ' is-locked' : ''}`} style={{ flex: '0 0 58px' }}                              placeholder="Unit"            value={it.unit}        onChange={e => updateItem(idx, 'unit',        e.target.value)}/>
+                  <input className="po-item-input" style={{ flex: '0 0 58px' }} type="number" {...qtyProps(it.unit, true)} placeholder="Qty"   value={it.qty}         onChange={e => updateItem(idx, 'qty',         Number(e.target.value))}/>
+                  <UnitSelect disabled={fromSource(it)} title={fromSource(it) ? lockedTip(it) : undefined} className={`po-item-input${fromSource(it) ? ' is-locked' : ''}`} style={{ flex: '0 0 74px' }} value={it.unit} onChange={v => updateItem(idx, 'unit', v)}/>
                   <input className="po-item-input" style={{ flex: '1 0 80px' }} type="number" min={0}       step={0.01} placeholder="Price" value={it.unitPrice}   onChange={e => updateItem(idx, 'unitPrice',   Number(e.target.value))}/>
                   <input className="po-item-input" style={{ flex: '0 0 55px' }} type="number" min={0} max={100} placeholder="0"          value={it.discountPct} onChange={e => updateItem(idx, 'discountPct', Number(e.target.value))}/>
                   <input readOnly={fromSource(it)} title={fromSource(it) ? lockedTip(it) : undefined} className={`po-item-input${fromSource(it) ? ' is-locked' : ''}`} style={{ flex: '0 0 55px' }} type="number" min={0} max={100} placeholder="0"          value={it.taxPct}      onChange={e => updateItem(idx, 'taxPct',      Number(e.target.value))}/>

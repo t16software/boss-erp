@@ -28,6 +28,8 @@ import { useDeletedParties, DeletedPartyMark } from '../shared/DeletedParty'
 import { BulkDeleteDocs } from '../shared/BulkDeleteDocs'
 import { useQuickProduct } from '../shared/QuickProduct'
 import { usePaymentPrompt } from '../shared/RecordPayment'
+import { qtyProps } from '../../services/units'
+import { UnitSelect } from '../shared/UnitSelect'
 
 type InvStatus = 'Draft' | 'Posted' | 'Paid' | 'Cancelled'
 const INV_STATUSES: InvStatus[] = ['Draft', 'Posted', 'Paid', 'Cancelled']
@@ -81,19 +83,30 @@ export type InvoiceDoc = {
   taxMode?: 'exclusive' | 'inclusive' | 'exempt'
 }
 
-/** Delivered against an invoice, per product — by the challan it was raised from or challans made against it */
+/**
+ * Delivered against an invoice, per product: its goods leave stock with its delivery challans (the challan it was
+ * raised from, challans made against it) — or with the invoice itself, if it was booked before challans moved stock
+ */
 export type InvoiceDelivery = {
-  status: 'Delivered' | 'Partly delivered' | 'Not delivered'
-  lines: { productId: number; name: string; billed: number; delivered: number }[]
+  /** In transit: everything has gone out, some of it is still on the way */
+  status: 'Delivered' | 'In transit' | 'Partly delivered' | 'Not delivered'
+  /** delivered: sent against it (delivered or on the way); inTransit: of that, still on the way */
+  lines: { productId: number; name: string; billed: number; delivered: number; inTransit?: number }[]
   challans: string[]
+  /** Its goods left with the invoice itself (booked before 1.7.0) */
+  self?: boolean
   /** Part of a sale with delivery challans (raised from one, or challans made against it) */
   linked: boolean
 }
 const qtyStr = (n: number) => (Number(n) || 0).toLocaleString('en-IN', { maximumFractionDigits: 3 })
-const DELIVERY_TAG = { Delivered: 'sl-tag sl-tag--success', 'Partly delivered': 'sl-tag sl-tag--warning', 'Not delivered': 'sl-tag' } as const
+const DELIVERY_TAG = { Delivered: 'sl-tag sl-tag--success', 'In transit': 'sl-tag sl-tag--info', 'Partly delivered': 'sl-tag sl-tag--warning', 'Not delivered': 'sl-tag' } as const
+/** "6 of 10 delivered", or "6 of 10 sent — 2 on the way" */
+const lineSent = (l: InvoiceDelivery['lines'][number]) =>
+  `${qtyStr(l.delivered)} of ${qtyStr(l.billed)} ${l.inTransit ? `sent — ${qtyStr(l.inTransit)} on the way` : 'delivered'}`
+const deliveredBy = (dl: InvoiceDelivery) => [...dl.challans, ...(dl.self ? ['the invoice itself'] : [])]
 const deliveryTip = (dl: InvoiceDelivery) => [
-  ...dl.lines.map(l => `${l.name}: ${qtyStr(l.delivered)} of ${qtyStr(l.billed)} delivered`),
-  dl.challans.length ? `Delivered on ${dl.challans.join(', ')}` : 'Nothing delivered yet',
+  ...dl.lines.map(l => `${l.name}: ${lineSent(l)}`),
+  deliveredBy(dl).length ? `Delivered with ${deliveredBy(dl).join(', ')}` : 'Not delivered yet — the goods leave stock with a delivery challan',
 ].join('\n')
 
 export type InvoiceSeed = {
@@ -422,6 +435,12 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
 
   const removeItem = (idx: number) => setForm(p => ({ ...p, items: p.items.filter((_, i) => i !== idx) }))
 
+  // Goods on the form (not only services): they leave stock with a delivery challan, not with the invoice
+  const goodsOnForm = form.items.some(it => {
+    const p = products.find(x => x.name.trim().toLowerCase() === it.productName.trim().toLowerCase())
+    return !!p && p.type !== 'Service'
+  })
+
   const formTotals = useMemo(() => {
     // Recalculate from qty / price so totals always match the tax treatment in force
     const lines = form.items.map(i => calcItem(i, gstEnabled ? form.taxMode : 'exempt'))
@@ -655,7 +674,7 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
                   tags={<>
                     {d.posOrderId && <span className="sl-tag sl-tag--warning">POS</span>}
                     {d.dvId && <span className="sl-tag" title="Raised from this delivery challan">From {d.dvNo ?? 'delivery'}</span>}
-                    {d.delivery?.linked && <span className={DELIVERY_TAG[d.delivery.status]} title={deliveryTip(d.delivery)}>{d.delivery.status}</span>}
+                    {d.delivery && <span className={DELIVERY_TAG[d.delivery.status]} title={deliveryTip(d.delivery)}>{d.delivery.status}</span>}
                     {d.recurringFrequency && d.recurringFrequency !== 'none' && <span className="sl-tag sl-tag--info">↻ {d.recurringFrequency}</span>}
                     {d.recurringParentId && <span className="sl-tag sl-tag--info" title="Made automatically from a recurring invoice">↻ auto</span>}
                   </>}
@@ -756,17 +775,19 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
                 )}
               </div>
             )}
-            {d.delivery?.linked && (
+            {d.delivery && (
               <div className="sl-delivery">
                 <div className="sl-delivery-head">
                   <strong>Delivery</strong>
                   <span className={DELIVERY_TAG[d.delivery.status]}>{d.delivery.status}</span>
-                  {d.delivery.challans.length > 0 && <span>by {d.delivery.challans.join(', ')}</span>}
+                  {deliveredBy(d.delivery).length > 0
+                    ? <span>with {deliveredBy(d.delivery).join(', ')}</span>
+                    : <span>the goods leave stock with a delivery challan</span>}
                 </div>
                 {d.delivery.lines.map(l => (
                   <div key={l.productId} className="sl-delivery-line">
                     <span>{l.name}</span>
-                    <span>{qtyStr(l.delivered)} of {qtyStr(l.billed)} delivered</span>
+                    <span>{lineSent(l)}</span>
                   </div>
                 ))}
               </div>
@@ -879,14 +900,19 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
 
         const formBody = (
           <div className="coa-modal-body">
-            {form.dvId && (
+            {form.dvId ? (
               <div className="sl-link-note">
                 <Truck size={14}/>
                 <span>
-                  Raised from delivery challan <strong>{form.dvNo ?? `#${form.dvId}`}</strong> — the sale's goods leave stock once:
-                  what the challan delivered won't leave again with this invoice, only extra products or quantities will.
+                  Raised from delivery challan <strong>{form.dvNo ?? `#${form.dvId}`}</strong> — the challan took the goods out of stock;
+                  an invoice bills them and doesn't move stock.
                   {form.billedOn?.length ? <> Part of it is already billed on {form.billedOn.join(', ')} — this invoice has what is left.</> : null}
                 </span>
+              </div>
+            ) : goodsOnForm && (
+              <div className="sl-link-note">
+                <Truck size={14}/>
+                <span>An invoice bills the goods — they leave stock with their delivery challan (<strong>Create delivery challan</strong> on the saved invoice).</span>
               </div>
             )}
             <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
@@ -1034,8 +1060,8 @@ export default function InvoiceTab({ customers, branches, products, tenantId, ca
                     wrapperStyle={{ flex: '2 1 160px', minWidth: 0 }}
                    onCreate={quickProduct.onCreate} createLabel={t => `Add product “${t}”`}/>
                 )}
-                <input className="po-item-input" style={{ flex: '0 0 58px' }} type="number" min={0.01} step={0.01} placeholder="Qty"   value={it.qty}         onChange={e => updateItem(idx, 'qty',         Number(e.target.value))}/>
-                <input readOnly={fromSource(it)} title={fromSource(it) ? lockedTip(it) : undefined} maxLength={20} className={`po-item-input${fromSource(it) ? ' is-locked' : ''}`} style={{ flex: '0 0 58px' }}                              placeholder="Unit"            value={it.unit}        onChange={e => updateItem(idx, 'unit',        e.target.value)}/>
+                <input className="po-item-input" style={{ flex: '0 0 58px' }} type="number" {...qtyProps(it.unit, true)} placeholder="Qty"   value={it.qty}         onChange={e => updateItem(idx, 'qty',         Number(e.target.value))}/>
+                <UnitSelect disabled={fromSource(it)} title={fromSource(it) ? lockedTip(it) : undefined} className={`po-item-input${fromSource(it) ? ' is-locked' : ''}`} style={{ flex: '0 0 74px' }} value={it.unit} onChange={v => updateItem(idx, 'unit', v)}/>
                 <input className="po-item-input" style={{ flex: '1 0 80px' }} type="number" min={0}       step={0.01} placeholder="Price" value={it.unitPrice}   onChange={e => updateItem(idx, 'unitPrice',   Number(e.target.value))}/>
                 {discPolicy.salesEnabled && <input className="po-item-input" style={{ flex: '0 0 55px' }} type="number" min={0} max={discPolicy.salesMaxPct} placeholder="0" title={`Up to ${discPolicy.salesMaxPct}%`} value={it.discountPct} onChange={e => updateItem(idx, 'discountPct', capDiscount(Number(e.target.value), discPolicy.salesMaxPct))}/>}
                 <input readOnly={fromSource(it)} title={fromSource(it) ? lockedTip(it) : undefined} className={`po-item-input${fromSource(it) ? ' is-locked' : ''}`} style={{ flex: '0 0 55px' }} type="number" min={0} max={100} placeholder="0"          value={it.taxPct}      onChange={e => updateItem(idx, 'taxPct',      Number(e.target.value))}/>

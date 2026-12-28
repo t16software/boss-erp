@@ -81,7 +81,7 @@ export function isLocked(kind: SalesDocKind, status: string): boolean {
   switch (kind) {
     case 'invoice':     return status !== 'Draft'
     case 'creditNote':  return status !== 'Draft'
-    case 'delivery':    return status === 'Delivered' || status === 'Cancelled'
+    case 'delivery':    return status === 'In Transit' || status === 'Delivered' || status === 'Cancelled'
     case 'packingList': return status === 'Dispatched' || status === 'Cancelled'
     case 'proposal':    return status === 'Accepted' || status === 'Cancelled'
     case 'proforma':    return status === 'Converted' || status === 'Cancelled'
@@ -93,7 +93,7 @@ export function canDelete(kind: SalesDocKind, status: string): boolean {
   switch (kind) {
     case 'invoice':    return status === 'Draft' || status === 'Cancelled'
     case 'creditNote': return status === 'Draft' || status === 'Cancelled'
-    case 'delivery':   return status !== 'Delivered'
+    case 'delivery':   return status === 'Draft' || status === 'Cancelled'   // a challan that went out: cancel it (goods back) first
     default:           return true
   }
 }
@@ -101,8 +101,8 @@ export function canDelete(kind: SalesDocKind, status: string): boolean {
 export const lockedReason = (kind: SalesDocKind, status: string) =>
   kind === 'invoice' || kind === 'creditNote'
     ? `${status} documents are in the ledger. Cancel it and create a new one to make changes.`
-    : kind === 'delivery' && status === 'Delivered'
-      ? 'Delivered vouchers have moved stock. Cancel it to reverse the stock and start again.'
+    : kind === 'delivery' && (status === 'Delivered' || status === 'In Transit')
+      ? `${status === 'Delivered' ? 'Delivered challans' : 'Challans in transit'} have taken the goods out of stock. Cancel it${status === 'In Transit' ? ' (or set it back to Draft)' : ''} to bring them back and start again.`
       : `${status} documents can't be edited.`
 
 /** Invoice is past due and still unpaid */

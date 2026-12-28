@@ -157,6 +157,8 @@ export type StockMovement = {
   productId: number; productCode: string; productName: string; unit: string
   qty: number; unitCost: number; totalCost: number
   fromLocationId: number | null; toLocationId: number | null
+  /** The bin the goods went into / came out of — every movement has one (migration 0121) */
+  binId?: number | null
   referenceNo: string; branchCode: string; notes: string; tenantId: number
 }
 
@@ -213,8 +215,11 @@ export type WarehouseRack = {
 
 export type WarehouseBin = {
   id: number; tenantId: number; rackId: number
+  /** capacity 0 = unlimited */
   code: string; name: string; capacity: number
   status: 'Active' | 'Inactive'
+  /** The location's default bin: stock is kept here unless a bin is chosen */
+  isDefault?: boolean
 }
 
 export type InventoryData = {

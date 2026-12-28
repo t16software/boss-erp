@@ -214,7 +214,7 @@ const prop = await post('/sales-flow/proposals', {
 }, T)
 const pl = await post('/sales-flow/packing-lists', {
   plNo: 'PL-0001', date: day(-15), proposalId: prop.id, customerId: C.C002.id, soRef: prop.proposalNo,
-  deliveryAddress: C.C002.address, status: 'Dispatched', notes: '20 cartons', carrier: 'In-house van',
+  deliveryAddress: C.C002.address, status: 'Dispatched', packingNotes: '20 cartons', carrier: 'In-house van',
   items: metroItems.filter(i => i.productName !== 'Installation & Setup').map(i => ({ productName: i.productName, qty: i.qty, unit: i.unit })),
   totalPackedQty: 20,
 }, T)
@@ -232,7 +232,7 @@ const sharma = await post('/sales-flow/invoices', {
   partyId: C.C001.id, date: day(-10), status: 'Paid', items: calc([line('P003', 20), line('P004', 10)]), gstType: 'cgst_sgst',
   billTo: C.C001.address, shipTo: C.C001.address,
 }, T)
-await post('/sales-flow/invoices', {
+const kumar = await post('/sales-flow/invoices', {
   partyId: C.C003.id, date: day(-6), status: 'Paid', items: calc([line('P002', 4), line('P005', 1)]), gstType: 'cgst_sgst',
   billTo: C.C003.address, shipTo: C.C003.address,
 }, T)
@@ -241,6 +241,14 @@ const delhi = await post('/sales-flow/invoices', {
   billTo: C.C004.address, shipTo: C.C004.address,
 }, T)
 await put(`/sales-flow/invoices/${delhi.id}`, { ...delhi, status: 'Overdue' }, T)   // 15-day terms, 30 days old
+// The goods leave stock with their delivery challans (an invoice bills them; it doesn't move stock)
+for (const [inv, cust, date] of [[sharma, C.C001, day(-10)], [kumar, C.C003, day(-6)], [delhi, C.C004, day(-30)]]) {
+  await post('/sales-flow/delivery-vouchers', {
+    date, customerId: cust.id, sinvId: inv.id, deliveryAddress: cust.address, status: 'Delivered', notes: `Against ${inv.docNo}`,
+    items: inv.items.filter(i => Object.values(P).find(p => p.id === i.productId)?.type !== 'Service')
+      .map(i => ({ productId: i.productId, productName: i.productName, qty: i.qty, unit: i.unit })),
+  }, T)
+}
 await post('/sales-flow/invoices', {
   partyId: C.C001.id, date: day(-1), status: 'Draft', items: calc([line('P005', 2), line('S001', 2)]), gstType: 'cgst_sgst',
   billTo: C.C001.address, shipTo: C.C001.address, notes: 'Awaiting PO confirmation',

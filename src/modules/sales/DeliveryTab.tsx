@@ -22,6 +22,8 @@ import { docPartyName, snapOf } from '../../services/partySnapshot'
 import { useDeletedParties, DeletedPartyMark } from '../shared/DeletedParty'
 import { BulkDeleteDocs } from '../shared/BulkDeleteDocs'
 import { useQuickProduct } from '../shared/QuickProduct'
+import { qtyProps } from '../../services/units'
+import { UnitSelect } from '../shared/UnitSelect'
 
 type DVStatus = 'Draft' | 'In Transit' | 'Delivered' | 'Cancelled'
 const DV_STATUSES: DVStatus[] = ['Draft', 'In Transit', 'Delivered', 'Cancelled']
@@ -624,8 +626,8 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
               <div className="sl-link-note">
                 <Truck size={14}/>
                 <span>
-                  Against invoice <strong>{form.sinvNo ?? `#${form.sinvId}`}</strong> — the sale's goods leave stock once:
-                  what the invoice already took out won't leave again with this challan, only extra products or quantities will.
+                  Against invoice <strong>{form.sinvNo ?? `#${form.sinvId}`}</strong> — its goods leave stock, and their cost is booked,
+                  when this challan goes out (In Transit or Delivered). The invoice itself doesn't move stock.
                 </span>
               </div>
             )}
@@ -661,6 +663,7 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
                 <select value={form.status} onChange={e => setForm(p => ({ ...p, status: e.target.value as DVStatus }))}>
                   {formStatusOptions('delivery', editId !== null ? docs.find(x => x.id === editId)?.status : undefined).map(s => <option key={s} value={s}>{s}</option>)}
                 </select>
+                <span className="sl-locked-hint">In Transit or Delivered: the goods leave stock. A challan that went out and is cancelled brings them back.</span>
               </label>
               <label>
                 Packing List Ref.
@@ -714,8 +717,8 @@ export default function DeliveryTab({ customers, branches, products, tenantId, c
                         wrapperStyle={{ flex: '2 1 160px', minWidth: 0 }}
                        onCreate={quickProduct.onCreate} createLabel={t => `Add product “${t}”`}/>
                     )}
-                    <input className="po-item-input narrow" style={{ flex: '0 0 65px', textAlign: 'right' }} type="number" min={0} step={0.001} placeholder="Qty" value={it.qty} onChange={e => updateItem(idx, 'qty', Number(e.target.value))}/>
-                    <input readOnly={fromSource(it)} title={fromSource(it) ? lockedTip(it) : undefined} maxLength={255} className={`po-item-input narrow${fromSource(it) ? ' is-locked' : ''}`} style={{ flex: '0 0 58px' }} placeholder="Unit" value={it.unit} onChange={e => updateItem(idx, 'unit', e.target.value)}/>
+                    <input className="po-item-input narrow" style={{ flex: '0 0 65px', textAlign: 'right' }} type="number" {...qtyProps(it.unit)} placeholder="Qty" value={it.qty} onChange={e => updateItem(idx, 'qty', Number(e.target.value))}/>
+                    <UnitSelect disabled={fromSource(it)} title={fromSource(it) ? lockedTip(it) : undefined} className={`po-item-input narrow${fromSource(it) ? ' is-locked' : ''}`} style={{ flex: '0 0 74px' }} value={it.unit} onChange={v => updateItem(idx, 'unit', v)}/>
                     <input maxLength={2000} className="po-item-input wide" style={{ flex: '1 0 90px' }} placeholder="Remarks" value={it.remarks} onChange={e => updateItem(idx, 'remarks', e.target.value)}/>
                     <button className="coa-btn-edit" style={{ color: '#dc2626', flexShrink: 0 }} onClick={() => removeItem(idx)}><X size={12}/></button>
                   </div>

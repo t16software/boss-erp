@@ -34,6 +34,8 @@ type LedgerLine = {
 
 /** Voucher prefixes the system writes itself (sales, purchases, payments, reversals …) */
 const SYSTEM_PREFIXES = ['SINV-', 'PINV-', 'RCPT-', 'PAY-', 'CN-', 'DN-', 'RFND-', 'VRFND-', 'REV-', 'ADJ-',
+  // Cost of goods delivered on a delivery challan (lib/saleStock.ts)
+  'DLV-',
   // Accounting Vouchers extension (/api/vouchers)
   'PV-', 'RV-', 'CV-', 'CRN-', 'DBN-',
   // Tours & Travel — advance received against a booking invoice (lib/travelBilling.ts)

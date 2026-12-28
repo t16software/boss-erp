@@ -33,6 +33,8 @@ import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import { defaultBranch, multiBranch } from '../../services/branchScope'
 import { RecordInternalNotes } from '../shared/InternalNotes'
 import { useQuickProduct } from '../shared/QuickProduct'
+import { stockByBin, binsOfProduct, binPath, binLocation, binLabel } from '../../services/binStock'
+import { qtyProps } from '../../services/units'
 
 type Tab = 'stocks' | 'movements' | 'adjustments' | 'valuation'
 
@@ -101,6 +103,8 @@ type MovementForm = {
   date: string; type: ManualMovementType; productId: number
   qty: number; unitCost: number; fromLocationId: number | null
   toLocationId: number | null; referenceNo: string; branchCode: string; notes: string
+  /** A transfer between bins (of one store or two); none = the product's home bin / where the goods are */
+  fromBinId?: number | null; toBinId?: number | null
 }
 
 export default function InventoryPage({ data, products, onUpdate, onReload, canWrite, tenantId, onError, onSuccess, activeTab: activeTabProp, onGoToProducts, focusProductId, onFocusConsumed }: Props) {
@@ -145,9 +149,15 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
     date: localToday(),
     type: 'Opening Stock', productId: products[0]?.id ?? 0,
     qty: 0, unitCost: 0, fromLocationId: null, toLocationId: null,
-    referenceNo: '', branchCode: '', notes: '',
+    referenceNo: '', branchCode: '', notes: '', fromBinId: null, toBinId: null,
   })
   const movFe = useFieldErrors(movForm)
+  // Where each product's stock is: every movement is in a bin
+  const binStock = useMemo(() => stockByBin(data.movements), [data.movements])
+  const productBins = useMemo(() => binsOfProduct(binStock), [binStock])
+  const binName = (id: number | null | undefined) => data.bins.find(b => b.id === id)?.name ?? ''
+  /** Bins of a location (all, when none is chosen) for the transfer form */
+  const binsIn = (loc: number | null) => data.bins.filter(b => b.status === 'Active' && (!loc || binLocation(data, b.id) === loc))
 
   // adjustment form
   const [showAdjForm, setShowAdjForm] = useState(false)
@@ -185,7 +195,8 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
       unitCost:  movForm.unitCost < 0 && 'Unit cost cannot be negative.',
       fromLocationId: movForm.type === 'Transfer' && !movForm.fromLocationId && 'Choose where the goods leave from.',
       toLocationId:   movForm.type === 'Transfer' && (!movForm.toLocationId ? 'Choose where the goods go.'
-        : movForm.toLocationId === movForm.fromLocationId && 'Choose a different location.'),
+        : movForm.toLocationId === movForm.fromLocationId && (!movForm.fromBinId || !movForm.toBinId || movForm.fromBinId === movForm.toBinId)
+          && 'Choose a different location, or two different bins of it.'),
     }) || !prod) return
     try {
       const saved = await api.post<{ movNo: string }>('/inventory/movements', { ...movForm, productCode: prod.code, productName: prod.name, unit: prod.unit })
@@ -384,6 +395,7 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
                   <th>Type</th>
                   <th>Unit</th>
                   <SortTh col="stockQty"     label="Stock Qty"       sort={stockSort} onSort={onStockSort} align="right"/>
+                  <th>Bins</th>
                   <SortTh col="reorderLevel" label="Reorder Lvl"     sort={stockSort} onSort={onStockSort} align="right"/>
                   <SortTh col="avgCost"      label="Purchase Price"  sort={stockSort} onSort={onStockSort} align="right"/>
                   <th style={{ textAlign: 'right' }}>Selling Price</th>
@@ -409,6 +421,17 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
                       <td><span style={{ fontSize: '0.75rem', padding: '1px 6px', borderRadius: 4, background: '#f1f5f9', color: '#475569' }}>{prod?.type ?? '—'}</span></td>
                       <td>{r.unit}</td>
                       <td className="inv-num">{r.stockQty.toLocaleString('en-IN')}</td>
+                      <td style={{ fontSize: '0.78rem' }} title={(productBins.get(r.productId) ?? []).map(x => `${binPath(data, x.binId)}: ${x.qty.toLocaleString('en-IN')}`).join('\n') || (prod?.binId ? `Home bin: ${binPath(data, prod.binId)}` : '')}>
+                        {(productBins.get(r.productId) ?? []).length
+                          ? <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, minWidth: 110 }}>
+                              {(productBins.get(r.productId) ?? []).map(x => (
+                                <span key={x.binId} style={{ whiteSpace: 'nowrap', padding: '1px 7px', borderRadius: 999, background: x.qty < 0 ? '#fef2f2' : '#f1f5f9', color: x.qty < 0 ? '#dc2626' : '#334155' }}>
+                                  {binName(x.binId)} <strong>{x.qty.toLocaleString('en-IN')}</strong>
+                                </span>
+                              ))}
+                            </div>
+                          : <span style={{ color: '#94a3b8', whiteSpace: 'nowrap' }}>{binName(prod?.binId) || '—'}</span>}
+                      </td>
                       <td className="inv-num">{r.reorderLevel.toLocaleString('en-IN')}</td>
                       <td className="inv-num">₹{r.avgCost.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                       <td className="inv-num">₹{(prod?.sellingPrice ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
@@ -676,7 +699,7 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
                   <SortTh col="qty"        label="Qty"         sort={movSort} onSort={onMovSort}/>
                   <SortTh col="unitCost"   label="Unit Cost"   sort={movSort} onSort={onMovSort}/>
                   <SortTh col="totalCost"  label="Total Cost"  sort={movSort} onSort={onMovSort}/>
-                  <th>From</th><th>To</th><th>Reference</th>
+                  <th>From</th><th>To</th><th>Bin</th><th>Reference</th>
                 </tr>
               </thead>
               <tbody>
@@ -695,6 +718,7 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
                     <td className="inv-num">&#8377;{m.totalCost.toLocaleString('en-IN')}</td>
                     <td>{m.fromLocationId ? locName(m.fromLocationId) : '—'}</td>
                     <td>{m.toLocationId ? locName(m.toLocationId) : '—'}</td>
+                    <td style={{ fontSize: '0.78rem' }} title={binPath(data, m.binId)}>{binName(m.binId) || '—'}</td>
                     <td className="inv-mono">{m.referenceNo || '—'}</td>
                   </tr>
                 ))}
@@ -1017,7 +1041,7 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
               <label>
                 <span>Quantity <span className="req">*</span></span>
                 <input
-                  type="number" min={0.01} step={0.01}
+                  type="number" {...qtyProps(products.find(p => p.id === movForm.productId)?.unit, true)}
                   value={movForm.qty}
                   className={movFe.cls('qty')}
                   onChange={e => setMovForm(f => ({ ...f, qty: Number(e.target.value) }))}
@@ -1057,6 +1081,24 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
                 <FieldError msg={movFe.errors.toLocationId}/>
               </label>)}
             </div>
+            {movForm.type === 'Transfer' && (
+              <div className="inv-form-row">
+                <label>
+                  <span>From Bin</span>
+                  <select value={movForm.fromBinId ?? ''} onChange={e => setMovForm(f => ({ ...f, fromBinId: e.target.value ? Number(e.target.value) : null }))}>
+                    <option value="">— Where the goods are —</option>
+                    {binsIn(movForm.fromLocationId).map(b => <option key={b.id} value={b.id}>{binLabel(binPath(data, b.id))}</option>)}
+                  </select>
+                </label>
+                <label>
+                  <span>To Bin</span>
+                  <select value={movForm.toBinId ?? ''} onChange={e => setMovForm(f => ({ ...f, toBinId: e.target.value ? Number(e.target.value) : null }))}>
+                    <option value="">— The product's home bin —</option>
+                    {binsIn(movForm.toLocationId).map(b => <option key={b.id} value={b.id}>{binLabel(binPath(data, b.id))}</option>)}
+                  </select>
+                </label>
+              </div>
+            )}
             <div className="inv-form-row">
               <label>
                 <span>Reference No</span>
@@ -1203,7 +1245,7 @@ export default function InventoryPage({ data, products, onUpdate, onReload, canW
                         <td className="inv-num">{item.systemQty}</td>
                         <td>
                           <input
-                            type="number" min={0} step={1}
+                            type="number" {...qtyProps(item.unit)}
                             className="inv-qty-input"
                             value={item.physicalQty}
                             onChange={e => updateAdjItemPhysical(item.productId, Number(e.target.value))}

@@ -8,6 +8,7 @@ import { PlatformMark } from './Channels'
 import type { Channel, Order } from './ecomTypes'
 import { fromMax, clampFrom, clampTo, localToday } from '../../services/dates'
 import { usePageSize } from '../shared/tableUtils'
+import { qtyProps } from '../../services/units'
 
 const STATUSES = ['New', 'Needs Mapping', 'Error', 'Invoiced', 'Part Refunded', 'Refunded', 'Cancelled', 'Skipped']
 const ACTIONABLE = ['New', 'Needs Mapping', 'Error', 'Skipped']
@@ -167,7 +168,7 @@ export default function OnlineOrders({ channels, channelId, setChannelId, canWri
             <b style={{ fontSize: '0.78rem', color: '#334155' }}>Items returned</b>
             {refund.o.lines.filter(l => !l.shipping && l.sku).map(l => (
               <div key={l.sku} className="ec-ret-line"><span className="coa-code">{l.sku}</span><span style={{ flex: 1, fontSize: '0.8rem' }}>{l.name}</span>
-                <input type="number" min={0} max={l.qty} value={refund.qty[l.sku] ?? ''} placeholder={`0 of ${l.qty}`} onChange={e => setRefund({ ...refund, qty: { ...refund.qty, [l.sku]: e.target.value } })}/></div>
+                <input type="number" {...qtyProps('Nos')} max={l.qty} value={refund.qty[l.sku] ?? ''} placeholder={`0 of ${l.qty}`} onChange={e => setRefund({ ...refund, qty: { ...refund.qty, [l.sku]: e.target.value } })}/></div>
             ))}
           </div>
           <label className="trv-check coa-form-full"><input type="checkbox" checked={refund.restock} onChange={e => setRefund({ ...refund, restock: e.target.checked })}/> Put returned items back into stock</label>

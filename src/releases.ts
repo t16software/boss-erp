@@ -24,6 +24,32 @@ export type Release = {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.7.0',
+    date: '2026-12-28',
+    title: 'Goods leave stock with the delivery challan, and every stock is in a bin',
+    added: [
+      'Every business has a main store: Warehouse → Main Store › Main Zone › Main Aisle › Main Rack › Main Bin, with unlimited space. All products and their stock are kept in a bin — the Main Bin unless you choose another.',
+      'Each product has a home bin (Products → Edit → Home Bin): its stock goes in there. Goods go out from wherever they are.',
+      'See where your stock is: Warehouse → Bins shows what each bin holds, Inventory → Stocks the bins of each product, and Movements the bin of each movement.',
+      'Move stock between bins with a transfer (Inventory → New Movement → Transfer, From Bin / To Bin) — also between two bins of the same store.',
+      'A bin that holds stock, or the main bin, can’t be deleted — nor the rack, aisle, zone or location it is in.',
+      'Units are picked, not typed: every unit box (sales and purchase lines, Quick Invoice, Quick GRN, products, invoice defaults) is a search-and-select list — type “kilo” to find Kg, “sq” for Sq ft. A unit saved earlier with another spelling is kept.',
+    ],
+    improved: [
+      'Stock moves when goods leave your store: a delivery challan takes them out of stock when it goes out — In Transit, or straight to Delivered. A sales invoice bills the goods and no longer moves stock. POS bills work as before — the goods leave at the counter.',
+      'A challan that went out and is cancelled means the goods came back: they return to stock (and their cost leaves the accounts). A draft challan never moved anything, so cancelling it changes nothing. A challan in transit can also be set back to Draft, which brings its goods back.',
+      'The cost of the goods goes with them: a challan that goes out books it (Cost of Goods Sold against Stock in Hand, on voucher DLV-<challan no.> — a Delivery Note in the Day Book), so the stock in hand in your accounts always matches the goods in the store.',
+      'Every invoice with goods shows where they are — Not delivered, Partly delivered, In transit or Delivered, per product. Use “Create delivery challan” on the invoice to send what is left.',
+      'Invoices booked before this update keep the stock they took. A challan made for one of them now delivers on paper only — the goods are not taken out twice.',
+      'A credit note can put back into stock only goods that were delivered.',
+    ],
+    fixed: [
+      'Delivered challans that were never invoiced had no cost of goods in the accounts; it is booked now.',
+      'Sale proposals and packing lists had two “Internal notes” boxes — and the extra one was printed on the document. It is gone; anything typed in it is now in the internal notes, which are never printed.',
+      'Quantities follow their unit: things you count (Nos, Pcs, Box, Set, Pack …) go up and down in whole numbers — 10 → 9 → 8, not 9.99 — and 9.5 becomes 10; things you measure (Kg, Litre, Metre …) keep decimals. In every quantity box: sales and purchase documents, Quick Invoice, Quick GRN, inventory, products and manufacturing.',
+    ],
+  },
+  {
     version: '1.6.0',
     date: '2026-12-28',
     title: 'Delivery challans and invoices take stock out once, and invoices show what is delivered',

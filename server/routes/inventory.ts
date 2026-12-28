@@ -273,6 +273,43 @@ router.delete('/adjustments/:id', async (req: Request, res: Response, next) => {
   } catch (err) { next(err) }
 })
 
+/**
+ * Every stock is in a bin (migration 0121): a bin that has held stock, or is a location's default bin, can't be
+ * deleted — nor the location, zone, aisle or rack it is in. Move the stock to another bin first.
+ */
+const BIN_OF: Record<string, string> = { locations: 'z.location_id', zones: 'z.id', aisles: 'a.id', racks: 'r.id', bins: 'b.id' }
+for (const part of Object.keys(BIN_OF)) {
+  router.delete(`/${part}/:id`, async (req: Request, res: Response, next) => {
+    try {
+      const { rows: [hit] } = await pool.query(
+        `SELECT b.name, b.is_default FROM warehouse_bins b JOIN warehouse_racks r ON r.id = b.rack_id
+           JOIN warehouse_aisles a ON a.id = r.aisle_id JOIN warehouse_zones z ON z.id = a.zone_id
+          WHERE b.tenant_id = $1 AND ${BIN_OF[part]} = $2 AND (b.is_default OR EXISTS (SELECT 1 FROM stock_movements m WHERE m.bin_id = b.id))
+          ORDER BY b.is_default DESC LIMIT 1`, [req.user!.tenantId, Number(req.params.id)])
+      if (hit) {
+        const what = part === 'bins' ? hit.name : `It has ${hit.name}, which`
+        throw new RuleError(hit.is_default
+          ? `${what} is where stock is kept when no bin is chosen — it can't be deleted.`
+          : `${what} holds stock (it has stock movements) — move the stock to another bin first.`)
+      }
+      next()
+    } catch (err) { next(err) }
+  })
+}
+
+/** GET /bins/paths — every bin with where it is: "Main Store › Main Zone › Main Aisle › Main Rack › Main Bin" */
+router.get('/bins/paths', async (req: Request, res: Response, next) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT b.id, b.code, b.name, b.is_default, b.capacity, b.status, z.location_id,
+              CONCAT_WS(' › ', l.name, z.name, a.name, r.name, b.name) AS path
+         FROM warehouse_bins b JOIN warehouse_racks r ON r.id = b.rack_id JOIN warehouse_aisles a ON a.id = r.aisle_id
+         JOIN warehouse_zones z ON z.id = a.zone_id JOIN stock_locations l ON l.id = z.location_id
+        WHERE b.tenant_id = $1 ORDER BY b.is_default DESC, path`, [req.user!.tenantId])
+    res.json(rows.map(toCamel))
+  } catch (err) { next(err) }
+})
+
 router.use('/locations', crudRouter({ table: 'stock_locations',   orderBy: 'name',      searchColumns: ['name', 'code'] }))
 /**
  * Manual stock movements. Purchases, sales, returns and adjustments create their own
@@ -280,8 +317,9 @@ router.use('/locations', crudRouter({ table: 'stock_locations',   orderBy: 'name
  * one changes the product's stock in the same transaction. Movements are an audit trail:
  * they can't be edited or deleted (post a counter-movement or an adjustment instead).
  *
- * A 'Transfer' moves goods between two locations: it is recorded as a Transfer Out from one and a
- * Transfer In to the other, so the product's total stock does not change.
+ * A 'Transfer' moves goods between two locations, or two bins of one: it is recorded as a Transfer Out from
+ * one and a Transfer In to the other, so the product's total stock does not change. A bin names its location;
+ * a movement given no bin goes to the product's home bin / comes from where the goods are (migration 0121).
  */
 const MANUAL_IN  = ['Opening Stock', 'Transfer In', 'Production In']
 const MANUAL_OUT = ['Transfer Out', 'Production Out']
@@ -300,11 +338,24 @@ router.post('/movements', async (req: Request, res: Response, next) => {
     const date = assertDate('Movement date', b.date)
     const unitCostIn = Number(b.unitCost ?? b.unit_cost)
     if (unitCostIn < 0) throw new RuleError('Unit cost can\'t be negative.')
-    const fromLoc = Number(b.fromLocationId ?? b.from_location_id) || null
-    const toLoc   = Number(b.toLocationId ?? b.to_location_id) || null
+    let fromLoc = Number(b.fromLocationId ?? b.from_location_id) || null
+    let toLoc   = Number(b.toLocationId ?? b.to_location_id) || null
+    const fromBin = Number(b.fromBinId ?? b.from_bin_id) || null
+    const toBin   = Number(b.toBinId ?? b.to_bin_id) || null
+    // A bin is in a location: it names the location the goods leave from / go to
+    const binLocation = async (bin: number, loc: number | null, side: string) => {
+      const { rows: [r] } = await pool.query(
+        `SELECT z.location_id FROM warehouse_bins b JOIN warehouse_racks r ON r.id = b.rack_id JOIN warehouse_aisles a ON a.id = r.aisle_id
+           JOIN warehouse_zones z ON z.id = a.zone_id WHERE b.id = $1 AND b.tenant_id = $2`, [bin, tenantId])
+      if (!r) throw new RuleError('A chosen bin no longer exists.')
+      if (loc && Number(r.location_id) !== loc) throw new RuleError(`The bin the goods ${side} is not in that location.`)
+      return Number(r.location_id)
+    }
+    if (fromBin) fromLoc = await binLocation(fromBin, fromLoc, 'leave from')
+    if (toBin) toLoc = await binLocation(toBin, toLoc, 'go to')
     if (type === 'Transfer') {
       if (!fromLoc || !toLoc) throw new RuleError('Choose the location the goods leave and the one they go to.')
-      if (fromLoc === toLoc) throw new RuleError('Choose two different locations for a transfer.')
+      if (fromLoc === toLoc && (!fromBin || !toBin || fromBin === toBin)) throw new RuleError('Choose two different locations, or two different bins, for a transfer.')
     }
     const locIds = [fromLoc, toLoc].filter(Boolean)
     if (locIds.length) {
@@ -318,8 +369,8 @@ router.post('/movements', async (req: Request, res: Response, next) => {
     const unitCost = unitCostIn > 0 ? unitCostIn : Number(p.purchase_price) || 0
     // A transfer is two legs that cancel out; anything else is one movement
     const legs = type === 'Transfer'
-      ? [{ type: 'Transfer Out', from: fromLoc, to: null }, { type: 'Transfer In', from: null, to: toLoc }]
-      : [{ type, from: fromLoc, to: toLoc }]
+      ? [{ type: 'Transfer Out', from: fromLoc, to: null, bin: fromBin }, { type: 'Transfer In', from: null, to: toLoc, bin: toBin }]
+      : [{ type, from: fromLoc, to: toLoc, bin: MANUAL_IN.includes(type) ? toBin : fromBin }]
     const client = await pool.connect()
     try {
       await client.query('BEGIN')
@@ -331,10 +382,10 @@ router.post('/movements', async (req: Request, res: Response, next) => {
         const { rows: [mov] } = await client.query(
           `INSERT INTO stock_movements
              (tenant_id, mov_no, date, type, product_id, product_code, product_name, unit, qty, unit_cost, total_cost,
-              from_location_id, to_location_id, reference_no, branch_code, notes)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *`,
+              from_location_id, to_location_id, reference_no, branch_code, notes, bin_id)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING *`,
           [tenantId, movNo, date, leg.type, p.id, p.code, p.name, p.unit ?? 'Nos', qty, unitCost,
-           round2(qty * unitCost), leg.from, leg.to, b.referenceNo ?? '', b.branchCode ?? '', b.notes ?? ''])
+           round2(qty * unitCost), leg.from, leg.to, b.referenceNo ?? '', b.branchCode ?? '', b.notes ?? '', leg.bin])
         saved.push(mov)
         // Opening stock is value the business starts with: into the books too (DR Stock in Hand, CR Opening Balance Equity)
         if (leg.type === 'Opening Stock') await postOpeningStock(client, tenantId, movNo, date, String(b.branchCode ?? ''), qty * unitCost, `${p.code} ${p.name}`)

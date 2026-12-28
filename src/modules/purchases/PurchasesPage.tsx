@@ -25,6 +25,8 @@ import { BulkDeleteDocs } from '../shared/BulkDeleteDocs'
 import { useQuickProduct } from '../shared/QuickProduct'
 import { useQuickVendor } from '../shared/QuickCustomer'
 import { usePaymentPrompt, type PaymentChoice } from '../shared/RecordPayment'
+import { qtyProps } from '../../services/units'
+import { UnitSelect } from '../shared/UnitSelect'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -643,8 +645,8 @@ function PurchaseTabPanel({ tab, vendors, branches, products, tenantId, canWrite
                   inputClassName="po-item-input wide"
                   wrapperStyle={{ flex: '2 1 150px', minWidth: 0 }}
                  onCreate={quickProduct.onCreate} createLabel={t => `Add product “${t}”`}/>
-                <input className="po-item-input" style={{ flex: '0 0 58px' }} type="number" min={0.001} step={0.001} value={it.qty}       onChange={e => updateItem(idx, 'qty',       Number(e.target.value))}/>
-                <input maxLength={20} className="po-item-input" style={{ flex: '0 0 58px' }} placeholder="Unit"               value={it.unit}      onChange={e => updateItem(idx, 'unit',      e.target.value)}/>
+                <input className="po-item-input" style={{ flex: '0 0 58px' }} type="number" {...qtyProps(it.unit, true)} value={it.qty}       onChange={e => updateItem(idx, 'qty',       Number(e.target.value))}/>
+                <UnitSelect className="po-item-input" style={{ flex: '0 0 74px' }} value={it.unit} onChange={v => updateItem(idx, 'unit', v)}/>
                 <input className="po-item-input" style={{ flex: '1 0 80px' }} type="number" min={0} step={0.01} value={it.unitPrice} onChange={e => updateItem(idx, 'unitPrice', Number(e.target.value))}/>
                 <input className="po-item-input" style={{ flex: '0 0 55px' }} type="number" min={0} max={100}   value={it.taxPct}    onChange={e => updateItem(idx, 'taxPct',    Number(e.target.value))}/>
                 <span className="po-item-total" style={{ flex: '0 0 76px' }}>{INR(it.total)}</span>

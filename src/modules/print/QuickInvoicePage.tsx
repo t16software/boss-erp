@@ -25,6 +25,8 @@ import { api, decodeJwt, getToken } from '../../services/api'
 import { QuickCustomerDialog } from '../shared/QuickCustomer'
 import { UserPlus } from 'lucide-react'
 import { useQuickProduct } from '../shared/QuickProduct'
+import { qtyProps } from '../../services/units'
+import { UnitSelect } from '../shared/UnitSelect'
 
 type InvoiceType = 'sales' | 'purchase' | 'quotation'
 /** intra = CGST + SGST · inter = IGST · lut = SEZ / export under LUT, zero-rated */
@@ -377,7 +379,8 @@ export default function QuickInvoicePage() {
           proposalNo: invoiceNo.trim() || undefined, date: invoiceDate, validUntil: dueDate || invoiceDate, customerId: party.id, email: '',
           subject: `Quotation for ${party.name}`, introText: '', status: 'Draft', items,
           subtotal: totals.gross, totalDiscount: totals.discount, totalTax: totals.tax, grandTotal: totals.taxable + totals.tax,
-          terms, notes,
+          // A proposal prints its terms; the quotation's note goes with them
+          terms: [terms, notes].map(s => s.trim()).filter(Boolean).join('\n\n'),
         })
         setSaved({ id: v.id, no: v.proposalNo, status: v.status }); setInvoiceNo(v.proposalNo)
       } else {
@@ -629,7 +632,7 @@ export default function QuickInvoicePage() {
                       <div className={`qm-line-body${showGst ? '' : ' no-gst'}`}>
                         <div className="qm-stepper" role="group" aria-label={`Quantity of ${l.name}`}>
                           <button type="button" aria-label="Less" onClick={() => setLine(l.id, { qty: Math.max(0, (Number(l.qty) || 0) - 1) })}><Minus size={18} strokeWidth={2.5}/></button>
-                          <input inputMode="decimal" value={l.qty} onChange={e => setLine(l.id, { qty: Number(e.target.value.replace(/[^0-9.]/g, '')) || 0 })} aria-label="Quantity"/>
+                          <input inputMode="decimal" {...qtyProps(l.unit)} value={l.qty} onChange={e => setLine(l.id, { qty: Number(e.target.value.replace(/[^0-9.]/g, '')) || 0 })} aria-label="Quantity"/>
                           <button type="button" aria-label="More" onClick={() => setLine(l.id, { qty: (Number(l.qty) || 0) + 1 })}><Plus size={18} strokeWidth={2.5}/></button>
                         </div>
                         <label className="qm-mini">Rate / {l.unit || 'unit'}
@@ -1060,8 +1063,8 @@ export default function QuickInvoicePage() {
                         <button type="button" className="qi-remove qi-screen" onClick={() => removeLine(l.id)} title="Remove line" aria-label={`Remove line ${i + 1}`}><X size={12}/></button>
                       </td>
                       <td><input maxLength={8} className="qi-field c" value={l.hsn} onChange={e => setLine(l.id, { hsn: e.target.value })} placeholder="—"/></td>
-                      <td><input maxLength={255} className="qi-field c" value={l.unit} onChange={e => setLine(l.id, { unit: e.target.value })}/></td>
-                      <td><input className="qi-field r" type="number" min={0} step="any" value={l.qty} onChange={e => setLine(l.id, { qty: Number(e.target.value) })}/></td>
+                      <td><UnitSelect className="qi-field c" value={l.unit} onChange={v => setLine(l.id, { unit: v })}/></td>
+                      <td><input className="qi-field r" type="number" {...qtyProps(l.unit)} value={l.qty} onChange={e => setLine(l.id, { qty: Number(e.target.value) })}/></td>
                       <td>
                         <input className="qi-field r qi-screen" type="number" min={0} step="any" value={l.rate} onChange={e => setLine(l.id, { rate: Number(e.target.value) })}
                           onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addLine() } }}/>

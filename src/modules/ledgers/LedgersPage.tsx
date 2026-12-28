@@ -16,7 +16,7 @@ type Tab = 'journal' | 'soa'
  * Documents post their own vouchers (sales, purchases, notes, POS, payments, receipts, contra, assets, payroll):
  * Journal Entries lists only journal vouchers — every voucher is in Accounts → Day Book.
  */
-const DOCUMENT_VOUCHER = /^(SINV|PINV|CN|DN|GRN|POS|PV|RV|CV|DEP|AST|PAY|SAL)/i
+const DOCUMENT_VOUCHER = /^(SINV|PINV|CN|DN|DLV|GRN|POS|PV|RV|CV|DEP|AST|PAY|SAL)/i
 export const isJournalVoucher = (voucherNo: string) => !DOCUMENT_VOUCHER.test(voucherNo)
 type CoaType = 'Asset' | 'Liability' | 'Equity' | 'Income' | 'Expense'
 

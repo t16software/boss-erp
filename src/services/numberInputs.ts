@@ -5,6 +5,7 @@
  * Applies to <input type="number"> and text boxes with inputmode="decimal" / "numeric".
  * Money boxes (price, rate, cost, amount, ₹ …) take at most 2 decimals — paise, never 99.98856966.
  * With whole-rupee prices on (Finance & Tax), price boxes also round to whole rupees when left.
+ * Quantities of counted units (Nos, Pcs, Box …, marked data-whole by services/units.ts) round to whole numbers when left.
  * The value is set through the native setter, so React still sees the change and the form's onChange gets "1".
  */
 // A box holding a code made of digits (an email code, autocomplete="one-time-code", or marked data-code) is not
@@ -65,6 +66,15 @@ export function installNumberInputFix() {
   document.addEventListener('change', e => {
     const el = e.target
     if (!wholeRupee || !isNumberBox(el) || el.value === '' || !isPriceBox(el)) return
+    const n = Number(el.value)
+    if (!Number.isFinite(n) || Number.isInteger(n)) return
+    setNative.call(el, String(Math.round(n)))
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+  }, true)
+  // A counted unit's quantity (Nos, Pcs, Box … — services/units.ts): a whole number as you leave the box (9.5 → 10)
+  document.addEventListener('change', e => {
+    const el = e.target
+    if (!isNumberBox(el) || el.value === '' || !('whole' in el.dataset)) return
     const n = Number(el.value)
     if (!Number.isFinite(n) || Number.isInteger(n)) return
     setNative.call(el, String(Math.round(n)))

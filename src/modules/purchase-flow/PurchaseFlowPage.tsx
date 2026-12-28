@@ -21,6 +21,8 @@ import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import { defaultBranch, canPickBranch, multiBranch } from '../../services/branchScope'
 import { usePageSize, RowsSelect } from '../shared/tableUtils'
 import BranchTag from '../shared/BranchTag'
+import { qtyProps } from '../../services/units'
+import { UnitSelect } from '../shared/UnitSelect'
 
 const INR = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2 })
 const TODAY = () => localToday()
@@ -104,8 +106,8 @@ function ItemEditor({ items, onChange }: { items: PFItem[]; onChange: (items: PF
         <div key={item.id} className="po-item-row">
           <span className="po-item-num">{idx + 1}</span>
           <input maxLength={120} className="po-item-input" placeholder="Product" value={item.productName} onChange={e => updateItem(item.id, 'productName', e.target.value)} />
-          <input className="po-item-input po-item-short" type="number" placeholder="Qty" value={item.qty} onChange={e => updateItem(item.id, 'qty', +e.target.value)} />
-          <input maxLength={20} className="po-item-input po-item-short" placeholder="Unit" value={item.unit} onChange={e => updateItem(item.id, 'unit', e.target.value)} />
+          <input className="po-item-input po-item-short" type="number" {...qtyProps(item.unit)} placeholder="Qty" value={item.qty} onChange={e => updateItem(item.id, 'qty', +e.target.value)} />
+          <UnitSelect className="po-item-input po-item-short" value={item.unit} onChange={v => updateItem(item.id, 'unit', v)}/>
           <input className="po-item-input po-item-short" type="number" placeholder="Price" value={item.unitPrice} onChange={e => updateItem(item.id, 'unitPrice', +e.target.value)} />
           <input className="po-item-input po-item-short" type="number" placeholder="Tax%" value={item.taxPct} onChange={e => updateItem(item.id, 'taxPct', +e.target.value)} />
           <span className="po-item-total">{INR(item.total)}</span>

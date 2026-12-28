@@ -71,7 +71,18 @@ export async function ensureTenantDatabase(
   // Every organisation has a settings row (Business Control saves update it); all columns have defaults
   await poolForTenant(tenantId).query('INSERT INTO system_config (tenant_id) VALUES ($1) ON CONFLICT (tenant_id) DO NOTHING', [tenantId])
   await ensureMainBranch(tenantId)
+  await ensureMainStore(tenantId)
   return { created }
+}
+
+/**
+ * Every organisation keeps its goods in bins: a main store — "Main Store" → Main Zone → Main Aisle → Main Rack →
+ * Main Bin (unlimited) — where all stock is kept unless another bin is chosen (migration 0121)
+ */
+export async function ensureMainStore(tenantId: number): Promise<void> {
+  const db = poolForTenant(tenantId)
+  const { rows: [fn] } = await db.query(`SELECT to_regprocedure('boss_default_bin(integer,integer)') IS NOT NULL AS ok`)
+  if (fn?.ok) await db.query('SELECT boss_default_bin($1, NULL)', [tenantId])
 }
 
 /**

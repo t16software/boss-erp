@@ -40,7 +40,7 @@ function range(req: Request) {
 
 /** What kind of voucher a number is (from its prefix) */
 const KINDS: [RegExp, string][] = [
-  [/^SINV/i, 'Sales'], [/^PINV/i, 'Purchase'], [/^CN/i, 'Credit Note'], [/^DN/i, 'Debit Note'], [/^GRN/i, 'Receipt Note'],
+  [/^SINV/i, 'Sales'], [/^PINV/i, 'Purchase'], [/^CN/i, 'Credit Note'], [/^DN/i, 'Debit Note'], [/^GRN/i, 'Receipt Note'], [/^DLV/i, 'Delivery Note'],
   [/^POS/i, 'POS Sale'], [/^PV/i, 'Payment'], [/^RV/i, 'Receipt'], [/^CV/i, 'Contra'], [/^JV/i, 'Journal'],
   [/^(DEP|AST)/i, 'Asset'], [/^(PAY|SAL)/i, 'Payroll'],
 ]

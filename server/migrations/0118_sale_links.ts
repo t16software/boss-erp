@@ -7,8 +7,8 @@
  *
  * Correction: "Create invoice" on a challan used to lose the link — the invoice was saved as a direct sale (its note
  * "From DC-…") and took the delivered goods out of stock a second time. Such invoices are linked to their challan
- * again (same customer, challan not cancelled), and every linked sale is re-balanced: per product, out of stock =
- * the larger of delivered and billed — the second take-out goes back into stock.
+ * again (same customer, challan not cancelled), and every linked sale is re-balanced (lib/saleStock.ts) — the
+ * second take-out goes back into stock.
  */
 import type pg from 'pg'
 import { syncSaleGroup } from '../lib/saleStock.js'

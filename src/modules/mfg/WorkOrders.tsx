@@ -8,6 +8,7 @@ import { n, qtyFmt, type BomRow, type WoDetail, type WoOp, type WorkOrder, type 
 import { usePageSize } from '../shared/tableUtils'
 import { useLatest } from '../../services/useLatest'
 import { RecordInternalNotes } from '../shared/InternalNotes'
+import { qtyProps } from '../../services/units'
 
 type Props = { canWrite: boolean; openId: number | null; setOpenId: (id: number | null) => void; onSuccess: (m: string) => void; onError: (m: string) => void }
 type Filter = 'open' | WoStatus | 'all'
@@ -100,7 +101,7 @@ function NewOrder({ onClose, onCreated, onError }: { onClose: () => void; onCrea
             {boms.map(b => <option key={b.id} value={b.id}>{b.productName} — {b.bomNo} v{b.version}{b.isDefault ? '' : ' (alternate)'}</option>)}
           </select>
         <FieldError msg={fe.errors.bomId}/></label>
-        <label>Quantity <span className="req">*</span><input className={fe.cls('qty')} type="number" min={0} value={f.qty} onChange={e => setF({ ...f, qty: e.target.value })} placeholder={bom ? `in ${bom.productUnit}` : ''}/><FieldError msg={fe.errors.qty}/></label>
+        <label>Quantity <span className="req">*</span><input className={fe.cls('qty')} type="number" {...qtyProps(bom?.productUnit)} value={f.qty} onChange={e => setF({ ...f, qty: e.target.value })} placeholder={bom ? `in ${bom.productUnit}` : ''}/><FieldError msg={fe.errors.qty}/></label>
         <label>Priority<select value={f.priority} onChange={e => setF({ ...f, priority: e.target.value })}>{['Low', 'Normal', 'High', 'Urgent'].map(p => <option key={p}>{p}</option>)}</select></label>
         <label>Planned Start<input type="date" value={f.plannedStart} onChange={e => setF({ ...f, plannedStart: e.target.value })}/></label>
         <label>Due By<input className={fe.cls('plannedEnd')} type="date" value={f.plannedEnd} min={f.plannedStart} onChange={e => setF({ ...f, plannedEnd: e.target.value })}/><FieldError msg={fe.errors.plannedEnd}/></label>
@@ -221,7 +222,7 @@ function OrderDetail({ id, canWrite, onBack, onSuccess, onError }: { id: number;
           <thead><tr><th>Material</th><th style={{ textAlign: 'right' }}>Still to issue</th><th style={{ textAlign: 'right' }}>In stock</th><th style={{ textAlign: 'right' }}>Issue now</th></tr></thead>
           <tbody>{comps.map(m => (
             <tr key={m.id}><td>{m.name}</td><td style={{ textAlign: 'right' }}>{qtyFmt(toIssue(m))} {m.unit}</td><td style={{ textAlign: 'right', color: toIssue(m) > n(m.stockQty) ? '#b91c1c' : '#64748b' }}>{qtyFmt(m.stockQty)}</td>
-              <td style={{ textAlign: 'right' }}><input type="number" min={0} step="any" className="coa-search mfg-num" value={issue.qty[m.id] ?? ''} onChange={e => setIssue({ ...issue, qty: { ...issue.qty, [m.id]: e.target.value } })}/></td></tr>
+              <td style={{ textAlign: 'right' }}><input type="number" {...qtyProps(m.unit)} className="coa-search mfg-num" value={issue.qty[m.id] ?? ''} onChange={e => setIssue({ ...issue, qty: { ...issue.qty, [m.id]: e.target.value } })}/></td></tr>
           ))}</tbody>
         </table>
         <p className="trv-help" style={{ marginTop: 8 }}>Stock goes out as “Production Out” at each material's current cost, and the value moves to Work in Progress in the accounts.</p>
@@ -270,7 +271,7 @@ function OrderDetail({ id, canWrite, onBack, onSuccess, onError }: { id: number;
         }) && void act('edit', async () => { await api.put(`/mfg/work-orders/${id}`, { ...edit, qty: Number(edit.qty), plannedStart: edit.plannedStart || null, plannedEnd: edit.plannedEnd || null }); setEdit(null); return 'Work order updated' })}><Save size={14}/> Save</button>
       </>}>
         <div className="coa-form-grid" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
-          <label>Quantity <span className="req">*</span><input className={eFe.cls('qty')} type="number" min={0} value={edit.qty} onChange={e => setEdit({ ...edit, qty: e.target.value })}/><FieldError msg={eFe.errors.qty}/></label>
+          <label>Quantity <span className="req">*</span><input className={eFe.cls('qty')} type="number" {...qtyProps(w.unit)} value={edit.qty} onChange={e => setEdit({ ...edit, qty: e.target.value })}/><FieldError msg={eFe.errors.qty}/></label>
           <label>Priority<select value={edit.priority} onChange={e => setEdit({ ...edit, priority: e.target.value })}>{['Low', 'Normal', 'High', 'Urgent'].map(p => <option key={p}>{p}</option>)}</select></label>
           <label>Planned Start<input type="date" value={edit.plannedStart} onChange={e => setEdit({ ...edit, plannedStart: e.target.value })}/></label>
           <label>Due By<input className={eFe.cls('plannedEnd')} type="date" value={edit.plannedEnd} onChange={e => setEdit({ ...edit, plannedEnd: e.target.value })}/><FieldError msg={eFe.errors.plannedEnd}/></label>

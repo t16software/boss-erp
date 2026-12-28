@@ -23,6 +23,8 @@ export type Product = {
   hsn: string
   stockQty: number
   reorderLevel: number
+  /** Home bin: where its stock goes in (the main bin unless chosen) */
+  binId?: number | null
   description?: string
   status: 'Active' | 'Inactive'
   tenantId: number

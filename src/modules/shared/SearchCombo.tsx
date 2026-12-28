@@ -63,6 +63,8 @@ type Props = {
   onCreate?: (text: string) => void | Promise<number | string | null | undefined>
   /** The label of that option (default: Add “text”) */
   createLabel?: (text: string) => string
+  /** The list opens at least this wide, kept on screen (a narrow box such as a unit) */
+  minListWidth?: number
 }
 
 export default function SearchCombo({
@@ -78,6 +80,7 @@ export default function SearchCombo({
   hasError,
   strict = false,
   onClear,
+  minListWidth = 0,
   ariaLabel,
   onCreate,
   createLabel = t => `Add “${t}”`,
@@ -103,9 +106,10 @@ export default function SearchCombo({
   const calcPos = useCallback(() => {
     if (inputRef.current) {
       const r = inputRef.current.getBoundingClientRect()
-      setDropPos({ top: r.bottom, left: r.left, width: r.width })
+      const width = Math.max(r.width, minListWidth)
+      setDropPos({ top: r.bottom, left: Math.max(8, Math.min(r.left, window.innerWidth - width - 8)), width })
     }
-  }, [])
+  }, [minListWidth])
 
   const openDropdown = () => {
     calcPos()

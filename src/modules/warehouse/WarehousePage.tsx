@@ -30,6 +30,7 @@ import { useTableSort, applySortFilter, SortTh, usePageSize, RowsSelect } from '
 import { useFieldErrors, FieldError } from '../shared/fieldErrors'
 import { usePageAccess, WAREHOUSE_TAB_PAGE } from '../../services/rolePermissions'
 import { nextInSeries } from '../../services/autoCode'
+import { stockByBin } from '../../services/binStock'
 
 type LocType = StockLocation['type']
 const LOC_TYPES: LocType[] = ['Warehouse', 'Store', 'Godown', 'Transit']
@@ -243,6 +244,12 @@ export default function WarehousePage({ data, onDirectUpdate, canWrite, tenantId
   const zoneMap  = useMemo(() => new Map(data.zones.map(z => [z.id, z])),     [data.zones])
   const aisleMap = useMemo(() => new Map(data.aisles.map(a => [a.id, a])),    [data.aisles])
   const rackMap  = useMemo(() => new Map(data.racks.map(r => [r.id, r])),     [data.racks])
+  // What each bin holds (every stock movement is in a bin)
+  const binStock = useMemo(() => stockByBin(data.movements), [data.movements])
+  const productNames = useMemo(() => new Map(data.movements.map(m => [m.productId, m.productName])), [data.movements])
+  const binTotal = (binId: number) => [...(binStock.get(binId)?.values() ?? [])].reduce((s, q) => s + q, 0)
+  const binTip = (binId: number) => [...(binStock.get(binId) ?? [])].filter(([, q]) => Math.abs(q) > 0.0005)
+    .map(([p, q]) => `${productNames.get(p) ?? `#${p}`}: ${q.toLocaleString('en-IN')}`).join('\n')
 
   const filteredLocs   = useMemo(() => { const q = search.toLowerCase(); return data.locations.filter(l => (!q || l.code.toLowerCase().includes(q) || l.name.toLowerCase().includes(q) || l.address.toLowerCase().includes(q)) && (!filterA || l.type === filterA) && (!statusFilter || l.status === statusFilter)) }, [data.locations, search, filterA, statusFilter])
   const filteredZones  = useMemo(() => { const q = search.toLowerCase(); return data.zones.filter(z => (!q || z.code.toLowerCase().includes(q) || z.name.toLowerCase().includes(q)) && (!filterA || z.zoneType === filterA) && (!filterB || String(z.locationId) === filterB) && (!statusFilter || z.status === statusFilter)) }, [data.zones, search, filterA, filterB, statusFilter])
@@ -563,19 +570,23 @@ export default function WarehousePage({ data, onDirectUpdate, canWrite, tenantId
             <SortTh col="name"   label="Name"         sort={binSort} onSort={onBinSort}/>
             <th>Rack</th><th>Aisle</th><th>Zone</th>
             <th style={{ textAlign:'right' }}>Capacity</th>
+            <th style={{ textAlign:'right' }}>Stock</th>
             <SortTh col="status" label="Status"       sort={binSort} onSort={onBinSort}/>
             {canAct && <th style={{ textAlign:'center' }}>Actions</th>}
           </tr></thead>
           <tbody>
-            {pagedBins.length === 0 && <tr><td colSpan={canAct ? 8 : 7} className="coa-empty-row">{emptyHint(data.bins.length, 'No bins yet — create racks first.')}</td></tr>}
+            {pagedBins.length === 0 && <tr><td colSpan={canAct ? 9 : 8} className="coa-empty-row">{emptyHint(data.bins.length, 'No bins yet — create racks first.')}</td></tr>}
             {pagedBins.map(b => { const rack = rackMap.get(b.rackId); const aisle = rack ? aisleMap.get(rack.aisleId) : undefined; const zone = aisle ? zoneMap.get(aisle.zoneId) : undefined; const isSelected = selectedId === b.id; return (
               <tr key={b.id} style={{ cursor:'pointer', background: isSelected ? 'var(--bp-tint)' : undefined, outline: isSelected ? '1px solid var(--bp-light)' : undefined, outlineOffset:'-1px' }} onClick={() => setSelectedId(isSelected ? null : b.id)}>
                 <td style={{ borderLeft: isSelected ? '3px solid var(--bp)' : '3px solid transparent' }}><span className="coa-code">{b.code}</span></td>
-                <td style={{ fontWeight:500 }}>{b.name}</td>
+                <td style={{ fontWeight:500 }}>{b.name}{b.isDefault && <span title="Stock is kept here unless another bin is chosen" style={{ marginLeft:6, padding:'1px 6px', borderRadius:999, background:'#eff6ff', color:'#1d4ed8', fontSize:'0.66rem', fontWeight:700 }}>Default</span>}</td>
                 <td style={{ color:'#64748b', fontSize:'0.82rem' }}>{rack?.name ?? '—'}</td>
                 <td style={{ color:'#64748b', fontSize:'0.82rem' }}>{aisle?.name ?? '—'}</td>
                 <td style={{ color:'#94a3b8', fontSize:'0.78rem' }}>{zone?.name ?? '—'}</td>
-                <td style={{ textAlign:'right', fontSize:'0.82rem', color:'#475569' }}>{b.capacity > 0 ? b.capacity : '—'}</td>
+                <td style={{ textAlign:'right', fontSize:'0.82rem', color:'#475569' }}>{b.capacity > 0 ? b.capacity.toLocaleString('en-IN') : 'Unlimited'}</td>
+                <td style={{ textAlign:'right', fontSize:'0.82rem', color: binTotal(b.id) ? '#1e293b' : '#94a3b8', fontWeight: binTotal(b.id) ? 600 : 400 }} title={binTip(b.id) || 'Empty'}>
+                  {binTotal(b.id) ? `${binTotal(b.id).toLocaleString('en-IN')} · ${[...(binStock.get(b.id)?.values() ?? [])].filter(q => Math.abs(q) > 0.0005).length} product(s)` : 'Empty'}
+                </td>
                 <td><StatusBadge active={b.status === 'Active'}/></td>
                 {canAct && <td className="coa-actions" style={{ justifyContent:'center' }} onClick={e => e.stopPropagation()}><button className="coa-btn-edit" style={{ color:'#7c3aed' }} onClick={() => setLogItem({ id: b.id, code: b.code })} title="Activity Log"><Clock size={13}/></button>{canEdit && <button className="coa-btn-edit" onClick={() => openEdit(b as unknown as Record<string, unknown>)}><Pencil size={13}/></button>}{canDelete && <button className="coa-btn-edit" style={{ color:'#dc2626' }} onClick={() => setDeleteId(b.id)}><Trash2 size={13}/></button>}</td>}
               </tr>
@@ -628,7 +639,7 @@ export default function WarehousePage({ data, onDirectUpdate, canWrite, tenantId
               {tab === 'bins' && (
                 <div className="coa-form-grid" style={{ gridTemplateColumns:'1fr 1fr', marginTop:'0.75rem' }}>
                   <label>Rack <span className="req">*</span><select value={String(form.rackId ?? '')} onChange={setF('rackId')} className={fe.cls('rackId')}><option value="">— Select Rack —</option>{data.racks.map(r => <option key={r.id} value={r.id}>{r.name} ({aisleMap.get(r.aisleId)?.name ?? '?'})</option>)}</select><FieldError msg={fe.errors.rackId}/></label>
-                  <label>Capacity (units)<input type="number" min={0} value={String(form.capacity ?? 0)} onChange={setF('capacity')}/></label>
+                  <label>Capacity (units, 0 = unlimited)<input type="number" min={0} value={String(form.capacity ?? 0)} onChange={setF('capacity')}/></label>
                   <label>Status<select value={String(form.status ?? 'Active')} onChange={setF('status')}>{STATUSES.map(s => <option key={s} value={s}>{s}</option>)}</select></label>
                 </div>
               )}

@@ -284,7 +284,7 @@ async function audit(t: number): Promise<Result[]> {
     add(area, `${what}: books ${inr(ledger)} = documents ${inr(docs)}`, near(ledger, docs, 0.05) ? [] : [`difference ${inr(ledger - docs)}${explain ? ` — ${explain}` : ''}`], level)
   // Entries made by hand (journals, vouchers) on an account the documents also post to: shown, and set aside
   // from the reconciliation — documents can't know about them
-  const DOC_VOUCHER = /^(REV-)?((SINV|RCPT|CN|CNR|RFND|PINV|PAY|DN|VRFND|ADV|SAL|SALP|WOI|WOC|WOR|ADJ|OPS|CAP|DSP|TRF|FLX|FLS)-|DEP)/
+  const DOC_VOUCHER = /^(REV-)?((SINV|RCPT|CN|CNR|RFND|PINV|PAY|DN|VRFND|ADV|SAL|SALP|WOI|WOC|WOR|ADJ|OPS|CAP|DSP|TRF|FLX|FLS|DLV)-|DEP)/
   const manualOn = (code: string | null, creditSide = false) => {
     if (!code) return 0
     const v = [...V.keys()].filter(k => !DOC_VOUCHER.test(k) && !/^DEP\d/.test(k)).reduce((s, k) => s + net(k, [code]), 0)

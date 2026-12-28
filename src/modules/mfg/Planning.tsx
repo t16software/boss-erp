@@ -5,6 +5,7 @@ import { api } from '../../services/api'
 import { errMsg } from '../travel/travelUi'
 import { qtyFmt, type PlanRow } from './mfgTypes'
 import { usePagedRows } from '../shared/tableUtils'
+import { qtyProps } from '../../services/units'
 
 type Props = { canWrite: boolean; onOpenOrders: () => void; onSuccess: (m: string) => void; onError: (m: string) => void }
 
@@ -63,7 +64,7 @@ export default function Planning({ canWrite, onOpenOrders, onSuccess, onError }:
               <td style={{ textAlign: 'right', color: r.onHand < 0 ? '#b91c1c' : '#475569' }}>{qtyFmt(r.onHand)}</td>
               <td style={{ textAlign: 'right', color: '#64748b' }}>{r.onOrder ? qtyFmt(r.onOrder) : '—'}</td>
               <td style={{ textAlign: 'right' }}>{r.suggested > 0
-                ? (canWrite ? <input type="number" min={0} step="any" className="coa-search mfg-num mfg-sugg" value={qty[r.productId] ?? ''} onChange={e => setQty({ ...qty, [r.productId]: e.target.value })}/> : <b>{qtyFmt(r.suggested)}</b>)
+                ? (canWrite ? <input type="number" {...qtyProps(r.unit)} className="coa-search mfg-num mfg-sugg" value={qty[r.productId] ?? ''} onChange={e => setQty({ ...qty, [r.productId]: e.target.value })}/> : <b>{qtyFmt(r.suggested)}</b>)
                 : <span style={{ color: '#047857', fontSize: '0.78rem' }}>Covered</span>}</td>
               <td className="mfg-why">{r.reasons.slice(0, 3).map(x => <span key={x}>{x}</span>)}{r.reasons.length > 3 && <span>+{r.reasons.length - 3}</span>}</td>
             </tr>

@@ -16,8 +16,8 @@ import { api, decodeJwt, getToken } from '../../services/api'
 import { logActivity, buildSummary } from '../../services/activity-log'
 import { announceProduct, productCreateAllowed, PRODUCT_CREATED } from '../../services/customerQuickAdd'
 import { Modal, errMsg } from '../travel/travelUi'
+import { UnitSelect } from './UnitSelect'
 
-const UNITS = ['Nos', 'Pcs', 'Kg', 'g', 'L', 'ml', 'm', 'cm', 'Box', 'Pack', 'Set', 'Pair', 'Dozen', 'Bag', 'Roll', 'Sheet', 'Hr', 'Job']
 const GST = [0, 5, 12, 18, 28]
 type Draft = { name: string; code: string; type: ProductType; unit: string; hsn: string; sellingPrice: string; purchasePrice: string; taxPct: string; stock: string }
 const money = (v: string) => v.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1').replace(/^(\d{0,8})\d*/, '$1').replace(/(\.\d{0,2})\d*$/, '$1')
@@ -77,7 +77,7 @@ export function QuickProductDialog({ name, tenantId, from, onClose, onCreated }:
           </select>
         </label>
         <label>Unit
-          <select value={f.unit} onChange={e => set('unit', e.target.value)}>{UNITS.map(u => <option key={u}>{u}</option>)}</select>
+          <UnitSelect value={f.unit} onChange={v => set('unit', v)}/>
         </label>
         <label>{f.type === 'Service' ? 'SAC' : 'HSN'} code
           <input maxLength={8} inputMode="numeric" className={errors.hsn ? 'input-error' : ''} value={f.hsn} onChange={e => set('hsn', e.target.value.replace(/\D/g, ''))} placeholder="Optional"/>

@@ -23,6 +23,8 @@ import { docPartyName, snapOf } from '../../services/partySnapshot'
 import { useDeletedParties, DeletedPartyMark } from '../shared/DeletedParty'
 import { BulkDeleteDocs } from '../shared/BulkDeleteDocs'
 import { useQuickProduct } from '../shared/QuickProduct'
+import { qtyProps } from '../../services/units'
+import { UnitSelect } from '../shared/UnitSelect'
 
 const STATUSES: SalesProposalStatus[] = ['Draft', 'Sent', 'Accepted', 'Rejected', 'Cancelled']
 
@@ -722,8 +724,8 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
                   inputClassName="po-item-input wide"
                   wrapperStyle={{ flex: '0 0 auto', width: 'var(--po-wide, 200px)', minWidth: 0 }}
                  onCreate={quickProduct.onCreate} createLabel={t => `Add product “${t}”`}/>
-                <input className="po-item-input narrow" type="number" min={1} placeholder="Qty" value={it.qty} onChange={e => updateItem(idx, 'qty', Number(e.target.value))}/>
-                <input maxLength={20} className="po-item-input narrow" placeholder="Unit" value={it.unit} onChange={e => updateItem(idx, 'unit', e.target.value)}/>
+                <input className="po-item-input narrow" type="number" {...qtyProps(it.unit, true)} placeholder="Qty" value={it.qty} onChange={e => updateItem(idx, 'qty', Number(e.target.value))}/>
+                <UnitSelect className="po-item-input narrow" value={it.unit} onChange={v => updateItem(idx, 'unit', v)}/>
                 <input className="po-item-input medium" type="number" min={0} placeholder="Price" value={it.unitPrice} onChange={e => updateItem(idx, 'unitPrice', Number(e.target.value))}/>
                 {discPolicy.salesEnabled && <input className="po-item-input narrow" type="number" min={0} max={discPolicy.salesMaxPct} placeholder="Disc%" title={`Up to ${discPolicy.salesMaxPct}%`} value={it.discountPct} onChange={e => updateItem(idx, 'discountPct', capDiscount(Number(e.target.value), discPolicy.salesMaxPct))}/>}
                 <input className="po-item-input narrow" type="number" min={0} max={100} placeholder="Tax%" value={it.taxPct} onChange={e => updateItem(idx, 'taxPct', Number(e.target.value))}/>
@@ -744,10 +746,6 @@ export default function ProposalTab({ customers, branches, products, tenantId, c
               <label>
                 Terms & Conditions
                 <textarea maxLength={2000} rows={2} value={form.terms} onChange={e => setForm(p => ({ ...p, terms: e.target.value }))}/>
-              </label>
-              <label>
-                Internal Notes
-                <textarea maxLength={2000} rows={2} value={form.notes} onChange={e => setForm(p => ({ ...p, notes: e.target.value }))}/>
               </label>
               <InternalNotesField party="customer" value={form.internalNotes ?? ''} onChange={v => setForm(p => ({ ...p, internalNotes: v }))}/>
             </div>

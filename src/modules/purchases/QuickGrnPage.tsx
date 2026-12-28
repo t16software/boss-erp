@@ -17,6 +17,8 @@ import type { Branch, Product } from '../../types'
 import './QuickGrnPage.css'
 import { QuickCustomerDialog } from '../shared/QuickCustomer'
 import { useQuickProduct } from '../shared/QuickProduct'
+import { qtyProps } from '../../services/units'
+import { UnitSelect } from '../shared/UnitSelect'
 
 type Vendor = { id: number; code?: string; name: string; status?: string; deletedAt?: string | null }
 type DocItem = { productId?: number | null; productName: string; qty: number; unit?: string; unitPrice?: number; taxPct?: number }
@@ -460,7 +462,7 @@ export default function QuickGrnPage() {
                     <div className="qg-line-body">
                       <div className="qg-stepper" role="group" aria-label={`Quantity of ${l.name}`}>
                         <button type="button" aria-label="Less" onClick={() => bumpQty(l.key, -1)}><Minus size={18} strokeWidth={2.5}/></button>
-                        <input inputMode="decimal" value={l.qty} onChange={e => setLine(l.key, { qty: Number(e.target.value.replace(/[^0-9.]/g, '')) || 0 })} aria-label="Quantity"/>
+                        <input inputMode="decimal" {...qtyProps(l.unit)} value={l.qty} onChange={e => setLine(l.key, { qty: Number(e.target.value.replace(/[^0-9.]/g, '')) || 0 })} aria-label="Quantity"/>
                         <button type="button" aria-label="More" onClick={() => bumpQty(l.key, 1)}><Plus size={18} strokeWidth={2.5}/></button>
                       </div>
                       <label className="qg-cost">
@@ -470,7 +472,7 @@ export default function QuickGrnPage() {
                     </div>
                     {!l.productId && (
                       <div className="qg-new-fields">
-                        <label>Unit<input value={l.unit} maxLength={20} onChange={e => setLine(l.key, { unit: e.target.value })} aria-label={`Unit of ${l.name}`}/></label>
+                        <label>Unit<UnitSelect value={l.unit} onChange={v => setLine(l.key, { unit: v })} ariaLabel={`Unit of ${l.name}`}/></label>
                         <label>GST %<select value={l.taxPct} onChange={e => setLine(l.key, { taxPct: Number(e.target.value) })} aria-label={`GST of ${l.name}`}>
                           {[0, 5, 12, 18, 28].map(r => <option key={r} value={r}>{r}%</option>)}
                         </select></label>

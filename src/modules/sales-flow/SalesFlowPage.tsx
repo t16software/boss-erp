@@ -22,6 +22,8 @@ import { defaultBranch, canPickBranch, multiBranch } from '../../services/branch
 import { usePageSize, RowsSelect } from '../shared/tableUtils'
 import { useDiscountPolicy, capDiscount } from '../../services/discountPolicy'
 import BranchTag from '../shared/BranchTag'
+import { qtyProps } from '../../services/units'
+import { UnitSelect } from '../shared/UnitSelect'
 
 const INR = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2 })
 const TODAY = () => localToday()
@@ -101,8 +103,8 @@ function SFItemEditor({ items, onChange }: { items: SFItem[]; onChange: (items: 
         <div key={item.id} className="po-item-row">
           <span className="po-item-num">{idx + 1}</span>
           <input maxLength={120} className="po-item-input" placeholder="Product" value={item.productName} onChange={e => updateItem(item.id, 'productName', e.target.value)} />
-          <input className="po-item-input po-item-short" type="number" placeholder="Qty" value={item.qty} onChange={e => updateItem(item.id, 'qty', +e.target.value)} />
-          <input maxLength={20} className="po-item-input po-item-short" placeholder="Unit" value={item.unit} onChange={e => updateItem(item.id, 'unit', e.target.value)} />
+          <input className="po-item-input po-item-short" type="number" {...qtyProps(item.unit)} placeholder="Qty" value={item.qty} onChange={e => updateItem(item.id, 'qty', +e.target.value)} />
+          <UnitSelect className="po-item-input po-item-short" value={item.unit} onChange={v => updateItem(item.id, 'unit', v)}/>
           <input className="po-item-input po-item-short" type="number" placeholder="Price" value={item.unitPrice} onChange={e => updateItem(item.id, 'unitPrice', +e.target.value)} />
           {discPolicy.salesEnabled && <input className="po-item-input po-item-short" type="number" min={0} max={discPolicy.salesMaxPct} placeholder="Disc%" title={`Up to ${discPolicy.salesMaxPct}%`} value={item.discountPct} onChange={e => updateItem(item.id, 'discountPct', capDiscount(+e.target.value, discPolicy.salesMaxPct))} />}
           <input className="po-item-input po-item-short" type="number" placeholder="Tax%" value={item.taxPct} onChange={e => updateItem(item.id, 'taxPct', +e.target.value)} />
@@ -141,9 +143,9 @@ function PLItemEditor({ items, onChange }: { items: PLItem[]; onChange: (items: 
         <div key={item.id} className="po-item-row">
           <span className="po-item-num">{idx + 1}</span>
           <input maxLength={120} className="po-item-input" placeholder="Product" value={item.productName} onChange={e => updateItem(item.id, 'productName', e.target.value)} />
-          <input className="po-item-input po-item-short" type="number" placeholder="Qty" value={item.qty} onChange={e => updateItem(item.id, 'qty', +e.target.value)} />
-          <input maxLength={20} className="po-item-input po-item-short" placeholder="Unit" value={item.unit} onChange={e => updateItem(item.id, 'unit', e.target.value)} />
-          <input className="po-item-input po-item-short" type="number" placeholder="Packed" value={item.packedQty} onChange={e => updateItem(item.id, 'packedQty', +e.target.value)} />
+          <input className="po-item-input po-item-short" type="number" {...qtyProps(item.unit)} placeholder="Qty" value={item.qty} onChange={e => updateItem(item.id, 'qty', +e.target.value)} />
+          <UnitSelect className="po-item-input po-item-short" value={item.unit} onChange={v => updateItem(item.id, 'unit', v)}/>
+          <input className="po-item-input po-item-short" type="number" {...qtyProps(item.unit)} placeholder="Packed" value={item.packedQty} onChange={e => updateItem(item.id, 'packedQty', +e.target.value)} />
           <button type="button" className="coa-btn-icon" onClick={() => removeItem(item.id)}><X size={13}/></button>
         </div>
       ))}

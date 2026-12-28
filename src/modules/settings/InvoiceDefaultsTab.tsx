@@ -9,6 +9,7 @@ import { Link } from 'react-router-dom'
 import { FileText, Save, RotateCcw, ScrollText, Palette, ExternalLink } from 'lucide-react'
 import { api } from '../../services/api'
 import { useShell } from '../../contexts/ShellContext'
+import { UnitSelect } from '../shared/UnitSelect'
 
 export type InvoiceDefaults = {
   invoicePrefix: string
@@ -22,7 +23,6 @@ export type InvoiceDefaults = {
 }
 
 const GST_RATES = [0, 5, 12, 18, 28]
-const UNITS = ['Nos', 'Pcs', 'Box', 'Kg', 'Ltr', 'Mtr', 'Set', 'Job', 'Hrs']
 
 type Props = {
   canEdit: boolean
@@ -97,9 +97,7 @@ export default function InvoiceDefaultsTab({ canEdit, onSuccess, onError }: Prop
           </label>
           <label className="settings-field">
             <span>Default unit</span>
-            <input list="inv-def-units" value={draft.defaultUnit} maxLength={12} disabled={!canEdit}
-              onChange={e => set('defaultUnit', e.target.value)}/>
-            <datalist id="inv-def-units">{UNITS.map(u => <option key={u} value={u}/>)}</datalist>
+            <UnitSelect value={draft.defaultUnit} disabled={!canEdit} onChange={v => set('defaultUnit', v)}/>
           </label>
           <label className="settings-field">
             <span>Place of supply</span>

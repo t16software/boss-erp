@@ -18,10 +18,12 @@ import { csvRow } from '../../services/csv'
 import ColumnPicker, { useColumns } from '../shared/ColumnPicker'
 import { failed, type SyncResult } from '../../services/syncResult'
 import { RecordInternalNotes } from '../shared/InternalNotes'
+import { binLabel } from '../../services/binStock'
+import { qtyProps } from '../../services/units'
+import { UnitSelect } from '../shared/UnitSelect'
 
 
 const PRODUCT_TYPES: ProductType[] = ['Goods', 'Service', 'Raw Material', 'Finished Goods']
-const UNITS = ['Nos', 'Kg', 'Litre', 'Metre', 'Box', 'Set', 'Job', 'Bag', 'Pack', 'Ton']
 const PRESET_COLORS = ['#3b82f6','#8b5cf6','#f59e0b','#10b981','#ef4444','#6366f1','#f97316','#0ea5e9','#009970','#ec4899']
 const INR = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2 })
 
@@ -41,7 +43,7 @@ const EMPTY_FORM: FormDraft = {
   code: '', name: '', type: 'Goods', categoryId: null, unit: 'Nos',
   purchasePrice: 0, sellingPrice: 0, taxPct: 18, hsn: '',
   stockQty: 0, reorderLevel: 0, description: '',
-  status: 'Active', tenantId: 0,
+  status: 'Active', tenantId: 0, binId: null,
 }
 
 type Props = {
@@ -206,6 +208,10 @@ export default function ProductsPage({
     setShowDetail(null)
   }
   const closeForm = () => { setShowForm(false); setFormFullPage(false) }
+
+  // Home bin choices: every bin with where it is (Warehouse); the main bin first
+  const [binChoices, setBinChoices] = useState<{ id: number; path: string; isDefault: boolean }[]>([])
+  useEffect(() => { api.get<{ id: number; path: string; isDefault: boolean }[]>('/inventory/bins/paths').then(setBinChoices).catch(() => {}) }, [])
 
   const handleSave = async () => {
     if (!fe.validate({
@@ -892,9 +898,7 @@ export default function ProductsPage({
               </select>
             </label>
             <label className="coa-label">Unit
-              <select className="coa-input" value={form.unit} onChange={e => set('unit', e.target.value)}>
-                {UNITS.map(u => <option key={u}>{u}</option>)}
-              </select>
+              <UnitSelect className="coa-input" value={form.unit} onChange={v => set('unit', v)}/>
             </label>
             <label className="coa-label">HSN / SAC Code<input maxLength={8} className="coa-input" value={form.hsn} onChange={e => set('hsn', e.target.value)} placeholder="e.g. 8471"/></label>
             <label className="coa-label">Purchase Price (₹)<input className={fe.cls('purchasePrice', 'coa-input')} type="number" min={0} value={form.purchasePrice} onChange={e => set('purchasePrice', Number(e.target.value))}/><FieldError msg={fe.errors.purchasePrice}/></label>
@@ -932,8 +936,16 @@ export default function ProductsPage({
               )}
             </label>
             {editId === null
-              ? <label className="coa-label">Opening Stock<input className="coa-input" type="number" min={0} value={form.stockQty} onChange={e => set('stockQty', Number(e.target.value))}/></label>
+              ? <label className="coa-label">Opening Stock<input className="coa-input" type="number" {...qtyProps(form.unit)} value={form.stockQty} onChange={e => set('stockQty', Number(e.target.value))}/></label>
               : <label className="coa-label" title="Stock changes through purchases, sales, deliveries and Inventory → Stock Adjustment">Stock Qty<input className="coa-input" type="number" value={form.stockQty} readOnly disabled/></label>}
+            {form.type !== 'Service' && (
+              <label className="coa-label">Home Bin
+                <select className="coa-input" value={form.binId ?? ''} onChange={e => set('binId', e.target.value ? Number(e.target.value) : null)} title="Where its stock goes in — goods go out from wherever they are">
+                  {!form.binId && <option value="">Main bin (default)</option>}
+                  {binChoices.map(b => <option key={b.id} value={b.id}>{binLabel(b.path)}{b.isDefault ? ' (default)' : ''}</option>)}
+                </select>
+              </label>
+            )}
             <label className="coa-label">Reorder Level<input className="coa-input" type="number" min={0} value={form.reorderLevel} onChange={e => set('reorderLevel', Number(e.target.value))}/></label>
             <label className="coa-label">Status
               <select className="coa-input" value={form.status} onChange={e => set('status', e.target.value as Product['status'])}>

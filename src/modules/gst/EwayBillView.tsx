@@ -12,6 +12,7 @@ import { usePageAccess } from '../../services/rolePermissions'
 import { localToday } from '../../services/dates'
 import { Panel } from './gstUi'
 import { inr, fmtDate, errText, r2 } from './gstShared'
+import { qtyProps } from '../../services/units'
 
 type Item = { name: string; hsn: string; qty: number; unit: string; taxable: number; taxPct: number }
 type Form = {
@@ -197,7 +198,7 @@ export default function EwayBillView({ company }: { company: { gstin: string; na
                 <tr key={i}>
                   <td><input maxLength={100} value={it.name} onChange={e => setItem(i, { name: e.target.value })} placeholder="Product name"/></td>
                   <td><input className="mono w-hsn" inputMode="numeric" maxLength={8} value={it.hsn} onChange={e => setItem(i, { hsn: e.target.value.replace(/\D/g, '') })} placeholder="4011"/></td>
-                  <td><input className="num w-qty" type="number" min={0} value={it.qty} onChange={e => setItem(i, { qty: Number(e.target.value) })}/></td>
+                  <td><input className="num w-qty" type="number" {...qtyProps(it.unit)} value={it.qty} onChange={e => setItem(i, { qty: Number(e.target.value) })}/></td>
                   <td><select value={UNITS.includes(it.unit) ? it.unit : 'OTH'} onChange={e => setItem(i, { unit: e.target.value })}>{UNITS.map(u => <option key={u}>{u}</option>)}</select></td>
                   <td><input className="num w-amt" type="number" min={0} step="0.01" value={it.taxable} onChange={e => setItem(i, { taxable: Number(e.target.value) })}/></td>
                   <td><select value={it.taxPct} onChange={e => setItem(i, { taxPct: Number(e.target.value) })}>{[0, 0.1, 0.25, 1, 1.5, 3, 5, 6, 7.5, 12, 18, 28, 40].map(r => <option key={r} value={r}>{r}%</option>)}</select></td>

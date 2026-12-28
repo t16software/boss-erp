@@ -92,17 +92,21 @@ async function audit(t: number) {
     `SELECT p.code, p.stock_qty::numeric(14,3) AS stock, COALESCE(m.net, 0)::numeric(14,3) AS movements FROM products p
        LEFT JOIN (SELECT product_id, SUM(CASE WHEN type = ANY($2) THEN qty WHEN type = ANY($3) THEN -qty ELSE 0 END) AS net FROM stock_movements WHERE tenant_id = $1 GROUP BY product_id) m ON m.product_id = p.id
       WHERE p.tenant_id = $1 AND p.deleted_at IS NULL AND p.type <> 'Service' AND ABS(p.stock_qty - COALESCE(m.net, 0)) > 0.001 ORDER BY p.code LIMIT 50`, [t, IN_TYPES, OUT_TYPES])
+  // Every stock is in a bin (migration 0121): each movement names its bin, each product (goods) its home bin
+  await check('Stock movement in no bin',
+    `SELECT mov_no, type, product_code FROM stock_movements WHERE tenant_id = $1 AND product_id IS NOT NULL AND bin_id IS NULL ORDER BY id LIMIT 50`, [t], ['warehouse_bins'])
+  await check('Product (goods) with no home bin',
+    `SELECT code FROM products WHERE tenant_id = $1 AND deleted_at IS NULL AND COALESCE(type, '') <> 'Service' AND bin_id IS NULL ORDER BY code LIMIT 50`, [t], ['warehouse_bins'])
   await check('Stock movement of an unknown type',
     `SELECT DISTINCT type FROM stock_movements WHERE tenant_id = $1 AND NOT (type = ANY($2) OR type = ANY($3))`, [t, IN_TYPES, OUT_TYPES])
-  await check('Booked direct invoice (no delivery challan) with stocked items but no stock movement',
-    `SELECT s.sinv_no FROM sales_invoices s WHERE s.tenant_id = $1 AND s.deleted_at IS NULL AND s.status IN ('Posted','Paid','Overdue') AND s.dv_id IS NULL
-        AND NOT EXISTS (SELECT 1 FROM delivery_vouchers d WHERE d.tenant_id = s.tenant_id AND d.sinv_id = s.id AND d.deleted_at IS NULL AND d.status <> 'Cancelled')
+  await check('Booked POS bill with stocked items but no stock movement (goods leave at the counter)',
+    `SELECT s.sinv_no FROM sales_invoices s WHERE s.tenant_id = $1 AND s.deleted_at IS NULL AND s.status IN ('Posted','Paid','Overdue') AND s.pos_order_id IS NOT NULL
         AND EXISTS (SELECT 1 FROM jsonb_array_elements(s.items) it JOIN products p ON p.tenant_id = s.tenant_id AND (p.id = NULLIF(it->>'productId','')::int OR LOWER(p.name) = LOWER(it->>'productName')) AND p.type <> 'Service')
         AND NOT EXISTS (SELECT 1 FROM stock_movements m WHERE m.tenant_id = s.tenant_id AND m.reference_no = s.sinv_no) LIMIT 50`)
-  // Challans and invoices of one sale: per product, out of stock = the larger of delivered and billed (lib/saleStock.ts)
+  // Delivery challans: their goods out of stock once with their invoices, and their cost booked (lib/saleStock.ts)
   try {
     const problems = await saleGroupProblems(pool, t)
-    if (problems.length) findings.push({ tenant: t, check: 'Sale (delivery challans + invoices) whose goods are not out of stock exactly once', count: problems.length, sample: problems.slice(0, 4).join(' | ') })
+    if (problems.length) findings.push({ tenant: t, check: 'Delivered challan whose goods or cost don\'t match (delivered, less what invoices of before 1.7.0 took)', count: problems.length, sample: problems.slice(0, 4).join(' | ') })
   } catch (e) { findings.push({ tenant: t, check: 'Sale stock of challans + invoices (query failed)', count: 1, sample: (e as Error).message }) }
 
   // ── Extensions ──────────────────────────────────────────────────────────────
