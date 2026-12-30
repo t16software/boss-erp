@@ -41,13 +41,14 @@ if errorlevel 1 (
 )
 
 echo Waiting for server and client to come up...
-powershell -NoProfile -Command "$deadline=(Get-Date).AddSeconds(90);foreach($p in 5000,3000){while((Get-Date) -lt $deadline){try{$c=New-Object Net.Sockets.TcpClient;$c.Connect('localhost',$p);$c.Close();break}catch{Start-Sleep -Milliseconds 500}}}"
+powershell -NoProfile -Command "$deadline=(Get-Date).AddSeconds(90);foreach($p in 5000,3000){while((Get-Date) -lt $deadline -and -not ([Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners()|?{$_.Port -eq $p})){Start-Sleep -Milliseconds 500}}"
 
 start "" "http://localhost:3000"
 echo BOSS Cloud is running. Close the "BOSS Cloud - Server" and "BOSS Cloud - Client" windows to stop it.
 timeout /t 5 >nul
 exit /b 0
 
+rem Is anything listening on the port? IPv6 counts too: Vite on "localhost" listens on ::1 only
 :portopen
-powershell -NoProfile -Command "try{$c=New-Object Net.Sockets.TcpClient;$c.Connect('localhost',%1);$c.Close();exit 0}catch{exit 1}"
+powershell -NoProfile -Command "if([Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners()|?{$_.Port -eq %1}){exit 0}else{exit 1}"
 exit /b %errorlevel%
