@@ -108,6 +108,7 @@ function coerceSessions(rows: PosCashSession[]): PosCashSession[] {
 }
 
 import { ToastStack } from './modules/shared/ToastStack'
+import { useNotificationFeed, useUnreadNotifications } from './services/notificationFeed'
 import SupportBanner from './modules/shared/SupportBanner'
 import GlobalTooltip from './modules/shared/GlobalTooltip'
 import { isModuleAvailable } from './services/moduleAvailability'
@@ -1200,11 +1201,12 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
   }, [posConfig])
 
   const toastCounter = useRef(0)
-  const addToast = (type: Toast['type'], message: string) => {
+  const addToast = (type: Toast['type'], message: string, opts: Partial<Pick<Toast, 'title' | 'ms'>> = {}) => {
     if (!message?.trim()) return   // pages call onError('') to clear — never show an empty toast
     const id = ++toastCounter.current
-    setToasts(p => [...p, { id, type, message }])
-    setTimeout(() => setToasts(p => p.filter(t => t.id !== id)), type === 'error' ? 5000 : 3000)
+    const ms = opts.ms ?? (type === 'error' ? 5000 : 3000)
+    setToasts(p => [...p, { id, type, message, title: opts.title, ms }])
+    setTimeout(() => setToasts(p => p.filter(t => t.id !== id)), ms)
   }
   const dismissToast = (id: number) => setToasts(p => p.filter(t => t.id !== id))
 
@@ -1372,6 +1374,24 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
     return () => { clearInterval(timer); window.removeEventListener('focus', refresh) }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [effectiveModule])
+
+  // Notifications made while the app is open (a website lead, a chatbot hand-off…): a toast, the bell's
+  // unread count, and open pages re-read their data — see services/notificationFeed.ts
+  useNotificationFeed({
+    enabled: !dataLoading && userCan('notifications:read'),
+    notifications,
+    onArrive: fresh => {
+      setNotifications(p => [...fresh.filter(n => !p.some(x => x.id === n.id)), ...p])
+      // A few at most, oldest first — the bell has the rest
+      fresh.slice(0, 3).reverse().forEach(n => addToast('info', n.subject, { title: 'Notification', ms: 8000 }))
+      if (fresh.length > 3) addToast('info', `${fresh.length - 3} more — open the bell to see them all.`, { title: 'Notifications', ms: 8000 })
+    },
+  })
+  const unreadNotifications = useUnreadNotifications(notifications, {
+    userKey: `${activeUser.tenantId}_${activeUser.id}`,
+    ready: !dataLoading,
+    viewing: effectiveModule === 'notifications',
+  })
 
 
   // Sidebar shows / hides when switching between the Workspace (or POS / Extensions) and a page.
@@ -1563,6 +1583,7 @@ function AppShell({ activeUser, onLogout, onUserUpdate }: ShellProps) {
     brandName:  sidebarBrandName,
     sysConfig,
     notifications,
+    unreadNotifications,
     onFiscalYearChange: (fy: string) => setSysConfig(c => ({ ...c, fiscalYear: fy })),
     onProfileOpen: () => setShowProfile(true),
     dataLoading,

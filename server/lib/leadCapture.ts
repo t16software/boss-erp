@@ -28,8 +28,29 @@ export const KIND_SOURCE: Record<ChannelKind, string> = {
   meta: 'Facebook Ads', google: 'Google Ads', linkedin: 'LinkedIn Ads', tiktok: 'TikTok Ads', website: 'Website', webhook: 'Other',
 }
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-const clip = (v: unknown, max: number) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max)
+// ── Data from outside ─────────────────────────────────────────────────────────
+// Submissions come from the public internet (the Lead URL sits in the website's page source, so a
+// script can post to it directly), whatever the website itself checks. Every value is cleaned on the
+// way in, and a submission carrying code, a link in the name or company, or a malformed email / phone
+// is refused — the reason shows in the capture log. Screens show lead text as plain text and CSV exports
+// neutralise formulas (src/services/csv.ts); this keeps such input out of the data altogether.
+
+// Invisible characters used to hide spam or flip how text displays (zero-width spaces, bidi
+// overrides). ZWJ / ZWNJ stay: Indic scripts and emoji need them.
+const INVISIBLE = /[​‎‏‪-‮⁠⁦-⁩﻿]/g
+const base = (v: unknown) => String(v ?? '').normalize('NFKC').replace(INVISIBLE, '')
+/** One line: look-alike characters (full-width < and the like) normalised, invisible and control characters removed */
+const clip = (v: unknown, max: number) => base(v).replace(/\s+/g, ' ').replace(/\p{Cc}/gu, '').trim().slice(0, max)
+/** A message: as `clip`, keeping line breaks (at most one blank line in a row) */
+const clipText = (v: unknown, max: number) => base(v).replace(/\r\n?/g, '\n').replace(/\t/g, ' ').replace(/(?!\n)\p{Cc}/gu, '')
+  .replace(/[^\S\n]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, max)
+/** A leading = + - @ makes a spreadsheet run the text as a formula */
+const plain = (s: string) => s.replace(/^[=+\-@\s]+/, '')
+
+const EMAIL_RE = /^[a-z0-9][a-z0-9._%+'-]*@(?:[a-z0-9-]+\.)+[a-z]{2,}$/
+const PHONE_RE = /^\+?[\d\s().-]+$/
+const CODE_RE = /<\s*[a-z!/?]|javascript:|vbscript:|data:\s*text\/html/i
+const LINK_RE = /https?:\/\/|www\./i
 const key = (k: string) => k.toLowerCase().replace(/[^a-z0-9]/g, '')
 
 const NAME_KEYS = ['name', 'fullname', 'yourname', 'contactname', 'leadname']
@@ -68,11 +89,11 @@ export function normalizeLead(fields: Record<string, unknown>, defaults: Partial
     const v = flat.get(u); if (v) utm[u.replace('utm', 'utm_')] = clip(v, 120)
   }
   const out: LeadInput = {
-    name: clip(name || defaults.name, 120),
+    name: plain(clip(name || defaults.name, 120)),
     email: clip(email, 200),
     phone: clip(phone, 30),
-    company: clip(pick(COMPANY_KEYS) || defaults.company, 160),
-    message: String(pick(MESSAGE_KEYS) || defaults.message || '').trim().slice(0, 2000),
+    company: plain(clip(pick(COMPANY_KEYS) || defaults.company, 160)),
+    message: plain(clipText(pick(MESSAGE_KEYS) || defaults.message, 2000)),
     campaign: clip(pick(CAMPAIGN_KEYS) || defaults.campaign, 160),
     adName: clip(pick(AD_KEYS) || defaults.adName, 160),
     source: clip(defaults.source, 40),
@@ -82,15 +103,28 @@ export function normalizeLead(fields: Record<string, unknown>, defaults: Partial
   }
   pickAll(['utmsource', 'utmmedium', 'utmterm', ...SKIP])
   // Anything else the form asked (budget, city, "how soon?") is kept on the lead's notes
-  for (const [k, v] of flat) if (v && out.extra && Object.keys(out.extra).length < 25) out.extra[original.get(k) ?? k] = clip(v, 300)
+  for (const [k, v] of flat) {
+    if (Object.keys(out.extra).length >= 25) break
+    const label = clip(original.get(k) ?? k, 40).replace(/<[^>]*>/g, '').replace(/[^\p{L}\p{M}\p{N} _.()/-]/gu, '').trim()
+    const value = clip(v, 300)
+    if (label && value) out.extra[label] = value
+  }
   if (!out.name) out.name = out.email || out.phone || ''
   return out
 }
 
-/** Problems that stop a submission becoming a lead (nothing to contact them by) */
+/** Problems that stop a submission becoming a lead: nothing to contact them by, malformed details, code or spam */
 export function leadProblem(l: LeadInput): string {
   if (!l.email && !l.phone) return 'No email or phone number in the submission.'
-  if (l.email && !EMAIL_RE.test(l.email)) return `"${l.email}" is not a valid email address.`
+  if (l.email && (!EMAIL_RE.test(l.email) || l.email.includes('..'))) return `"${l.email}" is not a valid email address.`
+  if (l.phone) {
+    const d = l.phone.replace(/\D/g, '')
+    if (!PHONE_RE.test(l.phone) || d.length < 7 || d.length > 15 || /^(\d)\1+$/.test(d)) return `"${l.phone}" is not a valid phone number.`
+  }
+  const values = [l.name, l.company, l.message, l.campaign, l.adName, l.externalId, ...Object.values(l.utm), ...Object.entries(l.extra).flat()]
+  if (values.some(v => CODE_RE.test(v))) return 'Refused: the submission contains HTML or script code.'
+  if ([l.name, l.company].some(v => /[<>{}]/.test(v) || LINK_RE.test(v))) return 'Refused: a link or code in the name or company (usually spam).'
+  if ((l.message.match(/https?:\/\/|www\./gi) ?? []).length > 3) return 'Refused: more than 3 links in the message (usually spam).'
   return ''
 }
 
@@ -107,6 +141,13 @@ export async function logEvent(db: Db, tenantId: number, channelId: number | nul
 
 export type IngestResult = { status: 'created' | 'duplicate' | 'rejected'; leadId: number | null; message: string }
 
+/** Bell notification for the channel's owner — after the commit, so a problem here never loses the lead */
+function notifyTeam(tenantId: number, channel: Pick<ChannelRow, 'assign_to'>, subject: string) {
+  return pool.query(
+    `INSERT INTO notifications (tenant_id, channel, subject, status, recipient) VALUES ($1, 'In-App', $2, 'Sent', $3)`,
+    [tenantId, subject.slice(0, 200), (channel.assign_to || 'CRM').slice(0, 120)]).catch(() => {})
+}
+
 /** Create (or merge into an existing) lead, then log it. `channel` is null for manual imports. */
 export async function ingestLead(tenantId: number, channel: Pick<ChannelRow, 'id' | 'name' | 'assign_to' | 'auto_task'> | null, lead: LeadInput, opts: { log?: boolean; payload?: unknown } = {}): Promise<IngestResult> {
   const source = lead.source || 'Other'
@@ -120,7 +161,7 @@ export async function ingestLead(tenantId: number, channel: Pick<ChannelRow, 'id
     await client.query('BEGIN')
     // Same person again? (platform lead id, email, or the last 10 digits of the phone)
     const { rows: [dup] } = await client.query(
-      `SELECT id, name, notes FROM crm_leads
+      `SELECT id, name, notes, message FROM crm_leads
         WHERE tenant_id = $1 AND (
               ($2 <> '' AND external_id = $2)
            OR ($3 <> '' AND LOWER(email) = $3)
@@ -129,13 +170,19 @@ export async function ingestLead(tenantId: number, channel: Pick<ChannelRow, 'id
       [tenantId, lead.externalId, lead.email, lead.phone ? digits(lead.phone) : ''])
     if (dup) {
       const stamp = new Date().toISOString().slice(0, 10)
-      const line = [`[${stamp}] Submitted again via ${channel?.name ?? source}${lead.campaign ? ` (${lead.campaign})` : ''}`, lead.message, ...extraLines].filter(Boolean).join('\n')
+      // Their latest message becomes the lead's message and the one it replaces goes to the notes —
+      // newest first, so the 2,000-character limit drops the oldest history, never this submission
+      const replaced = lead.message && dup.message && dup.message !== lead.message ? `Earlier message: ${dup.message.slice(0, 600)}` : ''
+      const line = [`[${stamp}] Submitted again via ${channel?.name ?? source}${lead.campaign ? ` (${lead.campaign})` : ''}`, replaced, ...extraLines].filter(Boolean).join('\n')
       await client.query(
         `UPDATE crm_leads SET submissions = submissions + 1, last_submitted_at = NOW(), updated_at = NOW(),
-                notes = LEFT(CASE WHEN notes = '' THEN $2 ELSE notes || E'\\n\\n' || $2 END, 2000)
-          WHERE id = $1`, [dup.id, line])
+                message = CASE WHEN $3 <> '' THEN $3 ELSE message END,
+                notes = LEFT(CASE WHEN notes = '' THEN $2 ELSE $2 || E'\\n\\n' || notes END, 2000)
+          WHERE id = $1`, [dup.id, line, lead.message])
       if (channel) await client.query('UPDATE crm_lead_channels SET lead_count = lead_count + 1, last_lead_at = NOW() WHERE id = $1', [channel.id])
       await client.query('COMMIT')
+      // Someone already in the leads asking again is worth a call back
+      if (channel) await notifyTeam(tenantId, channel, `Repeat enquiry from ${source}: ${dup.name}`)
       return await log({ status: 'duplicate', leadId: dup.id, message: `Already a lead (${dup.name}) — merged into it.` })
     }
 
@@ -156,12 +203,7 @@ export async function ingestLead(tenantId: number, channel: Pick<ChannelRow, 'id
       }
     }
     await client.query('COMMIT')
-    // Bell notification — outside the transaction so a problem here never loses the lead
-    if (channel) {
-      await pool.query(
-        `INSERT INTO notifications (tenant_id, channel, subject, status, recipient) VALUES ($1, 'In-App', $2, 'Sent', $3)`,
-        [tenantId, `New lead from ${source}: ${lead.name}`.slice(0, 200), (channel.assign_to || 'CRM').slice(0, 120)]).catch(() => {})
-    }
+    if (channel) await notifyTeam(tenantId, channel, `New lead from ${source}: ${lead.name}`)
     return await log({ status: 'created', leadId: row.id, message: `New lead ${lead.name}${lead.campaign ? ` · ${lead.campaign}` : ''}` })
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {})

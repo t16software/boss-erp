@@ -791,10 +791,13 @@ a { text-decoration: none; color: inherit; }
 .topbar-icon-btn.active { background: var(--bp-light); border-color: var(--bp-mid); color: var(--bp); }
 
 .topbar-notif { position: relative; }
-.notif-dot {
-  position: absolute; top: 6px; right: 7px;
-  width: 7px; height: 7px; border-radius: 50%;
-  background: #ef4444; border: 1.5px solid #fff;
+/* Unread count on the bell (new notifications since the Notification Centre was last opened) */
+.notif-badge {
+  position: absolute; top: -5px; right: -5px;
+  min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px;
+  background: #ef4444; color: #fff; border: 1.5px solid var(--surface, #fff);
+  font-size: 0.62rem; font-weight: 700; line-height: 13px; text-align: center;
+  pointer-events: none;
 }
 
 .topbar-user {
@@ -8076,6 +8079,8 @@ kbd {
 .crm-cell-2 { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; }
 .crm-strong { font-size: 0.82rem; font-weight: 600; color: #1e293b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .crm-sub { font-size: 0.74rem; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* What the lead wrote ("Tell us about your project") — one line, the full text on hover */
+.crm-lead-msg { font-style: italic; cursor: help; }
 .crm-muted { font-size: 0.8rem; color: #475569; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
 .crm-link { color: var(--bp); text-decoration: none; }
 .crm-link:hover { text-decoration: underline; }

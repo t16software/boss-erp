@@ -55,7 +55,7 @@ export function AppTopbar() {
     logoText,
     brandName,
     sysConfig,
-    notifications,
+    unreadNotifications,
     onFiscalYearChange,
     onProfileOpen,
     workspaceMode,
@@ -246,10 +246,10 @@ export function AppTopbar() {
           <button
             className={`topbar-icon-btn topbar-notif${effectiveModule === 'notifications' ? ' active' : ''}`}
             onClick={() => onModuleChange('notifications')}
-            title={t('nav.notifications')}
+            title={unreadNotifications ? `${t('nav.notifications')} · ${unreadNotifications} new` : t('nav.notifications')}
           >
             <Bell size={16}/>
-            {notifications.length > 0 && <span className="notif-dot"></span>}
+            {unreadNotifications > 0 && <span className="notif-badge" aria-label={`${unreadNotifications} new`}>{unreadNotifications > 9 ? '9+' : unreadNotifications}</span>}
           </button>
         )}
         {userCan('support:read') && (

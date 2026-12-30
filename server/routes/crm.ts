@@ -49,6 +49,17 @@ const assignees: RequestHandler = async (req, res, next) => {
 }
 router.get(['/assignees', '/leads/assignees', '/deals/assignees'], assignees)
 
+/**
+ * Fingerprint of the lead list — changes when a lead is added (website, ads, chatbot, a colleague),
+ * edited, merged or removed. The CRM page checks it every few seconds and re-reads the list on a change.
+ */
+router.get('/leads/stamp', async (req, res) => {
+  const { rows: [r] } = await pool.query(
+    'SELECT COUNT(*)::int AS n, COALESCE(MAX(id), 0) AS last_id, MAX(updated_at) AS at FROM crm_leads WHERE tenant_id = $1',
+    [req.user!.tenantId])
+  res.json({ stamp: `${r.n}:${r.last_id}:${r.at ? new Date(r.at).getTime() : 0}` })
+})
+
 router.use(captureRouter)
 const WRITERS = requireRole('Super Admin', 'Admin', 'Finance Manager', 'Branch Accountant')
 

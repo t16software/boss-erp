@@ -84,11 +84,13 @@ function CopyField({ label, value, k, copy, copied, mono = true }: { label: stri
 // ═════════════════════════════════════════════════════════════════════════════
 // Panel
 // ═════════════════════════════════════════════════════════════════════════════
-export function LeadCapturePanel({ canWrite, channels, setChannels, leads, onLeadsChanged, onSuccess, onError }: {
+export function LeadCapturePanel({ canWrite, channels, setChannels, leads, liveTick = 0, onLeadsChanged, onSuccess, onError }: {
   canWrite: boolean
   channels: LeadChannel[]
   setChannels: (fn: (p: LeadChannel[]) => LeadChannel[]) => void
   leads: Lead[]
+  /** Goes up each time the CRM page picks up new leads by itself — the capture log is read again */
+  liveTick?: number
   onLeadsChanged: () => void
   onSuccess: (m: string) => void
   onError: (m: string) => void
@@ -109,12 +111,13 @@ export function LeadCapturePanel({ canWrite, channels, setChannels, leads, onLea
 
   // A failed load must not loop: onError changes on every render, so it is read through a ref
   const onErrorRef = useLatest(onError)
-  const loadLog = useCallback(async () => {
-    setLogLoading(true)
-    try { setLog(await api.get<CaptureEvent[]>('/crm/capture-log')) } catch (e) { onErrorRef.current(errText(e)) }
+  const loadLog = useCallback(async (quiet = false) => {
+    if (!quiet) setLogLoading(true)
+    try { setLog(await api.get<CaptureEvent[]>('/crm/capture-log')) } catch (e) { if (!quiet) onErrorRef.current(errText(e)) }
     finally { setLogLoading(false) }
   }, [onErrorRef])
   useEffect(() => { void loadLog() }, [loadLog])
+  useEffect(() => { if (liveTick) void loadLog(true) }, [liveTick, loadLog])
 
   // ── Performance by source and campaign ──
   const month = new Date().toISOString().slice(0, 7)

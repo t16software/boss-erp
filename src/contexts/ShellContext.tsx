@@ -115,6 +115,8 @@ export type ShellContextValue = {
   // ── System config & notifications (read-only slice for topbar) ────────────
   sysConfig:          SystemConfig
   notifications:      Notification[]
+  /** In-App notifications newer than the last visit to the Notification Centre (bell count) */
+  unreadNotifications: number
   onFiscalYearChange: (fy: string) => void
   onProfileOpen:      () => void
 

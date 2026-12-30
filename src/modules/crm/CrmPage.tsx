@@ -10,6 +10,7 @@ import {
 import type { CrmLeadStatus, CrmDealStage, CrmActivityType } from '../../types'
 import type { CrmTab } from '../../contexts/ShellContext'
 import { api } from '../../services/api'
+import { NOTIFICATIONS_ARRIVED, FEED_EVERY_MS } from '../../services/notificationFeed'
 import { useFieldErrors, FieldError, EMAIL_RE, isPhone } from '../shared/fieldErrors'
 import { localToday } from '../../services/dates'
 import { useTableSort, applySortFilter, SortTh, usePageSize, RowsSelect } from '../shared/tableUtils'
@@ -61,6 +62,9 @@ function pageNums(cur: number, total: number): (number | '…')[] {
   return pages
 }
 
+/** Server fingerprint of the lead list ('' when it can't be read — the next check tries again) */
+const readLeadStamp = () => api.get<{ stamp: string }>('/crm/leads/stamp').then(r => r.stamp, () => '')
+
 export default function CrmPage({ canWrite, activeTab, onTabChange, customers = [], onCustomerCreated, userName = '', onSuccess, onError }: Props) {
   const [pageSize, setPageSize] = usePageSize()
   const [localTab, setLocalTab] = useState<CrmTab>('pipeline')
@@ -99,15 +103,20 @@ export default function CrmPage({ canWrite, activeTab, onTabChange, customers = 
   const [lostAsk, setLostAsk] = useState<Deal | null>(null)
   const openDeal = deals.find(d => d.id === openDealId) ?? null
 
+  // Fingerprint of the lead list on the server (null until the first load) — see the live check below
+  const leadStamp = useRef<string | null>(null)
   const load = useCallback(async () => {
     setLoading(true); setLoadError('')
     try {
+      // Read before the lists: a lead arriving in between changes it, so the next live check brings it in
+      const stamp = await readLeadStamp()
       const [l, d, c, a, ch] = await Promise.all([
         api.get<Lead[]>('/crm/leads'), api.get<Deal[]>('/crm/deals'), api.get<Contact[]>('/crm/contacts'), api.get<Activity[]>('/crm/activities'),
         api.get<LeadChannel[]>('/crm/channels'),
       ])
       setChannels(ch)
       setLeads(l); setDeals(d.map(fixDeal)); setContacts(c.map(x => ({ ...x, tags: x.tags ?? [] }))); setActivities(a)
+      leadStamp.current = stamp
     } catch (e) { setLoadError(errText(e)) }
     finally { setLoading(false) }
   }, [])
@@ -118,6 +127,35 @@ export default function CrmPage({ canWrite, activeTab, onTabChange, customers = 
       setLeads(l); setActivities(a)
     } catch (e) { onError(errText(e)) }
   }, [onError])
+
+  // Leads from the website, ads or the chatbot — or added by a colleague — appear without reloading the page:
+  // the server's fingerprint is checked every 15 s while the page is visible, and at once when a notification
+  // arrives; when it has changed, the leads, their call tasks and the channel counts are read again
+  const [liveTick, setLiveTick] = useState(0)
+  useEffect(() => {
+    let busy = false
+    const check = async () => {
+      if (busy || leadStamp.current === null || document.visibilityState !== 'visible') return
+      busy = true
+      try {
+        const stamp = await readLeadStamp()
+        if (!stamp || stamp === leadStamp.current) return
+        const [l, a, ch] = await Promise.all([api.get<Lead[]>('/crm/leads'), api.get<Activity[]>('/crm/activities'), api.get<LeadChannel[]>('/crm/channels')])
+        setLeads(l); setActivities(a); setChannels(ch); setLiveTick(n => n + 1)
+        leadStamp.current = stamp
+      } catch { /* offline for a moment — the next check catches up */ }
+      finally { busy = false }
+    }
+    const timer = window.setInterval(() => void check(), FEED_EVERY_MS)
+    const onEvent = () => void check()
+    window.addEventListener(NOTIFICATIONS_ARRIVED, onEvent)
+    document.addEventListener('visibilitychange', onEvent)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener(NOTIFICATIONS_ARRIVED, onEvent)
+      document.removeEventListener('visibilitychange', onEvent)
+    }
+  }, [])
   // A different section (tab nav or sidebar) starts with a clean search / filter
   useEffect(() => { setPage(1); setSearch(''); setFilter('All'); setSrcFilter('All'); if (tab !== 'pipeline') setOpenDealId(null) }, [tab])
 
@@ -257,7 +295,7 @@ export default function CrmPage({ canWrite, activeTab, onTabChange, customers = 
       {loading ? <div className="coa-empty-row" style={{ padding: '2.5rem', textAlign: 'center' }}>Loading…</div> : (<>
       {tab === 'reports' && <CrmReports leads={leads} deals={deals} activities={activities} channels={channels}/>}
       {tab === 'capture' && (
-        <LeadCapturePanel canWrite={canWrite} channels={channels} setChannels={setChannels} leads={leads}
+        <LeadCapturePanel canWrite={canWrite} channels={channels} setChannels={setChannels} leads={leads} liveTick={liveTick}
           onLeadsChanged={() => void reloadLeads()} onSuccess={onSuccess} onError={onError}/>
       )}
       {/* ── Pipeline board ── */}
@@ -291,7 +329,7 @@ export default function CrmPage({ canWrite, activeTab, onTabChange, customers = 
               {leadRows.length === 0 && <tr><td colSpan={canWrite ? 8 : 7} className="coa-empty-row">{leads.length ? 'No leads match your search.' : 'No leads yet. Click "Add Lead" to create one.'}</td></tr>}
               {paged(leadRows).map(l => (
                 <tr key={l.id}>
-                  <td><div className="crm-cell-2"><span className="crm-strong">{l.name}{(l.submissions ?? 1) > 1 && <span className="badge crm-repeat" style={tint('#d97706')} title={`Enquired ${l.submissions} times`}>×{l.submissions}</span>}</span><span className="crm-sub">{l.company || l.message || '—'}</span></div></td>
+                  <td><div className="crm-cell-2"><span className="crm-strong">{l.name}{(l.submissions ?? 1) > 1 && <span className="badge crm-repeat" style={tint('#d97706')} title={`Enquired ${l.submissions} times`}>×{l.submissions}</span>}</span>{(l.company || !l.message) && <span className="crm-sub">{l.company || '—'}</span>}{l.message && <span className="crm-sub crm-lead-msg" title={l.message}>“{l.message}”</span>}</div></td>
                   <td className="crm-muted">{l.email ? <a href={`mailto:${l.email}`} className="crm-link">{l.email}</a> : '—'}</td>
                   <td className="crm-muted">{l.phone || '—'}</td>
                   <td><div className="crm-src-cell" title={[l.source, l.campaign, l.adName].filter(Boolean).join(' · ')}>
